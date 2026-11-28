@@ -19,8 +19,12 @@
 #include <string.h>
 
 #include "geo_tess_container.h"
+#include "geo_shell_field.h"
 #include "dramtile_store.h"
 #include "tess_scatter_gpu.h"
+
+/* global shell field for shell addressing mode (NULL = stride-37) */
+static ShellField *g_shell_field = NULL;
 
 static const char *type_name(uint32_t dtype) {
     switch (dtype) {
@@ -53,8 +57,14 @@ static int32_t tess_load_decode(const void *cube_data_in, uint32_t cube_bytes,
     uint8_t *out = (uint8_t *)dst;
 
     for (uint32_t i = 0; i < n_elems; i++) {
-        uint32_t slot = tess_stride_scatter(i);
-        if (slot >= TESS_TOTAL_SLOTS) slot = i % TESS_TOTAL_SLOTS;
+        uint32_t slot;
+        if (g_shell_field) {
+            slot = tess_shell_scatter(g_shell_field, i);
+            if (slot >= TESS_TOTAL_SLOTS) slot = i % TESS_TOTAL_SLOTS;
+        } else {
+            slot = tess_stride_scatter(i);
+            if (slot >= TESS_TOTAL_SLOTS) slot = i % TESS_TOTAL_SLOTS;
+        }
         uint32_t src_off = slot * cell_size;
         if (src_off + cell_size <= cube_bytes)
             memcpy(out + (uint64_t)i * cell_size, cube + src_off, cell_size);
@@ -111,11 +121,47 @@ static uint32_t tess_load_to_dram(const char *tess_path, DRamTileStore *store) {
         fprintf(stderr, "ERROR: bad header\n"); free(buf); return 0;
     }
 
+    uint32_t n_elems_per_capo = hdr->tensor_count ? hdr->tensor_count : hdr->total_slots;
+
+    /* Shell addressing mode detection */
+    static ShellField sf_dram;
+    if (fml->stride_seed == 0) {
+        uint32_t D;
+        memcpy(&D, fml->_pad, sizeof(D));
+        if (D > 0 && n_elems_per_capo > 0) {
+            uint32_t N = TESS_TOTAL_SLOTS / D;
+            if (N == 0) N = 1;
+            ShellFieldConfig sfcfg;
+            memset(&sfcfg, 0, sizeof(sfcfg));
+            sfcfg.N = N;
+            sfcfg.D = D;
+            uint32_t n_zones = (D + 63) / 64;
+            if (n_zones == 0) n_zones = 1;
+            if (n_zones > SHELL_FIELD_MAX_ZONES) n_zones = SHELL_FIELD_MAX_ZONES;
+            sfcfg.n_zones = n_zones;
+            for (uint32_t z = 0; z < n_zones; z++) {
+                sfcfg.zones[z].n_shells = 1;
+                sfcfg.zones[z].dims_per = D / n_zones;
+                if (z == n_zones - 1) sfcfg.zones[z].dims_per += D % n_zones;
+                if (sfcfg.zones[z].dims_per == 0) sfcfg.zones[z].dims_per = 1;
+            }
+            sfcfg.gear_fn = shell_gear_37;
+            if (shell_field_init(&sf_dram, &sfcfg) == 0) {
+                g_shell_field = &sf_dram;
+            } else {
+                g_shell_field = NULL;
+            }
+        } else {
+            g_shell_field = NULL;
+        }
+    } else {
+        g_shell_field = NULL;
+    }
+
     uint32_t cell_sz = hdr->cell_size;
     uint32_t cube_bytes = hdr->total_slots * cell_sz;
     const uint8_t *cube_data = buf + TESS_HEADER_SIZE + TESS_FORMULA_SIZE;
     uint32_t capo_total = fml->capo_total ? fml->capo_total : 1;
-    uint32_t n_elems_per_capo = hdr->tensor_count ? hdr->tensor_count : hdr->total_slots;
 
     /* Total decoded size */
     uint64_t total_elems = (uint64_t)n_elems_per_capo * capo_total;

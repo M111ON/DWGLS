@@ -12,6 +12,7 @@
  * int-typed forward decls (would conflict). Same pattern as tesspack_llama_view.c. */
 #define GGML_TYPE_SIZE_DECL
 #include "geo_tess_container.h"
+#include "geo_shell_field.h"
 #include "shell_gap.h"
 
 static uint32_t gguf_cell_size(uint32_t dtype) {
@@ -44,7 +45,8 @@ typedef struct {
 static int32_t encode_capo(const void *src, uint32_t n_elems, uint32_t cell_size,
                            uint32_t gguf_type, uint32_t capo_id, uint32_t capo_total,
                            uint32_t scale_w, uint32_t axis_id, uint32_t axis_position,
-                           void *dst, uint32_t dst_cap) {
+                           void *dst, uint32_t dst_cap,
+                           const ShellField *sf) {
     uint8_t *p = (uint8_t *)dst;
 
     TESS_Header hdr;
@@ -58,7 +60,7 @@ static int32_t encode_capo(const void *src, uint32_t n_elems, uint32_t cell_size
     /* Last capo of a tensor: scatter over exactly what it holds instead of
      * padding to the full field (10.4% of a Qwen2.5-0.5B pack is such padding).
      * Only legal while stride 37 is still a permutation over that modulus. */
-    if (n_elems < eff_slots && (n_elems % V6_STRIDE) != 0u) {
+    if (!sf && n_elems < eff_slots && (n_elems % V6_STRIDE) != 0u) {
         eff_slots = n_elems;
         hdr.version = 2u;
     }
@@ -72,17 +74,28 @@ static int32_t encode_capo(const void *src, uint32_t n_elems, uint32_t cell_size
     TESS_Formula fml;
     tess_formula_init(&fml);
     fml.mirror_axis_x = hdr.x_slots; fml.mirror_axis_y = hdr.y_slots; fml.mirror_axis_z = hdr.z_slots;
-    fml.stride_seed = TESS_STRIDE_37;
+    fml.stride_seed = sf ? 0u : TESS_STRIDE_37;  /* 0 = shell mode, 37 = stride-37 */
     fml.capo_id = capo_id; fml.capo_total = (uint8_t)capo_total;
     fml.axis_id = (uint8_t)axis_id;
     fml.axis_position = axis_position;
+    if (sf) {
+        /* store D in _pad[0..3] for shell mode */
+        uint32_t D = sf->cfg.D;
+        memcpy(fml._pad, &D, sizeof(D));
+    }
     memcpy(p, &fml, TESS_FORMULA_SIZE); p += TESS_FORMULA_SIZE;
 
     uint8_t *cube = p;
     memset(cube, 0, cube_bytes);
     const uint8_t *src_b = (const uint8_t *)src;
     for (uint32_t i = 0; i < n_elems; i++) {
-        uint32_t slot = tess_stride_scatter_in(i, eff_slots);
+        uint32_t slot;
+        if (sf) {
+            slot = tess_shell_scatter(sf, i);
+            if (slot >= eff_slots) slot = i % eff_slots;
+        } else {
+            slot = tess_stride_scatter_in(i, eff_slots);
+        }
         uint32_t off = slot * cell_size;
         if (off + cell_size <= cube_bytes)
             memcpy(cube + off, src_b + (uint64_t)i * cell_size, cell_size);
@@ -108,6 +121,7 @@ int main(int argc, char **argv) {
     uint32_t scale_w = 0;
     uint32_t axis_id = 0;       /* default: X axis */
     uint32_t axis_position = 0;  /* default: position 0 */
+    uint32_t shell_D = 0;        /* 0 = stride-37 mode, >0 = shell mode */
 
     for (int a = 3; a < argc; a++) {
         if (strcmp(argv[a], "--scale") == 0 && a + 1 < argc) {
@@ -118,6 +132,9 @@ int main(int argc, char **argv) {
             a++;
         } else if (strcmp(argv[a], "--position") == 0 && a + 1 < argc) {
             axis_position = (uint32_t)atoi(argv[a + 1]);
+            a++;
+        } else if (strcmp(argv[a], "--shell") == 0 && a + 1 < argc) {
+            shell_D = (uint32_t)atoi(argv[a + 1]);
             a++;
         } else if (!filter) {
             filter = argv[a];
@@ -159,6 +176,37 @@ int main(int argc, char **argv) {
 
         uint32_t n_blocks = gguf.sizes[i] / csz;
         if (n_blocks == 0) continue;
+
+        /* Shell addressing: init per-tensor shell field when --shell is used */
+        ShellField sf_shell;
+        ShellField *sf_ptr = NULL;
+        if (shell_D > 0) {
+            uint32_t tensor_D = shell_D;
+            if (gguf.n_dims[i] >= 1 && gguf.dims[(size_t)i * 4] > 0)
+                tensor_D = (uint32_t)gguf.dims[(size_t)i * 4];
+            uint32_t N = TESS_TOTAL_SLOTS / tensor_D;
+            if (N == 0) N = 1;
+            ShellFieldConfig sfcfg;
+            memset(&sfcfg, 0, sizeof(sfcfg));
+            sfcfg.N = N;
+            sfcfg.D = tensor_D;
+            uint32_t n_zones = (tensor_D + 63) / 64;
+            if (n_zones == 0) n_zones = 1;
+            if (n_zones > SHELL_FIELD_MAX_ZONES) n_zones = SHELL_FIELD_MAX_ZONES;
+            sfcfg.n_zones = n_zones;
+            for (uint32_t z = 0; z < n_zones; z++) {
+                sfcfg.zones[z].n_shells = 1;
+                sfcfg.zones[z].dims_per = tensor_D / n_zones;
+                if (z == n_zones - 1) sfcfg.zones[z].dims_per += tensor_D % n_zones;
+                if (sfcfg.zones[z].dims_per == 0) sfcfg.zones[z].dims_per = 1;
+            }
+            sfcfg.gear_fn = shell_gear_37;
+            if (shell_field_init(&sf_shell, &sfcfg) == 0) {
+                sf_ptr = &sf_shell;
+            } else {
+                fprintf(stderr, "    shell init failed for %s, falling back to stride-37\n", gguf.names[i]);
+            }
+        }
         uint32_t n_capos = (n_blocks + TESS_TOTAL_SLOTS - 1) / TESS_TOTAL_SLOTS;
 
         const uint8_t *tensor_data = gguf.base + gguf.data_offset + gguf.offsets[i];
@@ -228,7 +276,8 @@ int main(int argc, char **argv) {
 
             int32_t enc_sz = encode_capo(tensor_data + (uint64_t)off * csz, chunk, csz,
                          dtype, c, n_capos, scale_w, axis_id, axis_position,
-                         capo_buf, capo_buf_cap);
+                         capo_buf, capo_buf_cap,
+                         sf_ptr);
             if (enc_sz <= 0) { fprintf(stderr, "    FAIL capo %u\n", c); continue; }
 
             if (n_entries >= entries_cap) {
