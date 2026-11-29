@@ -139,7 +139,50 @@ DWGLS-native-fs/
 **Tests:** `tests/<subsystem>_<check>.c`, built as `build/test-<name>`, run with `make test-<name>`
 **Binaries:** `build/` holds compiled tools without extension on MSYS2 and with `.exe` on Windows shell paths
 
-## Where to Add New Code
+## File Lifecycle (Matryoshka Tiers)
+
+Every file belongs to exactly one tier. Tiers are ordered shallow → deep.
+
+| Tier | Directory | Contents | Git | Rule |
+|------|-----------|----------|-----|------|
+| T0 | `core/` | Production headers (static inline, std-only) | tracked | Tested, no experiments |
+| T1 | `tools/` | Runnable CLIs (.c, .py) | tracked | Used in Makefile or pipeline |
+| T2 | `tests/` | Verification sources | tracked | In a Makefile test group |
+| T3 | `docs/` | Design records, handoffs, specs | tracked | Record of verified work |
+| T4 | `experiments/<topic>-YYYY-MM-DD/` | Probe campaigns | tracked | Only after record in docs/ |
+| T5 | `deprecated/` | Frozen history | tracked | Never delete, never edit |
+| T6 | `build/`, `tmp/`, `temp/`, `scratch/` | Generated/regenerable | **ignored** | Never commit |
+| T7 | `*.bin`, `*.exe`, `*.tesspack`, `*.gguf` | Large binaries | **ignored** | Report at commit, ask |
+
+### Temp/Experiment Workflow
+```
+1. Work in tmp/ or build/ (git-ignored)
+2. If promising → move to experiments/<topic>-YYYY-MM-DD/
+3. Record findings in docs/<TOPIC>-YYYY-MM-DD.md
+4. If tested & used → promote to core/tools/tests (T0-T2)
+5. If superseded → move to deprecated/ (T5)
+6. Never delete (T5 rule)
+```
+
+### Commit-Time Report
+Before committing, check and report:
+1. Untracked files > 1MB → report, ask (commit/ignore/delete?)
+2. Files in experiments/ without corresponding docs/ → warn
+3. Files in tests/ not in any Makefile group → warn
+4. Large binaries (*.bin, *.exe, *.tesspack, *.gguf) → report, ask
+5. Files in tmp/, temp/, scratch/, build/ → must be git-ignored
+
+### Matryoshka Index (shallow → deep, load on demand)
+| File | Level | Load when | Max size |
+|------|-------|-----------|----------|
+| AGENTS.md | L0 | Always | < 8KB |
+| STRUCTURE.md | L1 | Need directory/file info | < 15KB |
+| ARCHITECTURE.md | L2 | Need layer/abstraction detail | < 40KB |
+
+Rules: L0 references L1 by path (never copies). L1 references L2 by path (never copies).
+If L1 answers the question, don't open L2. If L0 answers, don't open L1.
+
+### Where to Add New Code (updated)
 
 **New geometry header:** `core/geo_<name>.h` — keep std-only includes, expose `static inline` functions, add no build step
 **New codec version:** `core/kis_codec_v<name>.h` — keep slot math integer-only, preserve 20736 grid constants

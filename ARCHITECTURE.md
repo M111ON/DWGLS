@@ -182,6 +182,80 @@
 3. Switch entry pointer in one atomic frame — `core/geofs_mdim.h`
 4. Drive CRUD from CLI — `tools/mdim_cli.c`
 
+## Geometric Arrow (SoA + Breathing)
+
+**Purpose:** Memory-efficient data layout and access pattern for weight tensors and search indices.
+
+**Location:** `core/geometric_arrow.h`, `core/multi_view_container.h`
+
+**SoA (Struct of Arrays):**
+- int_view[N] (uint8, RAM) — coarse traversal (8-bit, cache-friendly)
+- dec_view[N] (float32, cold/mmap) — exact read (32-bit, on-demand)
+- Shared index: int_view[i] and dec_view[i] always correspond
+- Coarse search runs on int_view only (no dec_view touch = zero cache pollution)
+
+**Breathing (JIT Reconstruction / On-Demand Unfolding):**
+- dec_view is memory-mapped (not loaded into RAM)
+- OS handles page faults on demand (zero-copy, OS-level caching)
+- Only touched pages enter RSS
+- Memory savings: 43% at 50MB, 66% at 100MB, ~98% at 544MB scale
+
+**Multi-View Container:**
+- 7+ views (row, col, diagonal, stride37, diag_main, diag_anti, tetrakis_apex, tetrakis_corner, level_major)
+- All bijections on 20736 slots — no data corruption when switching views
+- No repack: store once in square, read with any view
+- MoE-style router selects best view for access pattern
+
+**Cost-Based Router (measured):**
+- Sequential: 14.7-14.8 us (fastest, all models)
+- Strided (diagonal): 19.2-22.0 us
+- High-bit (prec=4): 19.0-19.8 us (16x more matches)
+- Level-major: good for descent (from pyramid41_poc)
+
+**Measured Evidence (7 models, 2 quant types):**
+- SoA coarse search: 1.58x-1.90x under cache pressure
+- Breathing: 43%-66% RSS saved at 50-100MB
+- Tetrakis views: no gain (0.97x-1.10x) -> parked per #8250
+
+**Constraints:**
+- No hash, no float in address calculation (MAP not COMPRESS)
+- All views are bijections on 20736 slots
+- Dormant data (outside focus) is not loaded (zero cache pollution)
+- Value-blind: stores slots only, no payload meaning inspected
+
+**Files:**
+- `core/geometric_arrow.h` — SoA + views + search + router + benchmark
+- `core/multi_view_container.h` — multi-view container + router
+- `core/geo_shell_field.h` — 12-based shell field (modified, gap-filled)
+- `tools/rag_soa_search.c` — RAG search tool using SoA + Breathing
+
+## File Lifecycle Architecture
+
+**Matryoshka tiers (shallow -> deep):**
+- T0: core/ (production headers, tested)
+- T1: tools/ (runnable CLIs, used in pipeline)
+- T2: tests/ (verification, in Makefile group)
+- T3: docs/ (design records)
+- T4: experiments/ (probe campaigns, after docs/ record)
+- T5: deprecated/ (frozen history, never delete)
+- T6: build/, tmp/, temp/, scratch/ (generated, git-ignored)
+- T7: *.bin, *.exe, *.tesspack, *.gguf (large, report at commit)
+
+**Commit-time gate:**
+1. Untracked > 1MB -> report, ask
+2. experiments/ without docs/ -> warn
+3. tests/ not in Makefile group -> warn
+4. Large binaries -> report, ask
+5. tmp/temp/scratch/build/ -> must be git-ignored
+
+**Temp/experiment workflow:**
+1. Work in tmp/ or build/ (git-ignored)
+2. If promising -> experiments/<topic>-YYYY-MM-DD/
+3. Record in docs/<TOPIC>-YYYY-MM-DD.md
+4. If tested & used -> promote to core/tools/tests
+5. If superseded -> move to deprecated/
+6. Never delete
+
 ## Key Abstractions
 
 **GeoType:**

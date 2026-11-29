@@ -28,6 +28,12 @@
 - **OpenCode** → read `.agents/opencode.md` (graft, memory MCPs, handoff, local cmds).
 - **Any other app** → SKIP the L2-app file entirely. If a doc references a tool you don't have (a `*.cmd`, an MCP name, a CLI), do NOT go searching the system for it — ask the user or work without it.
 
+## File Lifecycle (Matryoshka tiers)
+- T0 core/ (production) → T1 tools/ → T2 tests/ → T3 docs/ → T4 experiments/ → T5 deprecated/ → T6 tmp/build (ignored) → T7 *.bin/*.exe (report at commit, ask)
+- Work in tmp/ or build/ first. Promote to repo only after tested. Never delete (move to deprecated/).
+- Commit-time: report untracked >1MB, experiments without docs, tests not in Makefile, large binaries. Ask user before committing.
+- Full detail: STRUCTURE.md (L1) → ARCHITECTURE.md (L2)
+
 ## Shared core (so every app agrees)
 - MAP not COMPRESS — coordinate = address. 20736 = one cell. ★ 6ico/144 protagonist.
 - Working dirs: `I:\DWGLS-native-fs`, `I:\model`, `F:\model`, `I:\llama`. English/Thai only.
