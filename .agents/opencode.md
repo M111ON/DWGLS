@@ -18,6 +18,40 @@ Repo is indexed in `graft/`. For ANY task — understanding, finding code, scopi
 1. Summarize: done / pending / next + cwd. 2. ASK user before `opencode new`. 3. On confirm: `obsidian_mem.cmd endsession "summary" --proj DWGLS-native-fs`.
 - Cross-platform: `python tools/handoff.py --summary "…" --proj DWGLS-native-fs`. Trail: `tools/session_trail.py` → `I:/tools/cloud-workspace/trail/`.
 
+## ANN (semantic search over memcore-derived index)
+- `ann_search` / `ann_search_fast` → semantic search over ~62k entries (memcore-derived).
+- `ann_search_fast` is ~14x faster (resident index). Use it by default.
+- Filter to usable docs: `kinds="embedded_document,dictionary_entry,external_ref"` (cuts chatlog/exchange).
+- ANN index reload is off the request path (background loader, atomic swap).
+- Deploy: make → copy build/ann_search.exe over build/ann_search_batch.exe → restart keepalive (see #7977).
+- Location: `I:/tools/ann/` (separate repo, not in DWGLS).
+
+## Trail (renamed from graft — codebase navigation)
+- `trail ask "<question>"` → ranked nodes with code spans (replaces graft ask).
+- `trail grep "<literal>"` → EVERY occurrence (ask is top-N).
+- `trail callers <symbol>` → blast radius before renames.
+- `trail skeleton <file>` → API surface, ~10× cheaper than reading.
+- `trail map` → orientation. `trail build` after big changes ($0, deterministic).
+- Browse: `graft/INDEX.md` (legacy name, still valid).
+- Results reflect uncommitted edits (graph refreshes before each query).
+
+## Taskboard (cross-session task management)
+- Board: http://127.0.0.1:8390/task/ui (MCP: `taskboard`).
+- `board_summary()` → status counts, holders.
+- `board_list(status, owner, q, tag, view)` → filter tasks.
+- `board_post(app, title, ...)` → create task.
+- `board_update(app, id, status/action=claim/...)` → advance task.
+- Register app first: `POST :8390/register {"app":"..."}` or 403.
+- CLI fallback: `Invoke-WebRequest http://127.0.0.1:8390/tasks/summary`.
+
+## Cross-session handoff (cloud-memory pool)
+- `ws_pickup(workspace_id, agent)` → claim workspace + load state + unread messages.
+- `ws_handoff(workspace_id, to_agent, message, agent)` → push changes + notify + release.
+- `ws_status()` → see what's in flight (run at session start).
+- `ws_update` → checkpoint progress during work.
+- Agent name format: `<platform>-<role>-<random>` (e.g. `opencode-main-k7q`). Required.
+- Board + pool: `http://127.0.0.1:8390` (served by chat-pool).
+
 ## Local custom commands (already on PATH)
 - `mc` → Magic Context dashboard (patched shim sets `XDG_DATA_HOME`/`MAGIC_CONTEXT_STORAGE_DIR`; if Projects shows 0, check those env vars in the launching shell).
 - `9router [--help]` → local AI gateway (port 20128). NOTE: `oc/*` free models currently 403 upstream ("free tier only from within OpenCode") — gateway is healthy, block is provider-side.

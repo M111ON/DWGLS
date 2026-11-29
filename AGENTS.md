@@ -28,6 +28,13 @@
 - **OpenCode** → read `.agents/opencode.md` (graft, memory MCPs, handoff, local cmds).
 - **Any other app** → SKIP the L2-app file entirely. If a doc references a tool you don't have (a `*.cmd`, an MCP name, a CLI), do NOT go searching the system for it — ask the user or work without it.
 
+## Tools (ann / trail / taskboard / handoff)
+- **ann**: semantic search over memcore index. Use `ann_search_fast` (14x faster). Filter `kinds="embedded_document,dictionary_entry,external_ref"` for usable docs.
+- **trail** (renamed from graft): codebase navigation. `trail ask`, `trail grep`, `trail callers`, `trail skeleton`, `trail map`, `trail build`. Graph refreshes before each query.
+- **taskboard**: cross-session tasks at http://127.0.0.1:8390/task/ui. `board_summary`, `board_list`, `board_post`, `board_update`. Register app first.
+- **handoff**: cross-session via cloud-memory pool. `ws_pickup`, `ws_handoff`, `ws_status`, `ws_update`. Agent name: `<platform>-<role>-<random>`.
+- Full detail: `.agents/opencode.md` (L2-app, OpenCode only).
+
 ## File Lifecycle (Matryoshka tiers)
 - T0 core/ (production) → T1 tools/ → T2 tests/ → T3 docs/ → T4 experiments/ → T5 deprecated/ → T6 tmp/build (ignored) → T7 *.bin/*.exe (report at commit, ask)
 - Work in tmp/ or build/ first. Promote to repo only after tested. Never delete (move to deprecated/).
