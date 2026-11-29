@@ -9,6 +9,7 @@
 
 ## Mandatory (all apps, all sizes — no exceptions)
 - Read `.agents/rules.md` IN FULL before doing any work. Prohibitions there override everything else.
+- **Session start: read `docs/HANDOFF-CURRENT.md` first** — it is the fixed state entry point (do not search for state). **Session end: overwrite it** (state / done / next action / gotchas). Works across sessions and platforms; no MCP needed.
 
 ## Tools 
 -suggest try using "graft grep <query>" instead of grep and "graft ask <query>" 
