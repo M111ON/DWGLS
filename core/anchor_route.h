@@ -32,6 +32,8 @@
 extern int fileno(FILE *);
 #endif
 
+#include "geo_letterfold.h"
+
 #define ANCHR_MAGIC   0x414E4352u /* "ANCR" */
 #define ANCHR_MAXK    512
 #define ANCHR_MAXD    1024
@@ -301,6 +303,28 @@ static inline int ord_load(const char *path, uint32_t *perm, int n,
     }
     fclose(f);
     return r;
+}
+
+/* ── P0: LetterFold integrity witness for anchor routes ────────────
+ * Route = int[] of bucket indices (0..K-1). Each bucket maps to a field
+ * position (bucket index, since K <= 512 < 20736), folded via geo_letterfold.
+ * Witness = lf_route_code(route, n). Store alongside the route; verify on
+ * load/replay with anch_verify_route. No mask/pointer needed in codec-read
+ * layer (value-blind, thread-safe). Membership layer stays separate. */
+static inline uint64_t anch_route_witness(const int *route, int n) {
+    if (!route || n <= 0) return 0;
+    /* lf_route_code takes uint32_t*; bucket indices fit. */
+    return lf_route_code((const uint32_t *)route, (size_t)n);
+}
+
+static inline int anch_verify_route(const int *route, int n, uint64_t expected) {
+    if (!route || n <= 0) return expected == 0;
+    return lf_route_integrity((const uint32_t *)route, (size_t)n, expected);
+}
+
+static inline int anch_route_strict_check(const int *route, int n) {
+    if (!route || n <= 0) return 1;
+    return lf_route_strict((const uint32_t *)route, (size_t)n);
 }
 
 #endif /* ANCHOR_ROUTE_H */

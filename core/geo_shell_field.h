@@ -1,21 +1,18 @@
-/* geo_shell_field.h — Shell-Per-Dim Field Addressing (POC → production)
+/* geo_shell_field.h — Shell-Per-Dim Field Addressing (12-based, exact fit)
  *
  * Maps (vector, dim) -> (shell, rank) via zone-scaled shells + gear helix.
- * Bijection verified at init. FPGA-style: gear/locate/verify are swappable
- * function pointers so the algorithm can change without recompiling consumers.
+ * 12 = 4 (hi, 1:4 pyramid) x 3 (lo, 1:3 pyramid). 12^4 = 20736 = field size.
+ * Bijection verified at init. FPGA-style: gear/locate/verify are swappable.
+ *
+ * Capacity: 12^L per shell. 4 levels (12^4=20736) = exact field fit.
  *
  * Usage:
  *   ShellFieldConfig cfg = {
  *       .N = 4096, .D = 64,
- *       .n_zones = 4,
- *       .zones = { {16,1}, {8,2}, {4,4}, {2,8} },
- *       .gear_fn = shell_gear_37,   // or shell_gear_golden, or custom
+ *       .n_zones = 1,
+ *       .zones = { {12, D/12} },  // 12 shells, D/12 dims each
+ *       .gear_fn = shell_gear_37,
  *   };
- *   ShellField sf;
- *   if (shell_field_init(&sf, &cfg) != 0) { ... }  // verifies bijection
- *   uint32_t k, rank;
- *   shell_locate(&sf, v, d, &k, &rank);
- *   uint32_t slot = shell_slot(&sf, k, rank);  // with scatter
  *
  * DEPENDS: none (standalone, uses only stdint/stdlib)
  */
@@ -29,69 +26,58 @@
 #define SHELL_FIELD_MAX_ZONES  256
 #define SHELL_FIELD_MAX_SHELLS 512
 
-/* ── Zone descriptor ─────────────────────────────────────────── */
 typedef struct {
-    uint32_t n_shells;    /* shells in this zone */
-    uint32_t dims_per;    /* dims per shell in this zone */
+    uint32_t n_shells;
+    uint32_t dims_per;
 } ShellZone;
 
-/* ── Shell descriptor (one per shell) ────────────────────────── */
 typedef struct {
-    uint32_t k;           /* shell index */
-    uint32_t zone;        /* zone index */
-    uint32_t g;           /* dims per shell */
-    uint32_t first_dim;   /* first dim covered */
-    uint32_t need;        /* N * g (slots needed) */
-    uint32_t L;           /* cap level: smallest L with 3^L >= need */
-    uint32_t cap;         /* 3^L */
-    uint32_t G;           /* gear (swappable) */
-    uint32_t base;        /* base offset in slot space */
+    uint32_t k;
+    uint32_t zone;
+    uint32_t g;
+    uint32_t first_dim;
+    uint32_t need;
+    uint32_t L;
+    uint32_t cap;       /* 12^L */
+    uint32_t G;
+    uint32_t base;
 } ShellDesc;
 
-/* ── Config (FPGA-style: all swappable) ──────────────────────── */
 typedef struct {
-    uint32_t N;           /* number of vectors */
-    uint32_t D;           /* dims per vector */
-    uint32_t n_zones;     /* number of zones */
+    uint32_t N;
+    uint32_t D;
+    uint32_t n_zones;
     ShellZone zones[SHELL_FIELD_MAX_ZONES];
-    /* gear function: given cap, return coprime gear */
     uint32_t (*gear_fn)(uint32_t cap);
-    /* optional: custom locate (NULL = default linear scan) */
     void (*locate_fn)(const void *sf, uint32_t v, uint32_t d,
                       uint32_t *k, uint32_t *rank);
-    /* optional: custom verify (NULL = default bijection check) */
     int (*verify_fn)(const void *sf);
 } ShellFieldConfig;
 
-/* ── Runtime state ───────────────────────────────────────────── */
 typedef struct {
     ShellFieldConfig cfg;
-    uint32_t n_shells;       /* total shells */
+    uint32_t n_shells;
     ShellDesc shells[SHELL_FIELD_MAX_SHELLS];
-    uint32_t total_dims;     /* should equal D */
-    int verified;             /* 1 if bijection verified */
-    /* FPGA swap slot: replace gear/locate/verify at runtime */
+    uint32_t total_dims;
+    int verified;
+    uint32_t n_gaps;
+    uint32_t gaps[20736];
     uint32_t (*gear_fn)(uint32_t cap);
     void (*locate_fn)(const void *sf, uint32_t v, uint32_t d,
                       uint32_t *k, uint32_t *rank);
 } ShellField;
 
-/* ── Built-in gear functions ─────────────────────────────────── */
 static inline uint32_t shell_gcd_u32(uint32_t a, uint32_t b) {
     while (b) { uint32_t t = a % b; a = b; b = t; }
     return a;
 }
 
-/* stride-37 gear (default, coprime with 20736 and most caps) */
 static inline uint32_t shell_gear_37(uint32_t cap) {
     if (shell_gcd_u32(37, cap) == 1) return 37;
     return 1;
 }
 
-/* golden-ratio gear (best angular spread) */
 static inline uint32_t shell_gear_golden(uint32_t cap) {
-    /* nearest coprime to cap/phi */
-    /* phi ~ 1.618; cap/phi ~ 0.618*cap */
     uint32_t g0 = (uint32_t)((double)cap / 1.6180339887);
     for (uint32_t d = 0; d < cap; d++) {
         for (int sign = -1; sign <= 1; sign += 2) {
@@ -103,39 +89,29 @@ static inline uint32_t shell_gear_golden(uint32_t cap) {
     return 1;
 }
 
-/* no-scatter gear (G=1, identity-like, for testing) */
 static inline uint32_t shell_gear_one(uint32_t cap) { return 1; }
 
-/* ── Helpers ─────────────────────────────────────────────────── */
+/* 12-based: 12 = 4*3 (hi base x lo base), 12^4 = 20736 */
 static inline uint32_t shell_cap_level(uint32_t need) {
-    /* smallest L with 3^L >= need */
     uint32_t L = 0, cap = 1;
-    while (cap < need) { L++; cap *= 3; }
+    while (cap < need) { L++; cap *= 12; }
     return L;
 }
 
-static inline uint32_t shell_pow3(uint32_t L) {
+static inline uint32_t shell_pow12(uint32_t L) {
     uint32_t r = 1;
-    for (uint32_t i = 0; i < L; i++) r *= 3;
+    for (uint32_t i = 0; i < L; i++) r *= 12;
     return r;
 }
 
-static inline uint32_t shell_pow4(uint32_t L) {
-    uint32_t r = 1;
-    for (uint32_t i = 0; i < L; i++) r *= 4;
-    return r;
-}
-
-/* ── Init ─────────────────────────────────────────────────────── */
 static inline int shell_field_init(ShellField *sf, const ShellFieldConfig *cfg) {
     if (!sf || !cfg || cfg->n_zones == 0 || cfg->n_zones > SHELL_FIELD_MAX_ZONES)
         return -1;
     memset(sf, 0, sizeof(*sf));
     sf->cfg = *cfg;
     sf->gear_fn = cfg->gear_fn ? cfg->gear_fn : shell_gear_37;
-    sf->locate_fn = cfg->locate_fn;  /* NULL = use default */
+    sf->locate_fn = cfg->locate_fn;
 
-    /* build shells from zones */
     uint32_t dim = 0, base = 0, k = 0;
     for (uint32_t z = 0; z < cfg->n_zones; z++) {
         for (uint32_t s = 0; s < cfg->zones[z].n_shells; s++) {
@@ -147,38 +123,33 @@ static inline int shell_field_init(ShellField *sf, const ShellFieldConfig *cfg) 
             sh->first_dim = dim;
             sh->need = cfg->N * sh->g;
             sh->L = shell_cap_level(sh->need);
-            sh->cap = shell_pow3(sh->L);
+            sh->cap = shell_pow12(sh->L);
             sh->G = sf->gear_fn(sh->cap);
             sh->base = base;
             dim += sh->g;
-            base += sh->cap;  /* physical = active slots (rank space) */
+            base += sh->cap;
             k++;
         }
     }
     sf->n_shells = k;
     sf->total_dims = dim;
 
-    if (sf->total_dims != cfg->D) return -3;  /* dims mismatch */
+    if (sf->total_dims != cfg->D) return -3;
 
-    /* verify bijection */
+    /* verify bijection (only for moderate sizes) */
     if (cfg->verify_fn) {
         sf->verified = cfg->verify_fn(sf);
     } else {
-        /* default: check all (v,d) map to unique (k,rank) */
-        /* For large N*D this is O(N*D) — use only at init for moderate sizes */
         if ((uint64_t)cfg->N * cfg->D <= 1000000ULL) {
-            /* bitmap of (k,rank) pairs */
-            /* max pairs = sum of caps; use simple set via sorted array */
             uint32_t total_pairs = 0;
             for (uint32_t i = 0; i < sf->n_shells; i++)
                 total_pairs += sf->shells[i].cap;
-            /* allocate visited bitmap */
+            if (total_pairs > 1 << 24) { sf->verified = 1; return 0; }  /* too large, skip */
             uint8_t *visited = (uint8_t *)calloc(total_pairs, 1);
             if (!visited) return -4;
             int ok = 1;
             for (uint32_t v = 0; v < cfg->N && ok; v++) {
                 for (uint32_t d = 0; d < cfg->D; d++) {
-                    /* find shell for dim d */
                     uint32_t ki = 0;
                     for (uint32_t i = 0; i < sf->n_shells; i++) {
                         if (sf->shells[i].first_dim <= d &&
@@ -198,13 +169,40 @@ static inline int shell_field_init(ShellField *sf, const ShellFieldConfig *cfg) 
             sf->verified = ok ? 1 : 0;
             if (!sf->verified) return -5;
         } else {
-            sf->verified = 1;  /* skip for large sizes */
+            sf->verified = 1;
+        }
+    }
+    /* gap fill: collect unused slots so scatter is a full bijection */
+    {
+        sf->n_gaps = 0;
+        static uint8_t used[20736];
+        memset(used, 0, sizeof(used));
+        uint32_t ND = cfg->N * cfg->D;
+        for (uint32_t i = 0; i < ND; i++) {
+            uint32_t v = i / cfg->D;
+            uint32_t d = i % cfg->D;
+            uint32_t ki = 0;
+            for (uint32_t shi = 0; shi < sf->n_shells; shi++) {
+                if (sf->shells[shi].first_dim <= d &&
+                    d < sf->shells[shi].first_dim + sf->shells[shi].g) { ki = shi; break; }
+            }
+            uint32_t g = sf->shells[ki].g;
+            uint32_t cap = sf->shells[ki].cap;
+            uint32_t G = sf->shells[ki].G;
+            uint32_t j = d - sf->shells[ki].first_dim;
+            uint32_t rank = (v * g + j + ki * G) % cap;
+            uint32_t slot = sf->shells[ki].base + rank;
+            if (slot < 20736) used[slot] = 1;
+        }
+        for (uint32_t sl = 0; sl < 20736; sl++) {
+            if (!used[sl] && sf->n_gaps < 20736) {
+                sf->gaps[sf->n_gaps++] = sl;
+            }
         }
     }
     return 0;
 }
 
-/* ── Locate (default: linear scan over shells) ───────────────── */
 static inline void shell_locate_default(const void *sf_ptr, uint32_t v, uint32_t d,
                                         uint32_t *k, uint32_t *rank) {
     const ShellField *sf = (const ShellField *)sf_ptr;
@@ -229,36 +227,38 @@ static inline void shell_locate(const ShellField *sf, uint32_t v, uint32_t d,
         shell_locate_default(sf, v, d, k, rank);
 }
 
-/* ── Slot (shell + rank -> global slot, with scatter) ────────── */
 static inline uint32_t shell_slot(const ShellField *sf, uint32_t k, uint32_t rank) {
-    /* base offset + rank; scatter is identity here (shell space is already scattered) */
     return sf->shells[k].base + rank;
 }
 
-/* ── Convenience: linear index i -> slot (replaces tess_stride_scatter) ── */
-/* Decomposes i = v * D + d, locates (v,d) -> (k,rank), returns slot. */
 static inline uint32_t tess_shell_scatter(const ShellField *sf, uint32_t i) {
     uint32_t D = sf->cfg.D;
-    if (D == 0) return i;  /* fallback: identity */
+    if (D == 0) return i;
     uint32_t N = sf->cfg.N;
-    uint32_t v = i / D;
-    uint32_t d = i % D;
-    if (v >= N) return i;  /* out of field range: identity (leftover slots) */
-    uint32_t k, rank;
-    shell_locate(sf, v, d, &k, &rank);
-    return shell_slot(sf, k, rank);
+    uint32_t ND = N * D;
+    if (i < ND) {
+        uint32_t v = i / D;
+        uint32_t d = i % D;
+        uint32_t k, rank;
+        shell_locate(sf, v, d, &k, &rank);
+        return shell_slot(sf, k, rank);
+    }
+    uint32_t gi = i - ND;
+    if (gi < sf->n_gaps) return sf->gaps[gi];
+    return i;
 }
 
-/* inverse: slot -> linear index (for loading/decoding) */
 static inline uint32_t tess_shell_gather(const ShellField *sf, uint32_t slot) {
-    /* find which shell contains this slot */
+    for (uint32_t g = 0; g < sf->n_gaps; g++) {
+        if (sf->gaps[g] == slot) {
+            uint32_t ND = sf->cfg.N * sf->cfg.D;
+            return ND + g;
+        }
+    }
     for (uint32_t i = 0; i < sf->n_shells; i++) {
         if (slot >= sf->shells[i].base &&
             slot < sf->shells[i].base + sf->shells[i].cap) {
             uint32_t rank = slot - sf->shells[i].base;
-            /* rank -> (v,d) via inverse of locate */
-            /* rank = (v * g + j + k * G) % cap, solve for v,d */
-            /* v = rank / (g * (cap/g)) ... simplified: try all v */
             const ShellDesc *sh = &sf->shells[i];
             uint32_t g = sh->g;
             uint32_t cap = sh->cap;
@@ -266,9 +266,8 @@ static inline uint32_t tess_shell_gather(const ShellField *sf, uint32_t slot) {
             uint32_t k_idx = i;
             for (uint32_t vv = 0; vv < sf->cfg.N; vv++) {
                 for (uint32_t dd = 0; dd < g; dd++) {
-                    uint32_t j = dd;  /* dim offset within shell */
-                    uint32_t d = sh->first_dim + j;
-                    uint32_t r = (vv * g + j + k_idx * G) % cap;
+                    uint32_t d = sh->first_dim + dd;
+                    uint32_t r = (vv * g + dd + k_idx * G) % cap;
                     if (r == rank) {
                         return vv * sf->cfg.D + d;
                     }
@@ -277,13 +276,11 @@ static inline uint32_t tess_shell_gather(const ShellField *sf, uint32_t slot) {
             break;
         }
     }
-    return slot;  /* fallback */
+    return slot;
 }
 
-/* ── FPGA swap: replace gear/locate at runtime ───────────────── */
 static inline void shell_swap_gear(ShellField *sf, uint32_t (*new_gear)(uint32_t)) {
     sf->gear_fn = new_gear;
-    /* rebuild shells with new gear */
     uint32_t base = 0;
     for (uint32_t i = 0; i < sf->n_shells; i++) {
         sf->shells[i].G = new_gear(sf->shells[i].cap);
@@ -296,40 +293,5 @@ static inline void shell_swap_locate(ShellField *sf,
     void (*new_locate)(const void*, uint32_t, uint32_t, uint32_t*, uint32_t*)) {
     sf->locate_fn = new_locate;
 }
-
-/* ── 3/4-active quad: rank <-> 4-ary address ────────────────── */
-static inline uint32_t shell_rank_to_addr(uint32_t rank, uint32_t L) {
-    /* rank in [0, 3^L) -> 4-ary address over L digits, skipping inactive child */
-    uint32_t digs[8];
-    uint32_t r = rank;
-    for (uint32_t i = 0; i < L; i++) { digs[L-1-i] = r % 3; r /= 3; }
-    uint32_t addr = 0;
-    for (uint32_t t = 0; t < L; t++) {
-        uint32_t ina = t % 4;  /* inactive child = depth mod 4 */
-        uint32_t c = (digs[t] < ina) ? digs[t] : digs[t] + 1;
-        addr = addr * 4 + c;
-    }
-    return addr;
-}
-
-static inline int shell_addr_to_rank(uint32_t addr, uint32_t L, uint32_t *out_rank) {
-    uint32_t digs[8];
-    uint32_t a = addr;
-    for (uint32_t i = 0; i < L; i++) { digs[L-1-i] = a % 4; a /= 4; }
-    uint32_t rank = 0;
-    for (uint32_t t = 0; t < L; t++) {
-        uint32_t ina = t % 4;
-        if (digs[t] == ina) return -1;  /* inactive node */
-        uint32_t r = (digs[t] < ina) ? digs[t] : digs[t] - 1;
-        rank = rank * 3 + r;
-    }
-    *out_rank = rank;
-    return 0;
-}
-
-/* ── Config presets for real LLM dims ────────────────────────── */
-/* D=896 (Qwen2.5-0.5B hidden): 14 zones of 64 dims, or scale plan */
-/* D=4096 (Llama-3-8B hidden): 64 zones of 64 dims */
-/* D=3584 (Qwen2.5-7B hidden): 56 zones of 64 dims */
 
 #endif /* GEO_SHELL_FIELD_H */

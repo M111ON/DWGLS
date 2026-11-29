@@ -135,14 +135,14 @@ static uint32_t tess_load_to_dram(const char *tess_path, DRamTileStore *store) {
             memset(&sfcfg, 0, sizeof(sfcfg));
             sfcfg.N = N;
             sfcfg.D = D;
-            uint32_t n_zones = (D + 63) / 64;
-            if (n_zones == 0) n_zones = 1;
-            if (n_zones > SHELL_FIELD_MAX_ZONES) n_zones = SHELL_FIELD_MAX_ZONES;
-            sfcfg.n_zones = n_zones;
-            for (uint32_t z = 0; z < n_zones; z++) {
+            uint32_t n_shells = 12;
+            if (D < 12) n_shells = 1;
+            uint32_t base_dims = D / n_shells;
+            uint32_t rem = D % n_shells;
+            sfcfg.n_zones = n_shells;
+            for (uint32_t z = 0; z < n_shells; z++) {
                 sfcfg.zones[z].n_shells = 1;
-                sfcfg.zones[z].dims_per = D / n_zones;
-                if (z == n_zones - 1) sfcfg.zones[z].dims_per += D % n_zones;
+                sfcfg.zones[z].dims_per = base_dims + (z < rem ? 1 : 0);
                 if (sfcfg.zones[z].dims_per == 0) sfcfg.zones[z].dims_per = 1;
             }
             sfcfg.gear_fn = shell_gear_37;
