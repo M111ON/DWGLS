@@ -17,8 +17,9 @@ bottleneck: data that must cross it on every access loses most of the benefit. D
 |---|---|
 | `core/saturn_assist.h` | VRAM payload store on a chosen device, named cache API, raw slot API, sync window |
 | `core/satree.h` | Structural address tree (shape-agnostic) + dirty bitmap + range extraction. Pure C |
+| `core/satree_remote.h` | Remote side: handshake (N, W, integer-generator probe hash), patch wire format, `sr_apply` regenerates ranges from (seed, addr). Pure C |
 | `tools/winfsp_vramfs.c` | WinFsp drive (e.g. `Z:`) whose file data lives in VRAM chunks |
-| `tests/test_saturn_assist.c`, `tests/test_satree.c` | Unit tests (need GPU / pure C respectively) |
+| `tests/test_saturn_assist.c`, `tests/test_satree.c`, `tests/test_satree_remote.c` | Unit tests (need GPU / pure C / pure C) |
 | `tools/drive_bench.ps1` | Unbuffered seq/random bench for any drive path |
 
 ## 3. saturn_assist.h
@@ -105,7 +106,7 @@ incrementally built mirror restores correct data. Correctness test, not a throug
 - Volatile: VRAM and the DRAM mirror vanish on power loss / driver reset / reboot. For persistence a
   disk copy is required (see roadmap 1).
 - Window <= 2304 slots; carry slots are untracked and dropped on recover.
-- Synchronization is local (VRAM -> DRAM mirror). There is no remote side that *applies* ranges yet.
+- Synchronization is local (VRAM -> DRAM mirror). Remote apply exists in-process only (`satree_remote.h`: sender/receiver in one test binary, different shapes); no transport and no real second device wired yet.
 - Single-threaded store; vramfs serializes everything under one lock.
 - `cudaMemcpy` from pageable memory in the hot path; no async, no pinned staging for file I/O.
 - Which physical card is "spare" is the user's call (`VRAMFS_DEV`); VRAM shared with a resident model
@@ -122,7 +123,7 @@ incrementally built mirror restores correct data. Correctness test, not a throug
 2. **GPU brute-force top-k (cosine)** over resident vectors via `sa_devptr`. Only the query (3 KB)
    crosses the link in and the top-k out. Queries are rare and keyword-style, so no ANN index first.
    Measure latency before deciding anything more complex.
-3. **Remote apply for satree.** Second side (another card, or disk) receives `(start,len)` ranges and
+3. **Remote apply for satree.** (Done in-process: `core/satree_remote.h`, handshake = N + W + probe hash of the integer generator; patch = ranges + seed, receiver regenerates. Remaining: transport + real second device.) Second side (another card, or disk) receives `(start,len)` ranges and
    rebuilds in its own shape. Add a handshake that exchanges only `N` and checks the shape product.
 4. **Auto sync policy.** Timer / dirty-threshold triggered `sa_sync_dirty`; fail loudly on `faulted`
    and offer automatic `sa_recover` with an explicit report of what carry data was dropped.

@@ -1,0 +1,141 @@
+regen_det.cu
+tmpxft_0000c318_00000000-10_regen_det.cudafe1.cpp
+   Creating library det_default.lib and object det_default.exp
+regen_det.cu
+tmpxft_0000a8b8_00000000-10_regen_det.cudafe1.cpp
+   Creating library det_nofmad.lib and object det_nofmad.exp
+regen_det.cu
+tmpxft_0000bc7c_00000000-10_regen_det.cudafe1.cpp
+   Creating library det_fast.lib and object det_fast.exp
+===== DEFAULT (fmad=true) =====
+devices: 2  | seed=0x5a7b4e2304 N=2304 W=64
+  dev0 NVIDIA GeForce GTX 1050 Ti sm_61
+  dev1 NVIDIA GeForce GTX 1050 Ti sm_61
+
+[INT]
+    CPU          total hash dc9af84513bbb57a
+    GPU0 b128    total hash dc9af84513bbb57a
+    GPU1 b128    total hash dc9af84513bbb57a
+    GPU0 b32     total hash dc9af84513bbb57a
+    GPU0 b128 vs b32       mismatched cells:    0 / 2304   max ulp(last val): 0
+    CPU vs GPU0            mismatched cells:    0 / 2304   max ulp(last val): 0
+    CPU vs GPU1            mismatched cells:    0 / 2304   max ulp(last val): 0
+    GPU0 vs GPU1           mismatched cells:    0 / 2304   max ulp(last val): 0
+
+[FLT]
+    CPU          total hash 99962d8f12d1f818
+    GPU0 b128    total hash 86e7336bd0eaa5a0
+    GPU1 b128    total hash 86e7336bd0eaa5a0
+    GPU0 b32     total hash 86e7336bd0eaa5a0
+    GPU0 b128 vs b32       mismatched cells:    0 / 2304   max ulp(last val): 0
+    CPU vs GPU0            mismatched cells: 2304 / 2304   max ulp(last val): 4096
+    CPU vs GPU1            mismatched cells: 2304 / 2304   max ulp(last val): 4096
+    GPU0 vs GPU1           mismatched cells:    0 / 2304   max ulp(last val): 0
+
+[SUMSEQ]
+    CPU          total hash dd91cc0760653353
+    GPU0 b128    total hash 699bedee64169e68
+    GPU1 b128    total hash 699bedee64169e68
+    GPU0 b32     total hash 699bedee64169e68
+    GPU0 b128 vs b32       mismatched cells:    0 / 2304   max ulp(last val): 0
+    CPU vs GPU0            mismatched cells: 1682 / 2304   max ulp(last val): 3328
+    CPU vs GPU1            mismatched cells: 1682 / 2304   max ulp(last val): 3328
+    GPU0 vs GPU1           mismatched cells:    0 / 2304   max ulp(last val): 0
+
+[SUMTREE]
+    CPU          total hash f6ac42bc03331bc9
+    GPU0 b128    total hash 193ed60ab4702df7
+    GPU1 b128    total hash 193ed60ab4702df7
+    GPU0 b32     total hash 193ed60ab4702df7
+    GPU0 b128 vs b32       mismatched cells:    0 / 2304   max ulp(last val): 0
+    CPU vs GPU0            mismatched cells: 1528 / 2304   max ulp(last val): 4096
+    CPU vs GPU1            mismatched cells: 1528 / 2304   max ulp(last val): 4096
+    GPU0 vs GPU1           mismatched cells:    0 / 2304   max ulp(last val): 0
+===== --fmad=false =====
+devices: 2  | seed=0x5a7b4e2304 N=2304 W=64
+  dev0 NVIDIA GeForce GTX 1050 Ti sm_61
+  dev1 NVIDIA GeForce GTX 1050 Ti sm_61
+
+[INT]
+    CPU          total hash dc9af84513bbb57a
+    GPU0 b128    total hash dc9af84513bbb57a
+    GPU1 b128    total hash dc9af84513bbb57a
+    GPU0 b32     total hash dc9af84513bbb57a
+    GPU0 b128 vs b32       mismatched cells:    0 / 2304   max ulp(last val): 0
+    CPU vs GPU0            mismatched cells:    0 / 2304   max ulp(last val): 0
+    CPU vs GPU1            mismatched cells:    0 / 2304   max ulp(last val): 0
+    GPU0 vs GPU1           mismatched cells:    0 / 2304   max ulp(last val): 0
+
+[FLT]
+    CPU          total hash 99962d8f12d1f818
+    GPU0 b128    total hash f13410dc306b1284
+    GPU1 b128    total hash f13410dc306b1284
+    GPU0 b32     total hash f13410dc306b1284
+    GPU0 b128 vs b32       mismatched cells:    0 / 2304   max ulp(last val): 0
+    CPU vs GPU0            mismatched cells: 2304 / 2304   max ulp(last val): 4096
+    CPU vs GPU1            mismatched cells: 2304 / 2304   max ulp(last val): 4096
+    GPU0 vs GPU1           mismatched cells:    0 / 2304   max ulp(last val): 0
+
+[SUMSEQ]
+    CPU          total hash dd91cc0760653353
+    GPU0 b128    total hash dd91cc0760653353
+    GPU1 b128    total hash dd91cc0760653353
+    GPU0 b32     total hash dd91cc0760653353
+    GPU0 b128 vs b32       mismatched cells:    0 / 2304   max ulp(last val): 0
+    CPU vs GPU0            mismatched cells:    0 / 2304   max ulp(last val): 0
+    CPU vs GPU1            mismatched cells:    0 / 2304   max ulp(last val): 0
+    GPU0 vs GPU1           mismatched cells:    0 / 2304   max ulp(last val): 0
+
+[SUMTREE]
+    CPU          total hash f6ac42bc03331bc9
+    GPU0 b128    total hash f6ac42bc03331bc9
+    GPU1 b128    total hash f6ac42bc03331bc9
+    GPU0 b32     total hash f6ac42bc03331bc9
+    GPU0 b128 vs b32       mismatched cells:    0 / 2304   max ulp(last val): 0
+    CPU vs GPU0            mismatched cells:    0 / 2304   max ulp(last val): 0
+    CPU vs GPU1            mismatched cells:    0 / 2304   max ulp(last val): 0
+    GPU0 vs GPU1           mismatched cells:    0 / 2304   max ulp(last val): 0
+===== --use_fast_math =====
+devices: 2  | seed=0x5a7b4e2304 N=2304 W=64
+  dev0 NVIDIA GeForce GTX 1050 Ti sm_61
+  dev1 NVIDIA GeForce GTX 1050 Ti sm_61
+
+[INT]
+    CPU          total hash dc9af84513bbb57a
+    GPU0 b128    total hash dc9af84513bbb57a
+    GPU1 b128    total hash dc9af84513bbb57a
+    GPU0 b32     total hash dc9af84513bbb57a
+    GPU0 b128 vs b32       mismatched cells:    0 / 2304   max ulp(last val): 0
+    CPU vs GPU0            mismatched cells:    0 / 2304   max ulp(last val): 0
+    CPU vs GPU1            mismatched cells:    0 / 2304   max ulp(last val): 0
+    GPU0 vs GPU1           mismatched cells:    0 / 2304   max ulp(last val): 0
+
+[FLT]
+    CPU          total hash 99962d8f12d1f818
+    GPU0 b128    total hash c92e134202c36605
+    GPU1 b128    total hash c92e134202c36605
+    GPU0 b32     total hash c92e134202c36605
+    GPU0 b128 vs b32       mismatched cells:    0 / 2304   max ulp(last val): 0
+    CPU vs GPU0            mismatched cells: 2304 / 2304   max ulp(last val): 20480
+    CPU vs GPU1            mismatched cells: 2304 / 2304   max ulp(last val): 20480
+    GPU0 vs GPU1           mismatched cells:    0 / 2304   max ulp(last val): 0
+
+[SUMSEQ]
+    CPU          total hash dd91cc0760653353
+    GPU0 b128    total hash 699bedee64169e68
+    GPU1 b128    total hash 699bedee64169e68
+    GPU0 b32     total hash 699bedee64169e68
+    GPU0 b128 vs b32       mismatched cells:    0 / 2304   max ulp(last val): 0
+    CPU vs GPU0            mismatched cells: 1682 / 2304   max ulp(last val): 3328
+    CPU vs GPU1            mismatched cells: 1682 / 2304   max ulp(last val): 3328
+    GPU0 vs GPU1           mismatched cells:    0 / 2304   max ulp(last val): 0
+
+[SUMTREE]
+    CPU          total hash f6ac42bc03331bc9
+    GPU0 b128    total hash 193ed60ab4702df7
+    GPU1 b128    total hash 193ed60ab4702df7
+    GPU0 b32     total hash 193ed60ab4702df7
+    GPU0 b128 vs b32       mismatched cells:    0 / 2304   max ulp(last val): 0
+    CPU vs GPU0            mismatched cells: 1528 / 2304   max ulp(last val): 4096
+    CPU vs GPU1            mismatched cells: 1528 / 2304   max ulp(last val): 4096
+    GPU0 vs GPU1           mismatched cells:    0 / 2304   max ulp(last val): 0
