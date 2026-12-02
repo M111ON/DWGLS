@@ -1,0 +1,9 @@
+gpu_p2p_bench.cu
+tmpxft_0000bf54_00000000-10_gpu_p2p_bench.cudafe1.cpp
+   Creating library build\gpu_p2p_bench.lib and object build\gpu_p2p_bench.exp
+canAccessPeer 0->1: 0 | 1->0: 0
+p2p performance rank (src,dst): 0
+     size | host pageable->dst |   host pinned->dst |    src->dst (Peer) |    dst->src (Peer)
+     1 MB |     1.7 ms   584 MB/s |     1.4 ms   725 MB/s |     2.7 ms   376 MB/s |     2.7 ms   368 MB/s |
+    16 MB |    21.6 ms   742 MB/s |    21.3 ms   751 MB/s |    23.3 ms   687 MB/s |    25.0 ms   640 MB/s |
+   128 MB |   191.6 ms   668 MB/s |   169.9 ms   753 MB/s |   174.7 ms   733 MB/s |   187.8 ms   681 MB/s |

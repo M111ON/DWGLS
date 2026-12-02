@@ -123,6 +123,8 @@ back up to 24 sampled cells per row and comparing every word to the CPU generato
 Single-cell copy rows (K=1) are not reliable: pageable `cudaMemcpy` can return before the DMA finishes.
 Caveat: this only applies to data that IS a function of (seed, addr). Embeddings are not.
 
+Route check (`bench/gpu_p2p_bench.bat`, single run): `cudaDeviceCanAccessPeer` = 0 both ways, so GPU0->GPU1 is staged through host by the driver. Landing bytes in GPU1: host pinned ~750 MB/s, host pageable ~600-740, `cudaMemcpyPeer` 0->1 ~690-730 MB/s at 16-128 MB (about 380 MB/s at 1 MB). Both cards report PCIe gen3 x1 in nvidia-smi. So VRAM->VRAM through the driver is no faster than host->VRAM; only not crossing the link (regenerate) beats it.
+
 ## 7. Known limitations
 
 - Volatile: VRAM and the DRAM mirror vanish on power loss / driver reset / reboot. For persistence a
