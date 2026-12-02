@@ -16,6 +16,7 @@ bottleneck: data that must cross it on every access loses most of the benefit. D
 | File | Role |
 |---|---|
 | `core/saturn_assist.h` | VRAM payload store on a chosen device, named cache API, raw slot API, sync window |
+| `core/saturn_regen.cuh` | Regenerate satree ranges directly into VRAM slots (kernel; needs nvcc) |
 | `core/satree.h` | Structural address tree (shape-agnostic) + dirty bitmap + range extraction. Pure C |
 | `core/satree_remote.h` | Remote side: handshake (N, W, integer-generator probe hash), patch wire format, `sr_apply` regenerates ranges from (seed, addr). Pure C |
 | `tools/winfsp_vramfs.c` | WinFsp drive (e.g. `Z:`) whose file data lives in VRAM chunks |
@@ -100,6 +101,27 @@ Data verified only by a per-block header check (`verify_bad = 0`), not a full co
 Incremental sync (unit test, 1 KB slots, 8-slot window): 3 contiguous writes -> 1 range, 3 KB moved
 (not 8 KB); idle sync moves 0; one overwrite moves 1 KB; carry writes are not tracked; recover from an
 incrementally built mirror restores correct data. Correctness test, not a throughput benchmark.
+
+### 6b. Regenerate on the card vs copy over x1 (single run, 2026-12-02, spare card = dev 1)
+
+`core/saturn_regen.cuh`: `sa_regen_ranges` fills slots from (seed, addr) with the canonical integer generator;
+only the id list (4 B/cell) crosses the link. Bench: `bench/saturn_regen_bench.bat` (raw: `bench/saturn_regen_result.txt`).
+Cell = slot, N = 2304, regen time includes ids upload + launch + sync; copy = host -> VRAM (per-cell `sa_slot_write`
+from pageable memory, or one bulk copy from pinned memory = best case).
+
+| cell | K cells | payload | regen | copy per-cell | copy bulk pinned |
+|---|---|---|---|---|---|
+| 4 KB | 277 | 1.1 MB | 0.05 ms | 11.9 ms | 1.5 ms |
+| 64 KB | 277 | 17 MB | 0.26 ms (71 GB/s) | 32 ms | 23 ms |
+| 1 MB | 16 | 16 MB | 0.23 ms | 24.7 ms | 22.6 ms |
+| 1 MB | 277 | 277 MB | 2.9 ms (99 GB/s) | 460 ms | 369 ms |
+| 1 MB | 2304 | 2.3 GB | 23.7 ms (102 GB/s) | skipped (size cap) | - |
+
+Reading: bulk copy tops out near 750 MB/s (the x1 link); regen is VRAM-write-bound (~100 GB/s, card peak is 112) with a
+fixed floor of ~25-45 us per call. Regen loses or ties only for a handful of 256 B cells. Cells were verified by reading
+back up to 24 sampled cells per row and comparing every word to the CPU generator (all ok); not a full-table compare.
+Single-cell copy rows (K=1) are not reliable: pageable `cudaMemcpy` can return before the DMA finishes.
+Caveat: this only applies to data that IS a function of (seed, addr). Embeddings are not.
 
 ## 7. Known limitations
 

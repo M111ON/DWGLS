@@ -1,0 +1,21 @@
+saturn_regen_bench.cu
+tmpxft_0000cb9c_00000000-10_saturn_regen_bench.cudafe1.cpp
+   Creating library build\saturn_regen_bench.lib and object build\saturn_regen_bench.exp
+device 1: NVIDIA GeForce GTX 1050 Ti | cell = slot, N=2304 | regen = kernel (ids upload + launch + sync) | copy = host->VRAM
+     cell     K    payload |  regen ms      GB/s |  copy/cell      MB/s |  copy bulk      MB/s | regen speedup vs best copy / verify
+      256     1    0.00 MB |     0.045       0.0 |   0.038 ms         6 |   0.029 ms         8 | 0.6x / verify ok
+      256    16    0.00 MB |     0.045       0.1 |   0.444 ms         9 |   0.043 ms        91 | 1.0x / verify ok
+      256   277    0.07 MB |     0.048       1.5 |   2.967 ms        23 |   0.113 ms       597 | 2.4x / verify ok
+      256  2304    0.56 MB |     0.066       8.9 |  36.675 ms        15 |   0.789 ms       713 | 11.9x / verify ok
+     4096     1    0.00 MB |     0.027       0.2 |   0.008 ms       465 |   0.041 ms        96 | 0.3x / verify ok
+     4096    16    0.06 MB |     0.057       1.1 |   0.408 ms       153 |   0.115 ms       542 | 2.0x / verify ok
+     4096   277    1.08 MB |     0.046      24.5 |  11.876 ms        91 |   1.481 ms       731 | 31.9x / verify ok
+     4096  2304    9.00 MB |     0.185      50.9 |  63.857 ms       141 |  11.981 ms       751 | 64.6x / verify ok
+    65536     1    0.06 MB |     0.024       2.7 |   0.028 ms      2248 |   0.214 ms       292 | 1.2x / verify ok
+    65536    16    1.00 MB |     0.056      18.7 |   1.730 ms       578 |   1.446 ms       691 | 25.8x / verify ok
+    65536   277   17.31 MB |     0.255      71.2 |  32.224 ms       537 |  23.139 ms       748 | 90.7x / verify ok
+    65536  2304  144.00 MB |     1.766      85.5 | 303.679 ms       474 | 191.203 ms       753 | 108.3x / verify ok
+  1048576     1    1.00 MB |     0.038      27.9 |   0.208 ms      4801 |   2.664 ms       375 | 5.5x / verify ok
+  1048576    16   16.00 MB |     0.233      72.2 |  24.732 ms       647 |  22.622 ms       707 | 97.3x / verify ok
+  1048576   277  277.00 MB |     2.921      99.4 | 459.947 ms       602 | 368.879 ms       751 | 126.3x / verify ok
+  1048576  2304 2304.00 MB |    23.696     102.0 |          -         - |          -         - | copy skipped (size cap) / verify ok

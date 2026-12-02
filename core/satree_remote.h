@@ -16,6 +16,11 @@
 #include <string.h>
 #include "satree.h"
 
+#ifdef __CUDACC__
+#define SR_HD __host__ __device__
+#else
+#define SR_HD
+#endif
 #define SR_W            64u            /* words per cell (256 B) */
 #define SR_MAGIC        0x31545253u    /* "SRT1" little-endian */
 #define SR_VER          1u
@@ -26,13 +31,13 @@
 enum { SR_OK = 0, SR_E_MAGIC = -1, SR_E_VER = -2, SR_E_N = -3, SR_E_W = -4, SR_E_PROBE = -5,
        SR_E_SIZE = -6, SR_E_RANGE = -7, SR_E_ORDER = -8, SR_E_CAP = -9, SR_E_ARG = -10 };
 
-static inline uint64_t sr_mix(uint64_t x) {
+SR_HD static inline uint64_t sr_mix(uint64_t x) {
     x += 0x9E3779B97F4A7C15ULL;
     x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ULL;
     x = (x ^ (x >> 27)) * 0x94D049BB133111EBULL;
     return x ^ (x >> 31);
 }
-static inline uint32_t sr_word(uint64_t seed, uint32_t addr, uint32_t i) {
+SR_HD static inline uint32_t sr_word(uint64_t seed, uint32_t addr, uint32_t i) {
     return (uint32_t)(sr_mix(seed ^ ((uint64_t)addr * 0xD6E8FEB86659FD93ULL) ^ ((uint64_t)i << 40)) >> 32);
 }
 static inline void sr_gen_cell(uint64_t seed, uint32_t addr, uint32_t *out) {

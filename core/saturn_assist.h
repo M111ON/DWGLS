@@ -121,11 +121,11 @@ static inline int sa_init(SaAssist *a, int dev, size_t vram_bytes,
     SA_LEAVE();
 
     a->n_buckets = a->n_slots * 2 + 1;
-    a->name   = calloc(a->n_slots, SA_NAME_MAX);
-    a->len    = calloc(a->n_slots, sizeof(uint32_t));
-    a->hash   = calloc(a->n_slots, sizeof(uint64_t));
-    a->hnext  = malloc(a->n_slots * sizeof(int32_t));
-    a->bucket = malloc(a->n_buckets * sizeof(int32_t));
+    a->name   = (char (*)[SA_NAME_MAX])calloc(a->n_slots, SA_NAME_MAX);
+    a->len    = (uint32_t *)calloc(a->n_slots, sizeof(uint32_t));
+    a->hash   = (uint64_t *)calloc(a->n_slots, sizeof(uint64_t));
+    a->hnext  = (int32_t *)malloc(a->n_slots * sizeof(int32_t));
+    a->bucket = (int32_t *)malloc(a->n_buckets * sizeof(int32_t));
     if (!a->name || !a->len || !a->hash || !a->hnext || !a->bucket) {
         a->magic = SA_MAGIC; sa_free(a); return SA_ERR_OOM;
     }
@@ -136,9 +136,9 @@ static inline int sa_init(SaAssist *a, int dev, size_t vram_bytes,
         size_t mb = (size_t)a->sync_n * slot_sz;
         if (cudaHostAlloc((void **)&a->h_mirror, mb, cudaHostAllocDefault) == cudaSuccess)
             a->pinned = 1;
-        else { cudaGetLastError(); a->h_mirror = malloc(mb); a->pinned = 0; }
-        a->m_name = calloc(a->sync_n, SA_NAME_MAX);
-        a->m_len  = calloc(a->sync_n, sizeof(uint32_t));
+        else { cudaGetLastError(); a->h_mirror = (uint8_t *)malloc(mb); a->pinned = 0; }
+        a->m_name = (char (*)[SA_NAME_MAX])calloc(a->sync_n, SA_NAME_MAX);
+        a->m_len  = (uint32_t *)calloc(a->sync_n, sizeof(uint32_t));
         if (!a->h_mirror || !a->m_name || !a->m_len) {
             a->magic = SA_MAGIC; sa_free(a); return SA_ERR_OOM;
         }
