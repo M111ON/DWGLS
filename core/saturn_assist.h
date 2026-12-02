@@ -19,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <cuda_runtime.h>
+#include "satree.h"
 
 #define SA_MAGIC     0x53414153u
 #define SA_NAME_MAX  64
@@ -45,6 +46,8 @@ typedef struct {
     char     (*m_name)[SA_NAME_MAX];
     uint32_t *m_len;
     int      mirror_valid;
+    StDirty  dirty;            /* window slots changed since last sync (addr = slot idx) */
+    uint64_t sync_bytes_last;
     uint64_t hit, miss, evict;
 } SaAssist;
 
@@ -109,6 +112,8 @@ static inline int sa_init(SaAssist *a, int dev, size_t vram_bytes,
     if (a->n_slots == 0) { SA_LEAVE(); return SA_ERR_OOM; }
     a->sync_n = (uint32_t)(sync_bytes / slot_sz);
     if (a->sync_n > a->n_slots) a->sync_n = a->n_slots;
+    if (a->sync_n > ST_N) a->sync_n = ST_N;          /* window = at most the 2304-cell table */
+    st_dirty_init(&a->dirty, a->sync_n);
 
     if (cudaMalloc((void **)&a->d_base, (size_t)a->n_slots * slot_sz) != cudaSuccess) {
         SA_LEAVE(); a->magic = SA_MAGIC; sa_free(a); return SA_ERR_OOM;
@@ -148,6 +153,7 @@ static inline int sa_slot_write(SaAssist *a, uint32_t idx, size_t off, const voi
     if (a->faulted) return SA_ERR_CUDA;
     SA_ENTER(a);
     cudaError_t e = cudaMemcpy(a->d_base + (size_t)idx * a->slot_sz + off, src, len, cudaMemcpyHostToDevice);
+    if (e == cudaSuccess && idx < a->sync_n) st_mark(&a->dirty, idx);
     SA_LEAVE();
     return e == cudaSuccess ? SA_OK : sa_fail(a, SA_ERR_CUDA);
 }
@@ -164,6 +170,7 @@ static inline int sa_slot_zero(SaAssist *a, uint32_t idx, size_t off, size_t len
     if (a->faulted) return SA_ERR_CUDA;
     SA_ENTER(a);
     cudaError_t e = cudaMemset(a->d_base + (size_t)idx * a->slot_sz + off, 0, len);
+    if (e == cudaSuccess && idx < a->sync_n) st_mark(&a->dirty, idx);
     SA_LEAVE();
     return e == cudaSuccess ? SA_OK : sa_fail(a, SA_ERR_CUDA);
 }
@@ -223,7 +230,7 @@ static inline int sa_snapshot(SaAssist *a) {
     if (e != cudaSuccess) return sa_fail(a, SA_ERR_CUDA);
     memcpy(a->m_name, a->name, (size_t)a->sync_n * SA_NAME_MAX);
     memcpy(a->m_len,  a->len,  (size_t)a->sync_n * sizeof(uint32_t));
-    a->mirror_valid = 1;
+    a->mirror_valid = 1; st_clear(&a->dirty);
     return SA_OK;
 }
 
@@ -249,8 +256,37 @@ static inline int sa_recover(SaAssist *a) {
         sa_link(a, i); a->used++;
     }
     a->cursor = a->sync_n % a->n_slots;
-    a->faulted = 0;
+    a->faulted = 0; st_clear(&a->dirty);
     return SA_OK;
+}
+
+/* window slots changed since the last sync, as sorted (start,len) ranges.
+ * This is also the whole message a remote side needs (linear addresses only). */
+static inline uint32_t sa_dirty_ranges(const SaAssist *a, StRange *out, uint32_t max) {
+    return (a && a->magic == SA_MAGIC) ? st_ranges(&a->dirty, out, max) : 0;
+}
+
+/* incremental sync: copy ONLY dirty ranges VRAM -> DRAM mirror.
+ * Returns bytes copied (0 if nothing changed) or negative error. */
+static inline int64_t sa_sync_dirty(SaAssist *a) {
+    if (!a || a->magic != SA_MAGIC) return SA_ERR_ARG;
+    if (!a->sync_n) return SA_ERR_NOMIRROR;
+    if (a->faulted) return SA_ERR_CUDA;
+    StRange rg[ST_N];
+    uint32_t k = st_ranges(&a->dirty, rg, ST_N);
+    int64_t bytes = 0;
+    SA_ENTER(a);
+    for (uint32_t i = 0; i < k; i++) {
+        size_t off = (size_t)rg[i].start * a->slot_sz, n = (size_t)rg[i].len * a->slot_sz;
+        cudaError_t e = cudaMemcpy(a->h_mirror + off, a->d_base + off, n, cudaMemcpyDeviceToHost);
+        if (e != cudaSuccess) { SA_LEAVE(); return sa_fail(a, SA_ERR_CUDA); }
+        bytes += (int64_t)n;
+    }
+    SA_LEAVE();
+    memcpy(a->m_name, a->name, (size_t)a->sync_n * SA_NAME_MAX);
+    memcpy(a->m_len,  a->len,  (size_t)a->sync_n * sizeof(uint32_t));
+    a->mirror_valid = 1; st_clear(&a->dirty); a->sync_bytes_last = (uint64_t)bytes;
+    return bytes;
 }
 
 static inline int sa_verify(SaAssist *a) {
