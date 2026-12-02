@@ -45,3 +45,19 @@ OK    q="ราคาทอง"  top1=4 (0.5031) top2=6 (0.1589)  12.6 ms
 OK    q="P2P between graphics cards"  top1=5 (0.5718) top2=1 (0.2939)  38.3 ms
 OK    exact-doc query: key=2 score=1.00002
 RESULT: all pass
+
+== run: 2026-12-02 21:35:46 | uptime 56 min | state: after 12 min idle gap (no model activity) since previous run
+embed init (load+warm): 3031 ms
+store n=6
+   split: embed 20.3 ms, topk 0.5 ms
+OK    q="vector search on GPU"  top1=1 (0.6074) top2=5 (0.4538)  20.8 ms
+   split: embed 18.1 ms, topk 0.1 ms
+OK    q="ต้มยำกุ้ง"  top1=2 (0.6356) top2=6 (0.2318)  18.2 ms
+   split: embed 16.0 ms, topk 0.1 ms
+OK    q="crash recovery log"  top1=3 (0.5965) top2=1 (0.1875)  16.1 ms
+   split: embed 13.4 ms, topk 0.3 ms
+OK    q="ราคาทอง"  top1=4 (0.5031) top2=6 (0.1589)  13.7 ms
+   split: embed 38.2 ms, topk 0.2 ms
+OK    q="P2P between graphics cards"  top1=5 (0.5718) top2=1 (0.2939)  38.4 ms
+OK    exact-doc query: key=2 score=1.00002
+RESULT: all pass
