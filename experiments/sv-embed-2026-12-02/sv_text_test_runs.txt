@@ -1,0 +1,15 @@
+== run: 2026-12-02 18:28:39 | uptime 1019 min | state: before user reboot (warm caches)
+embed init (load+warm): 8875 ms
+store n=6
+split: embed 21.0 ms, topk 33.5 ms
+OK    q="vector search on GPU"  top1=1 (0.6074) top2=5 (0.4538)  54.5 ms
+split: embed 23.2 ms, topk 0.7 ms
+OK    q="ต้มยำกุ้ง"  top1=2 (0.6356) top2=6 (0.2318)  23.8 ms
+split: embed 16.4 ms, topk 0.2 ms
+OK    q="crash recovery log"  top1=3 (0.5965) top2=1 (0.1875)  16.5 ms
+split: embed 13.6 ms, topk 0.2 ms
+OK    q="ราคาทอง"  top1=4 (0.5031) top2=6 (0.1589)  13.7 ms
+split: embed 55.5 ms, topk 0.2 ms
+OK    q="P2P between graphics cards"  top1=5 (0.5718) top2=1 (0.2939)  55.7 ms
+OK    exact-doc query: key=2 score=1.00002
+RESULT: all pass
