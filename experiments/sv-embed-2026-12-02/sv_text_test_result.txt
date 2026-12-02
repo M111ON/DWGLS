@@ -1,0 +1,14 @@
+embed init (load+warm): 2361 ms
+store n=6
+split: embed 29.7 ms, topk 0.5 ms
+OK    q="vector search on GPU"  top1=1 (0.6074) top2=5 (0.4538)  30.3 ms
+split: embed 17.9 ms, topk 0.1 ms
+OK    q="ต้มยำกุ้ง"  top1=2 (0.6356) top2=6 (0.2318)  18.1 ms
+split: embed 16.1 ms, topk 0.1 ms
+OK    q="crash recovery log"  top1=3 (0.5965) top2=1 (0.1875)  16.2 ms
+split: embed 18.0 ms, topk 0.1 ms
+OK    q="ราคาทอง"  top1=4 (0.5031) top2=6 (0.1589)  18.1 ms
+split: embed 32.5 ms, topk 0.1 ms
+OK    q="P2P between graphics cards"  top1=5 (0.5718) top2=1 (0.2939)  32.6 ms
+OK    exact-doc query: key=2 score=1.00002
+RESULT: all pass

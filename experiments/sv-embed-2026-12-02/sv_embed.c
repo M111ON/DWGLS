@@ -7,6 +7,12 @@
 #include "llama.h"
 #include "ggml-backend.h"
 
+#ifdef _WIN32
+#define SV_EMB_API __declspec(dllexport)   // สำหรับ build เป็น sv_embed.dll (C ABI ล้วน, nvcc/MSVC โหลดผ่าน LoadLibrary)
+#else
+#define SV_EMB_API
+#endif
+
 // ---- config -----------------------------------------------------------------
 #define SV_EMB_MODEL_PATH   "F:/models/nomic-embed-text-v2-moe.f16.gguf"
 #define SV_EMB_DIM          768          // เทียบกับ llama_model_n_embd ตอน init
@@ -42,7 +48,8 @@ static int embed_raw(const char* prefix, const char* text, float* out) {
     return 0;
 }
 
-int sv_embed_init(void) {
+SV_EMB_API int sv_embed_dim(void) { return SV_EMB_DIM; }
+SV_EMB_API int sv_embed_init(void) {
     ggml_backend_load_all_from_path(SV_EMB_BACKEND_DIR);  // dynamic backend: ชี้ไปโฟลเดอร์ที่มี ggml-vulkan.dll
     llama_backend_init();
     struct llama_model_params mp = llama_model_default_params();
@@ -66,10 +73,10 @@ int sv_embed_init(void) {
     return 0;
 }
 
-int sv_embed_query(const char* t, float out[SV_EMB_DIM]) { return embed_raw(SV_EMB_PREFIX_Q,   t, out); }
-int sv_embed_doc  (const char* t, float out[SV_EMB_DIM]) { return embed_raw(SV_EMB_PREFIX_DOC, t, out); }
+SV_EMB_API int sv_embed_query(const char* t, float out[SV_EMB_DIM]) { return embed_raw(SV_EMB_PREFIX_Q,   t, out); }
+SV_EMB_API int sv_embed_doc  (const char* t, float out[SV_EMB_DIM]) { return embed_raw(SV_EMB_PREFIX_DOC, t, out); }
 
-void sv_embed_free(void) {
+SV_EMB_API void sv_embed_free(void) {
     if (g_c) llama_free(g_c);
     if (g_m) llama_model_free(g_m);
     llama_backend_free();
