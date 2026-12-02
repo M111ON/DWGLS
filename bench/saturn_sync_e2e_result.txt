@@ -1,0 +1,31 @@
+saturn_sync_e2e.cu
+tmpxft_0000b72c_00000000-10_saturn_sync_e2e.cudafe1.cpp
+   Creating library build\saturn_sync_e2e.lib and object build\saturn_sync_e2e.exp
+sender dev0 -> receiver dev1 | N=2304
+
+cell 4096 B (table 9 MB per card)
+  handshake: sender accepts receiver 0, receiver accepts sender 0 (0 = ok)
+  initial: both tables regenerated independently in 19.3 ms, differing cells 0 / 2304
+   dirty  ranges wire B   payload |  apply ms   peer ms |  peer/apply | full-table check
+      16      13    124    0.1 MB |     0.024       0.6 |         24x | after apply: 0 bad, after peer copy: 0 bad
+     277     189   1532    1.1 MB |     0.050      11.1 |        220x | after apply: 0 bad, after peer copy: 0 bad
+    1152     508   4084    4.5 MB |     0.230      36.3 |        158x | after apply: 0 bad, after peer copy: 0 bad
+  negative control (wrong seed on receiver): 49 differing cells found, expected 49 -> detected
+
+cell 65536 B (table 144 MB per card)
+  handshake: sender accepts receiver 0, receiver accepts sender 0 (0 = ok)
+  initial: both tables regenerated independently in 25.3 ms, differing cells 0 / 2304
+   dirty  ranges wire B   payload |  apply ms   peer ms |  peer/apply | full-table check
+      16      13    124    1.0 MB |     0.123       3.0 |         25x | after apply: 0 bad, after peer copy: 0 bad
+     277     196   1588   17.3 MB |     0.258      47.0 |        182x | after apply: 0 bad, after peer copy: 0 bad
+    1152     501   4028   72.0 MB |     0.949     184.8 |        195x | after apply: 0 bad, after peer copy: 0 bad
+  negative control (wrong seed on receiver): 50 differing cells found, expected 50 -> detected
+
+cell 1048576 B (table 2304 MB per card)
+  handshake: sender accepts receiver 0, receiver accepts sender 0 (0 = ok)
+  initial: both tables regenerated independently in 143.7 ms, differing cells 0 / 2304
+   dirty  ranges wire B   payload |  apply ms   peer ms |  peer/apply | full-table check
+      16      13    124   16.0 MB |     0.187      38.5 |        205x | after apply: 0 bad, after peer copy: 0 bad
+     277     189   1532  277.0 MB |     2.897     618.0 |        213x | after apply: 0 bad, after peer copy: 0 bad
+    1152     480   3860 1152.0 MB |    11.913    2198.8 |        185x | after apply: 0 bad, after peer copy: 0 bad
+  negative control (wrong seed on receiver): 50 differing cells found, expected 50 -> detected

@@ -125,6 +125,8 @@ Caveat: this only applies to data that IS a function of (seed, addr). Embeddings
 
 Route check (`bench/gpu_p2p_bench.bat`, single run): `cudaDeviceCanAccessPeer` = 0 both ways, so GPU0->GPU1 is staged through host by the driver. Landing bytes in GPU1: host pinned ~750 MB/s, host pageable ~600-740, `cudaMemcpyPeer` 0->1 ~690-730 MB/s at 16-128 MB (about 380 MB/s at 1 MB). Both cards report PCIe gen3 x1 in nvidia-smi. So VRAM->VRAM through the driver is no faster than host->VRAM; only not crossing the link (regenerate) beats it.
 
+End-to-end (`bench/saturn_sync_e2e.bat`, single run, dev0 sender -> dev1 receiver, in one process): handshake ok both ways; each card builds the initial table from the same seed, 0/2304 cells differ. Patch = hello + seed + ranges (124-4084 B for 16-1152 dirty cells); the receiver regenerates on its own card. Full-table per-cell device hash compare after apply: 0 bad in every run; a wrong seed on the receiver was detected (49-50 of 49-50 cells). Receiver cost vs `cudaMemcpyPeer` of the same ranges: 0.02-0.25 ms vs 0.6-36 ms (4 KB cells), 0.12-0.95 vs 3-185 ms (64 KB), 0.19-11.9 vs 38-2199 ms (1 MB), i.e. 24-220x. Not measured: a real transport (the wire buffer is handed over in memory), sender-side mutation cost (not part of the link path), different machines.
+
 ## 7. Known limitations
 
 - Volatile: VRAM and the DRAM mirror vanish on power loss / driver reset / reboot. For persistence a
