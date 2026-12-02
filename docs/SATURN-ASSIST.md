@@ -127,6 +127,10 @@ Route check (`bench/gpu_p2p_bench.bat`, single run): `cudaDeviceCanAccessPeer` =
 
 End-to-end (`bench/saturn_sync_e2e.bat`, single run, dev0 sender -> dev1 receiver, in one process): handshake ok both ways; each card builds the initial table from the same seed, 0/2304 cells differ. Patch = hello + seed + ranges (124-4084 B for 16-1152 dirty cells); the receiver regenerates on its own card. Full-table per-cell device hash compare after apply: 0 bad in every run; a wrong seed on the receiver was detected (49-50 of 49-50 cells). Receiver cost vs `cudaMemcpyPeer` of the same ranges: 0.02-0.25 ms vs 0.6-36 ms (4 KB cells), 0.12-0.95 vs 3-185 ms (64 KB), 0.19-11.9 vs 38-2199 ms (1 MB), i.e. 24-220x. Not measured: a real transport (the wire buffer is handed over in memory), sender-side mutation cost (not part of the link path), different machines.
 
+Two processes (`bench/saturn_sync_proc.bat`, single run): sender (dev0) and receiver (dev1) are separate processes over TCP 127.0.0.1, framed messages HELLO / SETUP (cell_bytes must match; the receiver rejects a mismatch) / PATCH / RAW / VERIFY. After every step the sender's per-cell table hash is sent and compared with the receiver's: 0 differing cells in all rows. Round trip of a PATCH (send + decode + regenerate + ack): 0.19-0.23 ms for 16-1152 dirty cells of 4 KB, 0.23-1.3 ms for 64 KB, 0.31-12.3 ms for 1 MB (rx apply is almost all of it for large cells). Baseline RAW (D2H + TCP + H2D of the same cells): 0.8-42 ms (4 KB), 5-305 ms (64 KB), 72-1236 ms (1 MB; 1152 cells skipped, > 320 MB). Loopback TCP is far faster than a real network, so RAW is flattered; the PATCH wire stays 124-4044 B. Not measured: a real network or second machine, concurrent traffic, failure/reconnect.
+
+API pitfall found while writing this: `sa_slot_read/write` take ONE slot (off+len must stay inside `slot_sz`) and return `SA_ERR_ARG` for a multi-slot range; a caller that ignores the return value silently moves nothing. Use one `cudaMemcpy` on `d_base + start*slot_sz` for a contiguous range.
+
 ## 7. Known limitations
 
 - Volatile: VRAM and the DRAM mirror vanish on power loss / driver reset / reboot. For persistence a

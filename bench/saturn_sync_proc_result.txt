@@ -1,0 +1,36 @@
+saturn_sync_proc.cu
+tmpxft_0000c66c_00000000-10_saturn_sync_proc.cudafe1.cpp
+   Creating library build\saturn_sync_proc.lib and object build\saturn_sync_proc.exp
+[tx] pid 50808 dev0 cell 4096 B -> 127.0.0.1:47101
+[tx] handshake: sender accepts receiver = 0
+[tx] initial sync: 2304 cells in 19.6 ms (wire 28 B), full-table differing cells 0 / 2304
+   dirty  ranges  wire B   payload | REGEN patch (round trip)           | RAW copy (D2H + TCP + H2D)        
+      16      13     124    0.1 MB |    0.227 ms (rx apply 0.050) bad=0 |      0.8 ms (rx apply 0.5) bad=0  
+     277     188    1524    1.1 MB |    0.189 ms (rx apply 0.097) bad=0 |     11.5 ms (rx apply 3.8) bad=0  
+    1152     503    4044    4.5 MB |    0.235 ms (rx apply 0.125) bad=0 |     42.3 ms (rx apply 18.7) bad=0 
+[rx] pid 49364 dev1 cell 4096 B, listening on 47101
+[rx] hello check = 0
+[rx] setup cell_bytes=4096 n=2304 -> ok
+[rx] bye
+[tx] pid 50412 dev0 cell 65536 B -> 127.0.0.1:47101
+[tx] handshake: sender accepts receiver = 0
+[tx] initial sync: 2304 cells in 25.4 ms (wire 28 B), full-table differing cells 0 / 2304
+   dirty  ranges  wire B   payload | REGEN patch (round trip)           | RAW copy (D2H + TCP + H2D)        
+      16      13     124    1.0 MB |    0.231 ms (rx apply 0.119) bad=0 |      5.1 ms (rx apply 1.9) bad=0  
+     277     188    1524   17.3 MB |    0.575 ms (rx apply 0.461) bad=0 |     79.1 ms (rx apply 29.3) bad=0 
+    1152     503    4044   72.0 MB |    1.308 ms (rx apply 1.192) bad=0 |    304.5 ms (rx apply 126.3) bad=0
+[rx] pid 4004 dev1 cell 65536 B, listening on 47101
+[rx] hello check = 0
+[rx] setup cell_bytes=65536 n=2304 -> ok
+[rx] bye
+[tx] pid 50960 dev0 cell 1048576 B -> 127.0.0.1:47101
+[tx] handshake: sender accepts receiver = 0
+[tx] initial sync: 2304 cells in 123.0 ms (wire 28 B), full-table differing cells 0 / 2304
+   dirty  ranges  wire B   payload | REGEN patch (round trip)           | RAW copy (D2H + TCP + H2D)        
+      16      13     124   16.0 MB |    0.314 ms (rx apply 0.249) bad=0 |     72.0 ms (rx apply 23.3) bad=0 
+     277     188    1524  277.0 MB |    3.483 ms (rx apply 3.113) bad=0 |   1236.1 ms (rx apply 423.2) bad=0
+    1152     503    4044 1152.0 MB |   12.328 ms (rx apply 11.926) bad=0 | skipped (payload > 320 MB)        
+[rx] pid 51324 dev1 cell 1048576 B, listening on 47101
+[rx] hello check = 0
+[rx] setup cell_bytes=1048576 n=2304 -> ok
+[rx] bye
