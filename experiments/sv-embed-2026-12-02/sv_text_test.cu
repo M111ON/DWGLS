@@ -12,6 +12,7 @@ struct Doc { uint64_t key; const char *text; };
 struct Qry { const char *text; uint64_t want; };
 
 int main(int argc, char **argv) {
+    setvbuf(stdout, NULL, _IONBF, 0);   // ผ่านท่อแล้วต้องได้บรรทัดสด (sv_text_job.py อ่านต่อ)
     int dev = argc > 1 ? atoi(argv[1]) : 1;
     static const Doc docs[] = {
         {1, "GPU brute force vector search is memory bound, so top-k needs no ANN index"},
