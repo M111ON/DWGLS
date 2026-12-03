@@ -77,3 +77,67 @@ OK    q="ราคาทอง"  top1=4 (0.5031) top2=6 (0.1589)  15.4 ms
 OK    q="P2P between graphics cards"  top1=5 (0.5718) top2=1 (0.2939)  42.9 ms
 OK    exact-doc query: key=2 score=1.00002
 RESULT: all pass
+
+== run: 2026-12-03 13:00:46 | A/B model location: F: HDD | standby list flushed (RAMMap -Et) right before
+embed init (load+warm): 10390 ms
+store n=6
+   split: embed 21.2 ms, topk 10.1 ms
+OK    q="vector search on GPU"  top1=1 (0.6074) top2=5 (0.4538)  31.3 ms
+   split: embed 19.2 ms, topk 0.2 ms
+OK    q="ต้มยำกุ้ง"  top1=2 (0.6356) top2=6 (0.2318)  19.4 ms
+   split: embed 16.3 ms, topk 0.1 ms
+OK    q="crash recovery log"  top1=3 (0.5965) top2=1 (0.1875)  16.4 ms
+   split: embed 12.2 ms, topk 0.2 ms
+OK    q="ราคาทอง"  top1=4 (0.5031) top2=6 (0.1589)  12.4 ms
+   split: embed 42.6 ms, topk 0.1 ms
+OK    q="P2P between graphics cards"  top1=5 (0.5718) top2=1 (0.2939)  42.8 ms
+OK    exact-doc query: key=2 score=1.00002
+RESULT: all pass
+
+== run: 2026-12-03 13:01:01 | A/B model location: I: SSD | standby list flushed (RAMMap -Et) right before
+embed init (load+warm): 5869 ms
+store n=6
+   split: embed 20.2 ms, topk 6.5 ms
+OK    q="vector search on GPU"  top1=1 (0.6074) top2=5 (0.4538)  26.7 ms
+   split: embed 18.6 ms, topk 0.2 ms
+OK    q="ต้มยำกุ้ง"  top1=2 (0.6356) top2=6 (0.2318)  18.8 ms
+   split: embed 15.9 ms, topk 0.2 ms
+OK    q="crash recovery log"  top1=3 (0.5965) top2=1 (0.1875)  16.0 ms
+   split: embed 12.3 ms, topk 0.2 ms
+OK    q="ราคาทอง"  top1=4 (0.5031) top2=6 (0.1589)  12.5 ms
+   split: embed 36.7 ms, topk 0.2 ms
+OK    q="P2P between graphics cards"  top1=5 (0.5718) top2=1 (0.2939)  36.9 ms
+OK    exact-doc query: key=2 score=1.00002
+RESULT: all pass
+
+== run: 2026-12-03 13:01:11 | A/B model location: I: SSD (2nd cold) | standby list flushed (RAMMap -Et) right before
+embed init (load+warm): 4864 ms
+store n=6
+   split: embed 18.9 ms, topk 9.9 ms
+OK    q="vector search on GPU"  top1=1 (0.6074) top2=5 (0.4538)  28.8 ms
+   split: embed 17.2 ms, topk 0.2 ms
+OK    q="ต้มยำกุ้ง"  top1=2 (0.6356) top2=6 (0.2318)  17.4 ms
+   split: embed 15.6 ms, topk 0.1 ms
+OK    q="crash recovery log"  top1=3 (0.5965) top2=1 (0.1875)  15.7 ms
+   split: embed 16.1 ms, topk 0.3 ms
+OK    q="ราคาทอง"  top1=4 (0.5031) top2=6 (0.1589)  16.4 ms
+   split: embed 34.1 ms, topk 0.2 ms
+OK    q="P2P between graphics cards"  top1=5 (0.5718) top2=1 (0.2939)  34.3 ms
+OK    exact-doc query: key=2 score=1.00002
+RESULT: all pass
+
+== run: 2026-12-03 13:01:20 | A/B model location: F: HDD (2nd cold) | standby list flushed (RAMMap -Et) right before
+embed init (load+warm): 7219 ms
+store n=6
+   split: embed 21.5 ms, topk 18.4 ms
+OK    q="vector search on GPU"  top1=1 (0.6074) top2=5 (0.4538)  39.9 ms
+   split: embed 18.2 ms, topk 0.1 ms
+OK    q="ต้มยำกุ้ง"  top1=2 (0.6356) top2=6 (0.2318)  18.3 ms
+   split: embed 17.1 ms, topk 0.2 ms
+OK    q="crash recovery log"  top1=3 (0.5965) top2=1 (0.1875)  17.3 ms
+   split: embed 13.2 ms, topk 0.1 ms
+OK    q="ราคาทอง"  top1=4 (0.5031) top2=6 (0.1589)  13.3 ms
+   split: embed 45.5 ms, topk 0.1 ms
+OK    q="P2P between graphics cards"  top1=5 (0.5718) top2=1 (0.2939)  45.7 ms
+OK    exact-doc query: key=2 score=1.00002
+RESULT: all pass
