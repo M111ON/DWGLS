@@ -1,4 +1,4 @@
-/* geo_frame_seek.h - Deterministic Frame Seek on Fibo 1440 Timeline */
+/* geo_frame_seek.h - Deterministic Frame Seek on 1440-step Timeline (tick/sequence, no fibo time) */
 
 #ifndef GEO_FRAME_SEEK_H
 #define GEO_FRAME_SEEK_H
@@ -81,7 +81,8 @@ static inline uint16_t frame_cpair(uint16_t enc)
 #define FRAME_MAX        120u
 #define FRAME_MAX_SPAN    60u
 
-static const uint8_t FIB_SPANS[4] = { 0, 1, 2, 3 };
+/* deterministic linear spans (tick/sequence scale, no fibo) */
+static const uint8_t FRAME_SPANS[4] = { 0, 1, 2, 3 };
 
 typedef struct {
     uint8_t  home_frame;
@@ -94,7 +95,7 @@ static inline FrameRange frame_range(uint16_t enc, uint8_t entropy_class)
 {
     FrameRange fr;
     fr.home_frame = (uint8_t)((enc / FRAME_EDGES) % FRAME_MAX);
-    fr.span = FIB_SPANS[entropy_class & 3];
+    fr.span = FRAME_SPANS[entropy_class & 3];
     int lo = (int)fr.home_frame - fr.span;
     int hi = (int)fr.home_frame + fr.span;
     if (lo < 0) lo += FRAME_MAX;
@@ -108,12 +109,10 @@ static inline FrameRange frame_range_adaptive(uint16_t enc, uint8_t entropy_scor
 {
     FrameRange fr;
     fr.home_frame = (uint8_t)((enc / FRAME_EDGES) % FRAME_MAX);
-    static const uint8_t FIB[] = { 0,1,1,2,3,5,8,13,21,34,55,89 };
-    static const int N_FIB = 12;
-    int fib_idx = (int)entropy_score * (N_FIB - 1) / 255;
-    if (fib_idx >= N_FIB) fib_idx = N_FIB - 1;
-    fr.span = FIB[fib_idx];
-    if (fr.span >= FRAME_MAX_SPAN) fr.span = FRAME_MAX_SPAN - 1;
+    /* linear map: score 0..255 -> span 0..(FRAME_MAX_SPAN-1), deterministic */
+    uint32_t span = ((uint32_t)entropy_score * (FRAME_MAX_SPAN - 1u)) / 255u;
+    if (span >= FRAME_MAX_SPAN) span = FRAME_MAX_SPAN - 1u;
+    fr.span = (uint8_t)span;
     int lo = (int)fr.home_frame - fr.span;
     int hi = (int)fr.home_frame + fr.span;
     if (lo < 0) lo += FRAME_MAX;
