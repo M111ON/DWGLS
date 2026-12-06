@@ -52,6 +52,12 @@ Repo is indexed in `graft/`. For ANY task — understanding, finding code, scopi
 - Agent name format: `<platform>-<role>-<random>` (e.g. `opencode-main-k7q`). Required.
 - Board + pool: `http://127.0.0.1:8390` (served by chat-pool).
 
+## llama runtime (patched build_zc2 — zero-copy)
+- Zero-copy serve needs the PATCHED llama (`docs/LLAMA-USER-BUFFER-PATCH.md`), not stock.
+- **Run any llama-linked exe from `build/llama_zc2`, never `build/` root** — a stock `llama.dll` there silently kills zero-copy (served 1/291, no error).
+- Stage/verify: `make stage-zc2` or `scripts/stage-zc2-dlls.ps1` (fails if staged hash != source). Audit all copies: `scripts/stage-zc2-dlls.ps1 -Audit`.
+- Zero-copy needs CPU-only backend: use backend dir `build/llama_zc2/cpu` (no ggml-vulkan; Vulkan_Host can't wrap field pointers).
+
 ## Local custom commands (already on PATH)
 - `mc` → Magic Context dashboard (patched shim sets `XDG_DATA_HOME`/`MAGIC_CONTEXT_STORAGE_DIR`; if Projects shows 0, check those env vars in the launching shell).
 - `9router [--help]` → local AI gateway (port 20128). NOTE: `oc/*` free models currently 403 upstream ("free tier only from within OpenCode") — gateway is healthy, block is provider-side.

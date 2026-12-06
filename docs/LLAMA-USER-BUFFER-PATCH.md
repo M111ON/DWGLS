@@ -139,3 +139,23 @@ DLLs — `I:/llama/llama.cpp/include` (+ `/ggml/include`) for build_zc2.
 Symptom vs cause: explicit `cp.ctx_type = DEFAULT` did NOT help (offsets,
 not values). Diagnosis: `Compare-Object` the two `llama.h`, check
 `[dll] llama.dll ->` loader audit line, hash the 3 `llama.dll` copies.
+
+## DLL staging rule (2026-12-06) — settle the stock-shadow problem
+
+Root cause of the repeated outages: Windows loads a DLL by NAME from the **exe's own dir first**,
+and this box carries several `llama.dll` (stock v040 / b10830 / b12032, `I:/FGLS_new/runner`, and
+`build/` root). An exe run from a dir holding a stock copy silently loses the patch — zero-copy
+dies with **no error** (served = 1/291 instead of 291/291, measured).
+
+Rule:
+- A llama-linked exe **MUST run from `build/llama_zc2`** (patched), never from `build/` root.
+- **Stage + verify**: `scripts/stage-zc2-dlls.ps1` (or `make stage-zc2`) copies the `build_zc2`
+  DLLs into `build/llama_zc2`, **FAILS if the staged `llama.dll` SHA256 != source**, writes a stamp,
+  and stages a CPU-only backend subset at `build/llama_zc2/cpu` (zero-copy needs the plain CPU buft;
+  with `ggml-vulkan.dll` present the loader picks `Vulkan_Host`, which cannot wrap field pointers).
+- **Audit the whole box**: `scripts/stage-zc2-dlls.ps1 -Audit` lists every `llama.dll` tagged
+  `PATCHED` vs `stock`.
+- `make lazy-serve` now depends on `stage-zc2` and runs from `build/llama_zc2` with backend `build/llama_zc2/cpu`.
+
+Audit baseline (SHA256 `llama.dll`, 2026-12-06): **patched = `630736A3…`**; stock copies at
+`I:/llama/llama-b10830…`, `llama-b12032…`, `llama-v040…`, `I:/FGLS_new/runner`, and `build/` root.

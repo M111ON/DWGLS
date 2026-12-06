@@ -1127,7 +1127,12 @@ graft-page: | $(BUILD)
 # llama_model_init_from_user's callback ZERO-COPIES (repoints t->data into
 # the field mmap — pages fault in when ggml reads them at generation, not at
 # load). Measures windows touched / page faults / residency per phase.
-lazy-serve: | $(BUILD)
+ZC2_RUN = I:/DWGLS-native-fs/build/llama_zc2
+.PHONY: stage-zc2
+stage-zc2:
+	@powershell -NoProfile -ExecutionPolicy Bypass -File scripts/stage-zc2-dlls.ps1
+
+lazy-serve: stage-zc2 | $(BUILD)
 	@test -f $(LLAMA_DLL)/llama.dll || { echo "  (skip: llama DLLs not found — needs $(LLAMA_DLL))"; exit 0; }
 	@test -f $(LLAMA_GGUF) || { echo "  (skip: $(LLAMA_GGUF) not found)"; exit 0; }
 	@mkdir -p $(BUILD)/backend_cpu
@@ -1140,7 +1145,8 @@ lazy-serve: | $(BUILD)
 	# CPU-only backend dir: the implicit cwd/PATH scan reloads build/ggml-vulkan.dll
 	# whose Vulkan_Host buft cannot wrap external field pointers (self-test L2/L4 FAIL).
 	# Pass build/backend_cpu explicitly so the backend set is deterministic.
-	PATH="$(LLAMA_DLL):$$PATH" ./$(BUILD)/gguf_lazy_serve $(LLAMA_GGUF) "The capital of France is" 40 $(BUILD)/backend_cpu
+	@cp $(BUILD)/gguf_lazy_serve $(ZC2_RUN)/
+	PATH="$(ZC2_RUN)" ./$(ZC2_RUN)/gguf_lazy_serve $(LLAMA_GGUF) "The capital of France is" 40 $(ZC2_RUN)/cpu
 
 # Minimal control for user-owned mmap buffers; no field/tesspack path involved.
 plain-user-mmap: | $(BUILD)
