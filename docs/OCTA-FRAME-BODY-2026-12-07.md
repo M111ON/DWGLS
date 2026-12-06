@@ -71,8 +71,27 @@ Receipt: `test_lblock3d` **450 PASS / 0 FAIL** — u×v = normal ครบ 6 · 
 หน้า +Z เท่ากับ `geo_lb_shape` 2D เป๊ะ · 4 rot ไม่ collapse (เทียบเป็น set) ·
 curve n=8 ใช้ทั้ง 4 rot และ map ไป frame vertex ตรงกันทุก step
 
-## 6. ที่ยังไม่ต่อ (ขั้นถัดไป ไม่ใช่ของ session นี้)
+## 6. Moore closed-loop curve — `core/geo_moore.h`
 
-- L-block **walk** ยังใช้ `geo_l6_orient` (6 ทิศ) — ตอนนี้ placement เป็น 3D/24 ได้แล้ว
-  แต่ตัว curve ยังเป็น Hilbert ปกติ ไม่ใช่ Moore-through-centroids ตามที่ owner ระบุ
+ทำไม Moore ไม่ใช่ Hilbert: field เป็น torus + seam-free → ต้องเดินที่ **ปิดวง**
+
+| curve | ก้าว `n²−1 → 0` | วัดจริง (n=2,4,8,16,32) |
+|---|---|---|
+| Hilbert (เปิด) | `n−1` ช่อง = seam jump | 1, 3, 7, 15, 31 |
+| Moore (ปิด) | **1 ช่อง** (unit) | 1 ทุก n |
+
+**ที่มา (ไม่เดา)**: `experiments/moore-derive-2026-12-07/moore_derive.py` ค้นหา
+(quad order × rotations) ที่ทำให้ 4 × Hilbert(n/2) เป็นวงจริง → **(0,2,3,1) · (1,1,3,3)**
+ใช้ได้ทุก power of 2 · โครงสร้าง reuse `geo_lb_d2xy` (ไม่เขียน Hilbert ซ้ำ)
+
+Receipt: `test_moore` **720 PASS / 0 FAIL** — coverage n² · ทุกก้าว unit+axial รวมปิดวง ·
+2 รอบติดกันยัง unit · ทิศทุกก้าว map เข้า frame ได้ + ใช้ 4 rot ครบ ·
+pin first=(n/2−1,0) last=(n/2,0) ตรงกับ derivation
+
+## 7. ที่ยังไม่ต่อ (ขั้นถัดไป ไม่ใช่ของ session นี้)
+
+- curve เป็น closed-loop (Moore มาตรฐาน) แล้ว แต่ยังไม่ใช่ **Moore-through-centroids**
+  ตามที่ owner ระบุ (ต้องดูรูป reference ก่อนตัดสิน) — structural properties ที่พิสูจน์แล้ว
+  (closed / coverage / unit / axial) ใช้ได้ทั้งสองแบบ
+- placement 3D/24 พร้อมใช้ แต่ยังไม่ wire เข้า BAKE-2 / serve
 - serve path ยัง memcpy แบน ไม่เดิน field — ตัวช้าจริงคือ `init_from_user` ข้าม Q4_K repack (#8537)
