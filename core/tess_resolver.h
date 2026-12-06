@@ -88,15 +88,17 @@ static inline uint32_t tess_distort(uint32_t slot, uint32_t pointer_pos, uint32_
 }
 
 /* ── Stride-37 scatter (bijection, lossless) ───────────────────── */
+/* 37 × 16813 ≡ 1 (mod 20736) → inverse ของ scatter คือคูณตรง ๆ ไม่ต้องไล่หา
+ * ทำให้ "อ่านตาม cell ตรง ๆ แล้ว permute คืนในหน่วยความจำ" (sequential IO)
+ * ทำได้จริงใน O(1) ต่อ block — ไม่ต้อง rebake, ไม่แตะฟอร์แมต */
+#define TESS_STRIDE_INV   16813u
+
 static inline uint32_t tess_slot_to_cell(uint32_t slot) {
     return (slot * TESS_STRIDE) % TESS_TOTAL_SLOTS;
 }
 
 static inline uint32_t tess_cell_to_slot(uint32_t cell) {
-    for (uint32_t s = 0; s < TESS_TOTAL_SLOTS; s++) {
-        if ((s * TESS_STRIDE) % TESS_TOTAL_SLOTS == cell) return s;
-    }
-    return cell;
+    return (cell * TESS_STRIDE_INV) % TESS_TOTAL_SLOTS;
 }
 
 /* ── Pointer-arithmetic resolver (zero-copy) ───────────────────── */

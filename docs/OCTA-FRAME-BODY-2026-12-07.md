@@ -1,0 +1,62 @@
+# OCTA-FRAME BODY — 2026-12-07
+
+ประกอบร่างชั้น "ทิศ" ของ L-block ให้ครบ: octahedron ตัวเดียวเป็นแหล่งทิศ (owner §788
+"octa อันเดียวก็จบแล้ว") + ต่อเข้ากับ L-block 6 ทิศเดิม + inverse ของ stride-37 เป็น O(1).
+
+## 1. คำตัดสิน: octahedron เท่านั้น
+
+| ชุด | ค่า | ที่มา |
+|---|---|---|
+| 14 directions | 6 vertices `(±1,0,0),(0,±1,0),(0,0,±1)` + 8 faces `(±1,±1,±1)` | octahedron: V=6, F=8, E=12 |
+| 24 orientations | 6 × 4 (หน้ารอบยอด) = 8 × 3 (หมุนในระนาบหน้า) | = อันดับกลุ่มสมมาตร octahedral = เท่า `FG_RING` |
+| Euler | V − E + F = 6 − 12 + 8 = 2 | ✓ |
+
+**ไม่ต้อง tetrakis hexahedron**: 14 ยอดของมัน = 6 ยอด octa (จุดกลางหน้า cube, dual)
++ 8 ทิศหน้า octa (= มุม cube) → octa มี 14 ครบแล้ว
+
+**ไม่ใช่ 20**: 6 ∪ 8 = 14 · ถ้าบวก 6 "ทิศหน้า cube" ซ้ำอีกจะได้ 20 ซึ่งนับซ้ำ 6 ตัว
+(20 ที่ distinct จริง = vertex ของ dodecahedron) — `ICO_SLOTS 20` ใน `kis_layer.h` เป็นคนละเรื่อง
+
+**ray kind บอกโหมดเอง**: vertex ray → 4 หน้า (junction) · face ray → 1 หน้า (clean)
+
+## 2. ของที่เพิ่ม
+
+| ไฟล์ | อะไร |
+|---|---|
+| `core/geo_octa_frame.h` | ตาราง origin 14 แถว (fix แล้ว), `of_dir_of`, `of_dir_kind`, `of_vertex_faces`, `of_orient` (24), `of_ray_faces`, `of_face_vertices`, `of_dir_mw6` |
+| `tests/test_octa_frame.c` | T1 ชุด 14 · T2 24 incidence ไม่ซ้ำ/ทุกหน้า 3 ครั้ง · T3 double-count guard (14 ไม่ใช่ 20) · T4 ray decode + สมมาตร · T5 ต่อกับ lblock6/mw6 |
+
+ตาราง origin (fix ครั้งเดียว): pos 0..5 = vertices เรียงตรง `MW6_DIR_*`
+(0=+X,1=-X,2=+Y,3=-Y,4=+Z,5=-Z) · pos 6..13 = faces เรียง binary 000..111 (0=+, 1=−)
+
+## 3. inverse stride-37 เป็น O(1)
+
+`core/tess_resolver.h`: `tess_cell_to_slot` เดิมเป็น linear scan 20,736 รอบ →
+`(cell * 16813) % 20736` เพราะ `37 × 16813 ≡ 1 (mod 20736)` (ยืนยันด้วยเลขคณิต: 622081 mod 20736 = 1)
+
+ผล: "อ่านตาม cell ตรง ๆ (sequential IO) แล้ว permute คืนด้วย inverse ในหน่วยความจำ"
+ทำได้จริงต่อ block — **ไม่ต้อง rebake ไม่แตะฟอร์แมต** (V6_STRIDE ยังเป็น 37 ตาม #8085)
+
+## 4. Receipts
+
+```
+build/test_octa_frame                    284 PASS / 0 FAIL
+test_geo_lblock                          17 PASS / 0 FAIL
+test_lblock6                             5 passed / 0 failed
+test_cube_micro                          25 PASS / 0 FAIL
+test_tess_full_cycle                     12/12 PASS
+test_tess_belt                           10/10 PASS
+test_tess_torus                          16/16 PASS
+make test-geo-fast                       66 PASS / 0 FAIL
+make test-tess                           29 PASS / 2 FAIL  ← pre-existing
+```
+
+**test_tess (2 fail) เป็นของเดิม ไม่ใช่ regression**: `test_tess_stream`, `test_tess_moe_bridge`
+fail ด้วยจำนวนเท่ากันเมื่อ `git stash` เอา resolver change ออก (วัดแล้ว) · ทั้งคู่ไม่เรียก
+`tess_cell_to_slot`/`TESS_STRIDE` และ fail เงียบก่อนพิมพ์อะไร (เขียนไฟล์ temp ใน CWD)
+
+## 5. ที่ยังไม่ต่อ (ขั้นถัดไป ไม่ใช่ของ session นี้)
+
+- L-block walk ยังใช้ `geo_l6_orient` (6 ทิศ) — ยังไม่ดึง face/orientation 24 ออกมาใช้ใน curve
+  (ต้องตัดสินก่อนว่า curve ใช้ face ray ตอนไหน)
+- serve path ยัง memcpy แบน ไม่เดิน field — ตัวช้าจริงคือ `init_from_user` ข้าม Q4_K repack (#8537)
