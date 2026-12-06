@@ -112,3 +112,30 @@ The 3x was entirely `llama_model_init_from_user` skipping llama's Q4_K repack on
 placement on GPU. Fix for DWGLS: when the bytes are a plain GGUF, use `llama_model_load_from_file` (mmap,
 already zero-copy). When the bytes are a field, the field must store llama's repacked tensor layout, or
 `init_from_user` will pay the slow path.
+
+### Concurrency fan-out (llama-server `-ngl 99 -np 8`, 32 tok/req)
+| N parallel | wall | tokens | aggregate |
+|---|---|---|---|
+| 1 | 0.14 s | 32 | 225.9 tok/s |
+| 2 | 0.12 s | 64 | 551.4 tok/s |
+| 4 | 0.18 s | 128 | **711.9 tok/s** |
+| 8 | 0.42 s | 256 | 611.5 tok/s |
+
+Throughput peaks at 4 and collapses at 8 — that is exactly the small-batch regime `jet_select` is meant to
+coalesce. This is the baseline the coalescing policy must beat.
+
+### Idle residency / load mode (`-ngl 99`, model in VRAM)
+| mode | after load | after 4 req | idle 30 s |
+|---|---|---|---|
+| auto (mmap) | 987 MB | 1042 MB | 1042 MB |
+| mlock | 979 MB | 1034 MB | 1034 MB |
+| mmap+mlock | 990 MB | 1045 MB | 1045 MB |
+
+Host RSS stays ~1 GB and is flat: with all layers on the GPU the weights live in VRAM, so breathing/mlock on
+the host has nothing to win. Breathing only matters for host-resident (CPU) weights.
+Note: this build's flag is `-lm/--load-mode {auto,mmap,mlock,mmap+mlock,direct-io}` (not `--mlock`/`--no-mmap`);
+`ulimit -l` = 64 KB so mlock cannot pin much anyway.
+
+### Board
+Ordered work items live on the taskboard: MOLAB-1..4 (done) and REPO-1..4 (linear-per-tensor pack,
+dramtile in de-scatter, jet_select scheduler, multiview/breathing idle-RSS).
