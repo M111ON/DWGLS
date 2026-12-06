@@ -3,10 +3,14 @@
  * Owner's open question (2026-12-07): if scaling lives at the pointer, two parties
  * each zoom on their own — what happens when they meet at ratio 1:1?
  *
- * Oracle = arithmetic only (scale_bridge.h is the code under test):
- *   s = 2^(-teeth/12);  W = teeth mod 144;  s_ring = 2^(-W/12)
- * so the ring is a bijection (144 teeth) but `teeth` is unbounded, which makes
- * s = 1.0 (teeth 0) and s = 2^-12 (teeth 144) share W = 0.
+ * Owner's clarification: scaling actually travels through the FAN24 GEAR
+ * (core/fan24_gear.h), not through the shape. The gear never compares an absolute
+ * W: it stores Δ = (to - from + 144) % 144 = 24q + r as {q:3b|dc:3b|dx:2b} and the
+ * reader reconstructs backwards from its OWN current w (enter-anywhere, lossless).
+ * So the gear carries q = rim turns, which is what an absolute W cannot express.
+ *
+ * THIS FILE measures the scale_bridge ring view only (s = 2^(-W/12), W = teeth
+ * mod 144), to show the alias the gear avoids. It is NOT the gear's meeting rule.
  *
  * BUILD: gcc -std=c11 -Icore -o build/test_scale_meet tests/test_scale_meet.c -lm
  */
