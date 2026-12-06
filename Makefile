@@ -312,6 +312,22 @@ tower-ladder-real: tools/tower_ladder_real.c core/geo_tower_ladder.h | $(BUILD)
 	@echo "══ TOWER LADDER — real GGUF byte exercise ══"
 	@./$(BUILD)/tower_ladder_real.exe $(MODEL) $(MIB)
 
+# ── Tensor proof (2026-12-06): receipts in docs/TENSOR-PROOF-2026-12-06.md ──
+TESSPACK_PROOF ?= I:/model/qwen2.5-0.5b-instruct-q8_0.tesspack
+.PHONY: tensor-multireader haunt-swap reshape-pack
+tensor-multireader: tools/tensor_multireader_bench.c | $(BUILD)
+	@echo "▶ BUILD  tensor_multireader_bench (N readers: disjoint vs shared/cache)"
+	$(CC) $(CFLAGS) -o $(BUILD)/tensor_multireader_bench tools/tensor_multireader_bench.c $(LDFLAGS)
+	@./$(BUILD)/tensor_multireader_bench.exe "$(TESSPACK_PROOF)" --mb 256 --reps 4 --disjoint
+haunt-swap: tests/test_haunt_swap.c core/geo_tess_window.h core/geo_tess_container.h | $(BUILD)
+	@echo "▶ BUILD  test_haunt_swap (Haunt: 1 active + N dormant shadows)"
+	$(CC) $(CFLAGS) -o $(BUILD)/test_haunt_swap tests/test_haunt_swap.c $(LDFLAGS)
+	@./$(BUILD)/test_haunt_swap.exe "$(TESSPACK_PROOF)" 8
+reshape-pack: tests/test_reshape_pack.c core/multi_view_container.h | $(BUILD)
+	@echo "▶ BUILD  test_reshape_pack (reshape = view switch, no repack)"
+	$(CC) $(CFLAGS) -o $(BUILD)/test_reshape_pack tests/test_reshape_pack.c $(LDFLAGS)
+	@./$(BUILD)/test_reshape_pack.exe "$(TESSPACK_PROOF)" 200
+
 .PHONY: test-smoke test-active test-kis test-tess test-geo test-gguf test-bfs test-cap test-ghost test-kv test-6ico test-fibo test-walk
 
 test-smoke: | $(BUILD)
