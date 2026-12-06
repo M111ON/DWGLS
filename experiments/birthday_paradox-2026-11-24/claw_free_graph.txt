@@ -1,0 +1,96 @@
+
+singleton graph | 2-empty graph | 2-path graph | 2-path and singleton | triangle graph | 3-empty graph | 3-path graph | triangle and singleton | diamond graph | 2-path and two singletons | 3-path and singleton | paw graph | square graph | tetrahedral graph | 4-empty graph | 2-ladder rung graph | 4-path graph | two 2-paths and singleton | bull graph | butterfly graph | triangle and two singletons | triangle and 2-path | square and singleton | dart complement graph | gem graph | hammer graph | house graph | house X graph | tetrahedron minus edge and singleton | tetrahedron and singleton | kite graph | 2-path and three singletons | 3-path and two singletons | 3-path and 2-path | 4-path and singleton | pentatope graph | Beineke graph 2 | 5-cycle graph | 3-dipyramidal graph | 5-empty graph | ... (total: 1571)
+(1, 3)-bishop graph | (1, 3)-camel graph | (1, 3)-fiveleaper graph | (1, 3)-giraffe graph | (1, 3)-knight graph | (1, 3)-rook complement graph | (1, 3)-zebra graph | (1, 5)-black bishop graph | (1, 6)-black bishop graph | (1, 6)-white bishop graph | ...
+(1, 1, 3)-grid graph | (1, 2)-complete 2-partite graph | (1, 2)-complete bipartite graph | (1, 2)-Sierpiński simplex graph | (1, 3, 1)-quasi-regular graph | (1, 3)-king graph | (1, 3)-KP graph | 1-tree (3, 1) | (2, 1)-spoke graph | (2, 1)-stacked book graph | ...
+
+ | vertex count | edge count | connected component count
+singleton graph | 1 | 0 | 1
+2-empty graph | 2 | 0 | 2
+2-path graph | 2 | 1 | 1
+2-path and singleton | 3 | 1 | 2
+triangle graph | 3 | 3 | 1
+3-empty graph | 3 | 0 | 3
+3-path graph | 3 | 2 | 1
+triangle and singleton | 4 | 3 | 2
+diamond graph | 4 | 5 | 1
+2-path and two singletons | 4 | 1 | 3
+3-path and singleton | 4 | 2 | 2
+paw graph | 4 | 4 | 1
+square graph | 4 | 4 | 1
+tetrahedral graph | 4 | 6 | 1
+4-empty graph | 4 | 0 | 4
+2-ladder rung graph | 4 | 2 | 2
+4-path graph | 4 | 3 | 1
+two 2-paths and singleton | 5 | 2 | 3
+bull graph | 5 | 5 | 1
+butterfly graph | 5 | 6 | 1
+triangle and two singletons | 5 | 3 | 3
+triangle and 2-path | 5 | 4 | 2
+square and singleton | 5 | 4 | 2
+dart complement graph | 5 | 4 | 2
+gem graph | 5 | 7 | 1
+hammer graph | 5 | 5 | 1
+house graph | 5 | 6 | 1
+house X graph | 5 | 8 | 1
+tetrahedron minus edge and singleton | 5 | 5 | 2
+tetrahedron and singleton | 5 | 6 | 2
+kite graph | 5 | 6 | 1
+2-path and three singletons | 5 | 1 | 4
+3-path and two singletons | 5 | 2 | 3
+3-path and 2-path | 5 | 3 | 2
+4-path and singleton | 5 | 3 | 2
+pentatope graph | 5 | 10 | 1
+Beineke graph 2 | 5 | 7 | 1
+5-cycle graph | 5 | 5 | 1
+3-dipyramidal graph | 5 | 9 | 1
+5-empty graph | 5 | 0 | 5
+(4, 1)-lollipop graph | 5 | 7 | 1
+5-path graph | 5 | 4 | 1
+5-wheel graph | 5 | 8 | 1
+two triangles | 6 | 6 | 2
+two 2-paths and 2 singletons | 6 | 2 | 4
+two 3-paths | 6 | 4 | 2
+antenna graph | 6 | 7 | 1
+Beineke graph 2 and singleton | 6 | 7 | 2
+bull and singleton | 6 | 5 | 2
+butterfly and singleton | 6 | 6 | 2
+triangle and three singletons | 6 | 3 | 4
+triangle, 2-path, and singleton | 6 | 4 | 3
+triangle and 3-path | 6 | 5 | 2
+square and two singletons | 6 | 4 | 3
+square and 2-path | 6 | 5 | 2
+pentagon and singleton | 6 | 5 | 2
+cis-square with two triangles | 6 | 8 | 1
+3-dipyramid and singleton | 6 | 9 | 2
+gem and singleton | 6 | 7 | 2
+hammer and singleton | 6 | 5 | 2
+house and singleton | 6 | 6 | 2
+house X and singleton | 6 | 8 | 2
+tetrahedron and two singletons | 6 | 6 | 3
+tetrahedron minus edge and two singletons | 6 | 5 | 3
+pentatope and singleton | 6 | 10 | 2
+kite and singleton | 6 | 6 | 2
+(4, 1)-lollipop and singleton | 6 | 7 | 2
+net graph | 6 | 6 | 1
+octahedral graph | 6 | 12 | 1
+two 2-paths and four singletons | 6 | 1 | 5
+2-path and tetrahedron | 6 | 7 | 2
+2-path and tetrahedron minus edge | 6 | 6 | 2
+3-path and three singletons | 6 | 2 | 4
+3-path, 2-path, and singleton | 6 | 3 | 3
+4-path and two singletons | 6 | 3 | 3
+4-path and 2-path | 6 | 4 | 2
+5-path and singleton | 6 | 4 | 2
+paw and two singletons | 6 | 4 | 3
+paw and 2-path | 6 | 5 | 2
+trans-square with two triangles | 6 | 8 | 1
+tritetrahedral graph | 6 | 12 | 1
+5-wheel and singleton | 6 | 8 | 2
+6-graph 72 | 6 | 8 | 1
+6-graph 102 | 6 | 9 | 1
+6-graph 123 | 6 | 9 | 1
+6-graph 124 | 6 | 9 | 1
+6-graph 128 | 6 | 9 | 1
+6-graph 129 | 6 | 10 | 1
+6-graph 130 | 6 | 10 | 1
+6-graph 133 | 6 | 10 | 1

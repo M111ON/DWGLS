@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""mmap_bench_cold2.py - adds layout F (lo level-major outer + hi level-major inner)
+to test whether grouping lo by level resolves the PATH/LO trade-off.
+"""
+import mmap, os, time, random, json, tempfile, platform, statistics, sys
+
+CELL=34; PAGE=4096; S=256; Z=81; FIELD=S*Z*CELL
+NF=512
+Q=20000; REPS=5
+
+def lvl4(i):
+    if i == 0: return 4
+    L=0; x=i
+    while x % 4 == 0: L+=1; x//=4
+    return L
+def lvl3(i):
+    if i == 0: return 4
+    L=0; x=i
+    while x % 3 == 0: L+=1; x//=3
+    return L
+
+lv4=[lvl4(i) for i in range(S)]
+lv3=[lvl3(i) for i in range(Z)]
+
+# orderings
+hi_level_order=sorted(range(S), key=lambda i:(-lv4[i], i))   # level-major
+hi_pos=[0]*S
+for p,i in enumerate(hi_level_order): hi_pos[i]=p
+lo_natural=list(range(Z))
+lo_level_order=sorted(range(Z), key=lambda i:(-lv3[i], i))     # level-major
+lo_pos_level=[0]*Z
+for p,i in enumerate(lo_level_order): lo_pos_level[i]=p
+
+# levels for groups (used in poc; here just for table)
+groups={}
+for i in range(S):
+    g=set()
+    for k in range(5):
+        u=i>>(2*k+2)
+        for j in range(4):
+            x=((u<<2)+j)<<(2*k)
+            if x<S: g.add(x)
+    groups[i]=sorted(g)
+leaves=[i for i in range(S) if i%4]
+rnd=random.Random(1)
+pq=[(rnd.randrange(NF),rnd.randrange(Z),rnd.choice(leaves)) for _ in range(Q)]
+lq=[(rnd.randrange(NF),rnd.randrange(S)) for _ in range(Q)]
+def val(f,z,i): return (f*7+z*3+i*5)&255
+
+# layouts: t[z][i] = flat cell index for lo=z, hi=i
+tbl={
+ "B_lo-major_hi-level":       [[z*S + hi_pos[i] for i in range(S)] for z in range(Z)],
+ "E_native_hi81lo":           [[i*Z + z for i in range(S)] for z in range(Z)],
+ "F_lo-level_major_hi-level": [[lo_pos_level[z]*S + hi_pos[i] for i in range(S)] for z in range(Z)],
+}
+for n,t in tbl.items(): assert len({t[z][i] for z in range(Z) for i in range(S)})==S*Z, n
+
+def mk_path(t): return [[f*FIELD+t[z][x]*CELL for x in groups[i]] for f,z,i in pq]
+def mk_lo(t):   return [[f*FIELD+t[z][i]*CELL for z in range(Z)] for f,i in lq]
+def expect_path(): return [[val(f,z,x) for x in groups[i]] for f,z,i in pq]
+def expect_lo():   return [[val(f,z,i) for z in range(Z)] for f,i in lq]
+EP=expect_path(); EL=expect_lo()
+
+tmp=tempfile.mkdtemp(prefix="mmapbenchcold2_")
+files={}
+for n,t in tbl.items():
+    buf=bytearray(NF*FIELD)
+    for f in range(NF):
+        base=f*FIELD
+        for z in range(Z):
+            row=t[z]
+            for i in range(S):
+                p=base+row[i]*CELL; v=val(f,z,i); buf[p]=v; buf[p+CELL-1]=v
+    fn=os.path.join(tmp,n+".bin")
+    with open(fn,"wb") as fh: fh.write(buf)
+    files[n]=fn; del buf
+dummy=os.path.join(tmp,"dummy.bin")
+with open(dummy,"wb") as fh: fh.write(os.urandom(NF*FIELD))
+Qs={n:{"PATH":mk_path(t),"LO":mk_lo(t)} for n,t in tbl.items()}
+
+def evict():
+    with open(dummy,"rb") as fh:
+        m=mmap.mmap(fh.fileno(),0,access=mmap.ACCESS_READ)
+        s=0
+        for i in range(0,len(m),4096): s^=m[i]
+        m.close()
+
+def run(m,qs):
+    s=0; t0=time.perf_counter()
+    for offs in qs:
+        for o in offs: s^=m[o]; s^=m[o+CELL-1]
+    return time.perf_counter()-t0
+
+for n,fn in files.items():
+    with open(fn,"rb") as fh:
+        m=mmap.mmap(fh.fileno(),0,access=mmap.ACCESS_READ)
+        for qs,ex in ((Qs[n]["PATH"],EP),(Qs[n]["LO"],EL)):
+            for offs,e in zip(qs[:2000],ex[:2000]):
+                assert [m[o] for o in offs]==e and [m[o+CELL-1] for o in offs]==e, n
+        m.close()
+
+res={n:{"PATH":[], "LO":[]} for n in files}; names=list(files)
+for rep in range(REPS):
+    rnd.shuffle(names)
+    for n in names:
+        for kind in ("PATH","LO"):
+            evict()
+            with open(files[n],"rb") as fh:
+                m=mmap.mmap(fh.fileno(),0,access=mmap.ACCESS_READ)
+                res[n][kind].append(run(m,Qs[n][kind])/Q*1e6)
+                m.close()
+out={"python":sys.version.split()[0],"platform":platform.platform(),
+     "file_MB_each":round(NF*FIELD/1e6,1),"queries":Q,"reps":REPS,
+     "unit":"microseconds per query (evicted page cache)",
+     "layouts":{n:{k:{"median":round(statistics.median(v),2),"min":round(min(v),2),"max":round(max(v),2)} for k,v in d.items()} for n,d in res.items()}}
+for n in files: os.remove(files[n])
+os.remove(dummy)
+os.rmdir(tmp)
+json.dump(out,open(os.path.join(os.path.dirname(os.path.abspath(__file__)),"mmap_bench_cold2_results.json"),"w"),indent=1)
+print(json.dumps(out,indent=1))

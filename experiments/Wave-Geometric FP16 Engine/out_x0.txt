@@ -1,0 +1,10 @@
+
+== gemma  256x512 = 131072 values, raw 262144 B
+  plain    220785 B  13.476 b/value  ( 84.2% of raw)  enc   2.3s  dec   2.4s roundtrip EXACT
+  ctx      221744 B  13.534 b/value  ( 84.6% of raw)  enc   2.9s  dec   2.1s roundtrip EXACT
+
+== ANN first 1000 rows  1000x384 = 384000 values, raw 768000 B
+  plain    626436 B  13.051 b/value  ( 81.6% of raw)  enc   5.8s  dec   6.0s roundtrip EXACT
+  ctx      570111 B  11.877 b/value  ( 74.2% of raw)  enc   6.0s  dec   6.4s roundtrip EXACT
+
+OVERALL: ALL PASS
