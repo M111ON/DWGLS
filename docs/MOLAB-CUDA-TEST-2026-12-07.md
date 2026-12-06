@@ -68,3 +68,29 @@ ours CPU zero-copy 15.5 vs baseline CPU 52.7 tok/s (~3.4x). Suspect decode path 
 5. Multi-view / breathing (P6) for RSS between requests; measure idle residency on this box.
 
 Evidence paths above are on the sandbox drive; this doc is the local record.
+
+## Addendum — bisect: where the 3× actually comes from (2026-12-07)
+
+Same decode loop (`llama_batch_ext` + `llama_process`), three loads, Q4_K_M, 32 tok, CPU-only backend dir:
+
+| load path | CPU t16 | GPU ngl99 | RSS |
+|---|---|---|---|
+| llama-cli (baseline) | 52.2 | 379.7 | 5.6 GB |
+| **our loop + `llama_model_load_from_file`** | **49.4** | **147.5** | — |
+| **our loop + `llama_model_init_from_user`** | **17.0** | **CUDA abort** | 4.49 GB |
+
+Conclusion (evidence-backed):
+1. **The decode loop is not the problem** — with llama's own load it hits 49.4 CPU (vs 52.2 baseline, within noise).
+2. **The 3× slowdown is the user-buffer load**: `init_from_user` hands llama raw pointers, so llama skips the tensor
+   repack/extra-buft step its own loader does for Q4_K → the CPU backend runs the slower unpacked matmul path.
+   `load_mode` (NONE/AUTO/MMAP/MLOCK) has no effect; `no_host` 0/1 and `use_extra_bufts` 0/1 don't recover it.
+3. **GPU user-buffer is broken independently** — `llama_model_load_from_file` on the same GPU works (147.5 t/s),
+   so the CUDA abort is specific to user-supplied tensor placement.
+4. **On Linux the default loader is already zero-copy** (mmap, RSS≈model), so the custom user-buffer path is a
+   net loss for plain GGUF serving: same bytes, 3× slower. It only earns its place when the bytes come from a
+   non-GGUF source (a baked field), and then the repack must be provided by the field layout or accepted as cost.
+5. Remaining GPU gap (our loop 147.5 vs llama-cli 379.7) is loop/params (FA, n_ubatch, per-token sync), not the load.
+
+Also: a plain CPU run must not load the CUDA backend (`ggml_backend_load_all_from_path` picks up
+`libggml-cuda.so` and reserves CUDA compute buffers even at `-ngl 0`); use a CPU-only backend dir
+(`/mnt/first/llama.cpp/backend_cpu_only`) to keep the CPU comparison honest.
