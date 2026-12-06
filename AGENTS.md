@@ -1,7 +1,5 @@
 # AGENTS.md — DWGLS (4Dimension Geometry + KIS Timeline) · router (L0)
 
-
-
 ## Step 0 — self-detect (do this FIRST, before anything else)
 1. Estimate your usable context. If you are a **small/local model** (roughly ≤ 20k, or you were told to run light): load ONLY `.agents/chatmode.md` next, then stop loading and follow it.
 2. ถ้า detect ว่าให้ pickup handoff, ทำงานต่อจากที่ค้างไว้ให้รัน full mode ได้เลย
@@ -9,6 +7,7 @@
 
 ## Mandatory (all apps, all sizes — no exceptions)
 - Read `.agents/rules.md` IN FULL before doing any work. Prohibitions there override everything else.
+- **Wiring gate — before implementing anything:** check `docs/WIRING-CHECKLIST-2026-12-07.md` + board card `task-t2f01ba0c` (WIRE-0) first; if the thing exists as an island, **wire it** instead of rebuilding; **name the consumer before writing** (no consumer = probe → `experiments/`, never `core/`). Order: wire > promote > new. Applies to `I:\tools` too.
 - **Session start: read `docs/HANDOFF-CURRENT.md` first** — it is the fixed state entry point (do not search for state). **Session end: overwrite it** (state / done / next action / gotchas). Works across sessions and platforms; no MCP needed.
 
 ## Tools 
