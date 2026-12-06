@@ -1,0 +1,69 @@
+# HANDOFF — Tensor proof + next plan · 2026-12-06
+
+State entry point for the next session/agent. Main path only (tensor side; ANN/vector out of scope).
+Receipts live in `docs/TENSOR-PROOF-2026-12-06.md`. This file is what to read next.
+
+## State in one line
+Tensor-side proof suite P1–P6 is **done, verified and committed** (`01b1f79`); the field is proven
+lossless / read-only / pass-through / Haunt / reshape on a real `.tesspack`. Next real job is
+wiring those proven mechanisms into the **serve path** (they are not there yet).
+
+## Done — committed `01b1f79` ("test(tensor): tensor-side proof suite …")
+5 files, 705 insertions:
+- `tools/tensor_multireader_bench.c` — N readers disjoint vs `--shared`: scaling is **cache-gated**
+  (>cache flat ~13–14 GB/s any T; ≤cache 30–55 GB/s). "N×" is false; lock-free correctness is true.
+- `tests/test_haunt_swap.c` — Haunt: 1 active + N dormant shadows; target cold before swap, hot after,
+  view read == fread oracle, peak ws ≈ one window for K=8, swap O(1). **81/81**.
+- `tests/test_reshape_pack.c` — 5 views bijective, read==direct (no repack), matched sequential view
+  **1.6–2.0×** faster than strided. **11/11**. (`--break` detected.)
+- `Makefile` — targets `tensor-multireader`, `haunt-swap`, `reshape-pack` (need a host with `make`; not verified here).
+- `docs/TENSOR-PROOF-2026-12-06.md` — full receipts + reproduce commands + bias notes.
+
+Verified earlier in the same workstream (in the doc): P2 window view 0.8 MB vs whole-file mmap 256.3 MB
+(eviction real); P3 token_embd.weight 4,254,208 blocks byte-identical vs GGUF + pack sha256 unchanged;
+P4 pass-through (34 B raw Q8_0 block, pack/source 1.13×). Mutation check done (core +1 shift → red, reverted).
+
+## Not committed
+- `docs/HANDOFF-CURRENT.md` — a "Tensor proof (2026-12-06)" section was added there but the file also
+  carries **another workstream's uncommitted Saturn rewrite**. Do NOT `git add` the whole file (#7287);
+  let the Saturn owner commit it, or stage only that hunk.
+
+## Next action (in order)
+- **W1** — Confirm whether `tools/tesspack_server.c` serve is **zero-copy** or de-scatter→flat.
+  It calls `tess_resolve_multi` (~line 621) but `memcpy`s each cell into a flat `buf`. If flat,
+  wire the pointer handoff like `moe_expert_graft` (#7002: set `t->data`, never memcpy).
+- **W2** — Bounded working set into serve: window views (`core/geo_tess_window.h`, P2 = 0.8 MB) +
+  Haunt (P5) as the eviction unit; measure RSS under load.
+- **W3** — Reshape router into serve: map consumer access pattern → view (`core/multi_view_container.h`;
+  P6 payoff, no repack).
+- **W4** — Measure to product gates (#6149): RSS / tok·s⁻¹ / p99 + 1–4 hr soak on the real `.tesspack`.
+
+## Taskboard (cross-session)
+- **PARKED** `task-t0c5c40d1` — clock / climate / delta-sediment (naming + design; separate for now)
+- **NEXT** `task-t98ab08f5` — tensor serve wiring (W1–W4 above)
+- Board: http://127.0.0.1:8390/task/ui  (this agent registered as `opencode-tensor`)
+
+## Parked topic (do not lose)
+The "clock" idea: an outside convo's **climate change = a delta refinement layer** collides with the
+repo's **climate = window slide** (`core/clim_record.h:3-5`, RELABEL, payload never moves). Gear ratio
+already exists (`core/scale_bridge.h`: 1 tooth = 1 semitone = ×2^(1/12), 144-tooth ring) but is **not**
+proven == RoPE. Sediment primitives partly exist (totem, `geo_ghost_lift`, `geo_id_feedback.drift_count`).
+Open decision: keep climate = slide, name the other "sediment/delta layer"; build output-changing delta only if wanted.
+
+## Blockers / deferred
+- many-core scaling — box is 2 cores / L3 3 MB; many-core numbers still open.
+- MoE resident-set unenforceable on stock llama (#6353).
+- tesspack zero-fill for f32 tensor >500 MiB (#6229).
+- ANN-side (light index + regrow watcher) — out of scope.
+
+## Build / run (this box: gcc 8.1.0, NO `make` on PATH)
+```
+gcc -O2 -Wall -I. -Icore -no-pie -o build/tensor_multireader_bench tools/tensor_multireader_bench.c -lm
+gcc -O2 -Wall -I. -Icore -no-pie -o build/test_haunt_swap          tests/test_haunt_swap.c          -lpsapi -lm
+gcc -O2 -Wall -I. -Icore -no-pie -o build/test_reshape_pack        tests/test_reshape_pack.c        -lm
+
+build/tensor_multireader_bench I:/model/qwen2.5-0.5b-instruct-q8_0.tesspack --mb 256 --reps 4 --disjoint
+build/test_haunt_swap          I:/model/qwen2.5-0.5b-instruct-q8_0.tesspack 8
+build/test_reshape_pack        I:/model/qwen2.5-0.5b-instruct-q8_0.tesspack 200
+```
+Model inputs: `I:/model/qwen2.5-0.5b-instruct-q8_0.tesspack` (728.1 MiB) + `I:/model/Qwen2.5-0.5B-Instruct-Q8_0.gguf` (644.4 MiB).
