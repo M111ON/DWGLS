@@ -67,3 +67,13 @@ build/test_haunt_swap          I:/model/qwen2.5-0.5b-instruct-q8_0.tesspack 8
 build/test_reshape_pack        I:/model/qwen2.5-0.5b-instruct-q8_0.tesspack 200
 ```
 Model inputs: `I:/model/qwen2.5-0.5b-instruct-q8_0.tesspack` (728.1 MiB) + `I:/model/Qwen2.5-0.5B-Instruct-Q8_0.gguf` (644.4 MiB).
+
+## Audit 2026-12-06 (post-W1): the W-list is mostly already solved
+Checked docs + code before building (W1 taught: the solution is often already in-tree).
+- **W1 CLOSED — already solved.** Zero-copy low-RSS serve = `tools/field_resolve.c` (reads body_off+fpos from the field's own KV → pointer) + `tools/gguf_lazy_serve.c:1086` (`t->data = field + body_off + fpos[i]`) + `docs/LLAMA-USER-BUFFER-PATCH.md` (patched llama, residency 5.7 MB after load, evict, 12/12 bitwise). `tesspack_server` is a SEPARATE flat path over raw `.tesspack` (not the product zero-copy path).
+- **W2 CLOSED — already wired.** Bounded working set lives in `gguf_lazy_serve.c` (`core/win_cache.h`: `wc_touch`, `wc_enforce_cap`) + `dual_lazy_serve.c`; `breathing_fs.h` + `bfs_quadtree.h` selfcheck already included there.
+- **W3 EXISTS.** Reshape/view serve exists as `tools/geos_mv_serve.c` (bake real GGUF → GeosMV, serve tensor pulls); `core/multi_view_container.h` remains a POC, proven lossless in P6.
+- **P1 N/A now.** `tools/tess_gguf_pack.c` bake is a SINGLE hop (stride-37 or shell). `chain_compile` collapses a CHAIN of hops → nothing to collapse until bake gains multi-hop chains.
+- **W4 BLOCKED by RAM.** Product-gate measurement (RSS / tok·s⁻¹ / p99) needs a llama run; free RAM was 0.34 GB at audit time (box 7.9 GB, chrome+opencode ~3 GB). Not runnable without freeing memory.
+
+Conclusion: **nothing left to BUILD in the tensor serve path**; the only open item is the W4 measurement, which is environment-gated (RAM). Do not re-implement zero-copy or bounded-WS — they exist.
