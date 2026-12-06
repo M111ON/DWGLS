@@ -95,3 +95,19 @@ dir holding only the `build_zc2` DLLs (exe-dir wins; note `build/*.dll` are STOC
   (served drops to 1/291 → no zero-copy) but is ~4.5× faster (39 vs 8.7 tok/s). That is the trade-off to decide.
 - Caveat: this is the plain-GGUF **control**, not the field/`win_cache` lazy path. Field residency / evict
   numbers still need a `gguf_lazy_serve` run (needs a baked field + more RAM/time).
+
+### Bigger model — Qwen3-4B-Q4_K_M (2.4 GB), same control
+```
+model=ok mode=mmap tensors=398 served=399 synthetic=0 · first_decode_rc=0 · 0.59 tok/s (2 cores, CPU)
+peak working set 2385 MB (~model size)
+```
+- Higher-spec model runs through the SAME zero-copy callback: **398/398 served from mmap**, rc=0.
+- **RSS ≈ model size** here because dense CPU compute touches every weight page; the low-RSS win needs
+  MoE sparsity / a bounded window (the `win_cache` path), not dense compute.
+- 0.59 tok/s is the 2-core CPU-only cost; Vulkan offload is faster but drops zero-copy (see the table above).
+- LFM2.5-8B-A1B was skipped: needs model-specific config (context/template) and docs say keep it last
+  (`docs/FPGA-NN-RESEARCH-2026-11-26.md:190`).
+
+Staging-script fix landed with this receipt: the CPU subset path could be created as a stray FILE named
+`cpu` (Copy-Item into a not-yet-a-dir target) → `Start-Process` then failed; now the dir is forced first
+and each DLL is copied to an explicit filename.

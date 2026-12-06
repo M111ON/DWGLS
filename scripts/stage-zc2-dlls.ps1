@@ -55,10 +55,11 @@ Set-Content (Join-Path $Dst "DWGLS_ZC2_STAMP.txt") ("staged {0}  sha256={1}" -f 
 # is present the loader picks Vulkan_Host, which cannot wrap field pointers, and
 # the user callback is skipped (served drops to 1/291). Point tools at this dir.
 $Cpu = Join-Path $Dst "cpu"
+if (Test-Path $Cpu -PathType Leaf) { Remove-Item $Cpu -Force }   # a stray file named "cpu" from an old run
 New-Item -ItemType Directory -Force $Cpu | Out-Null
 foreach ($f in @("llama.dll","ggml.dll","ggml-base.dll","ggml-cpu-x64.dll","ggml-cpu-sse42.dll","libomp.dll")) {
     $p = Join-Path $Src $f
-    if (Test-Path $p) { Copy-Item $p $Cpu -Force }
+    if (Test-Path $p) { Copy-Item $p (Join-Path $Cpu $f) -Force }
 }
 "staged CPU-only backend -> $Cpu (no ggml-vulkan.dll)" | Write-Host
 
