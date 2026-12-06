@@ -111,3 +111,27 @@ peak working set 2385 MB (~model size)
 Staging-script fix landed with this receipt: the CPU subset path could be created as a stray FILE named
 `cpu` (Copy-Item into a not-yet-a-dir target) → `Start-Process` then failed; now the dir is forced first
 and each DLL is copied to an explicit filename.
+
+### MoE model — huihui-moe-1b Q4_K_M (684 MB), same control
+```
+model=ok mode=mmap tensors=338 served=339 synthetic=0 · first_decode_rc=0 · 2.10 tok/s · peak WS 753 MB
+```
+- Zero-copy works (338/338) but **RSS ≈ model size → no sparsity win**, consistent with #6354 (this model is
+  3 experts, topK ≥ 3 = vacuous) and #6353 (stock fused MoE kernels read unfired slices).
+
+### Bounded working set — `gguf_lazy_serve` (field + win_cache), huihui, `DWGLS_WIN_CACHE=1000 DWGLS_EVICT=1`
+**FINAL: 14/14 PASS**
+```
+[res] before evict   166743 / 175057 pages ( 651.3 MB of 683.8 MB)
+[res] after evict         0 / 175057 pages (   0.0 MB of 683.8 MB)   ← body fully released
+      re-load: 16585 faults, 0.89 s;  re-generate 16 tok: bitwise identical (eviction transparent)
+[wc]  cap=1000 → evicted 1000 cold windows
+[lazy] peak WS 1611.3 MB / private 669.2 MB  ·  reference WS 1637.6 MB  (S1: serve writes 0 B)
+[unread] 15 tensors partially read (~28 MB never faulted)
+```
+- The **low-RSS mechanism is real**: field residency evicts to **0** on demand and re-faults cleanly
+  (unmap+remap — the only sub-range evict Windows allows for mapped files).
+- **Honest limit:** peak WS *during* a dense generation ≈ the reference (llama holds weights in its own
+  compute buffer on the user path). Bounded RAM applies *between* requests, not inside one dense pass.
+  True low RSS *during* compute needs a sparse MoE read on a kernel that only touches fired experts (#6353).
+- All path self-checks green (w-dim / triality / lblock / voronoi / fractal / hyper_jump / bfs_quadtree … 338/338).
