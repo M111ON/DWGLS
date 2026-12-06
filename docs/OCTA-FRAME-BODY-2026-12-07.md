@@ -55,8 +55,24 @@ make test-tess                           29 PASS / 2 FAIL  ← pre-existing
 fail ด้วยจำนวนเท่ากันเมื่อ `git stash` เอา resolver change ออก (วัดแล้ว) · ทั้งคู่ไม่เรียก
 `tess_cell_to_slot`/`TESS_STRIDE` และ fail เงียบก่อนพิมพ์อะไร (เขียนไฟล์ temp ใน CWD)
 
-## 5. ที่ยังไม่ต่อ (ขั้นถัดไป ไม่ใช่ของ session นี้)
+## 5. L-Block 3D (ต่อจากข้อ 2) — `core/geo_lblock3d.h`
 
-- L-block walk ยังใช้ `geo_l6_orient` (6 ทิศ) — ยังไม่ดึง face/orientation 24 ออกมาใช้ใน curve
-  (ต้องตัดสินก่อนว่า curve ใช้ face ray ตอนไหน)
+ประกอบทิศ (octa frame) เข้ากับรูป (geo_lblock 2D) — ไม่ได้ประดิษฐ์รูปใหม่:
+
+| ของ | ที่มา |
+|---|---|
+| รูป L 4 ช่อง | `geo_lb_shape` (2D, test แล้ว) ตาม rot 0..3 |
+| วางบนหน้า cube | `cell = center + x·u + y·v` ลงระนาบของหน้านั้น |
+| 24 placements | 6 face normals × 4 in-plane rotations = `of_orient` (0..23) |
+| ระนาบของหน้า | integer ล้วน: `a = normal/2`, `s = (normal&1)?-1:+1`, `u = e_(a+1)`, `v = s·e_(a+2)` ⇒ `u×v = normal` |
+| สะพาน 2D→3D | `of_lb_rot_vertex(rot)` = swap 2 บิต: R→+X, D→+Y, L→−X, U→−Y |
+
+Receipt: `test_lblock3d` **450 PASS / 0 FAIL** — u×v = normal ครบ 6 · coplanar 24×4 ·
+หน้า +Z เท่ากับ `geo_lb_shape` 2D เป๊ะ · 4 rot ไม่ collapse (เทียบเป็น set) ·
+curve n=8 ใช้ทั้ง 4 rot และ map ไป frame vertex ตรงกันทุก step
+
+## 6. ที่ยังไม่ต่อ (ขั้นถัดไป ไม่ใช่ของ session นี้)
+
+- L-block **walk** ยังใช้ `geo_l6_orient` (6 ทิศ) — ตอนนี้ placement เป็น 3D/24 ได้แล้ว
+  แต่ตัว curve ยังเป็น Hilbert ปกติ ไม่ใช่ Moore-through-centroids ตามที่ owner ระบุ
 - serve path ยัง memcpy แบน ไม่เดิน field — ตัวช้าจริงคือ `init_from_user` ข้าม Q4_K repack (#8537)
