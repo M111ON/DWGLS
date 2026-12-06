@@ -9,6 +9,38 @@ Lifts `FINAL_STATUS.md` + `MECHANISM_DOC.md` (both written in the experiment fol
 
 ---
 
+## 0. The main result (owner, 2026-12-07): ping the last array → the whole path
+
+The FP16 codec below is the *secondary* part of this folder. The important result is the **bottom-up
+container**: the inner arrays store **nothing**, and touching the last (leaf) array alone yields the
+entire path back up.
+
+Evidence in code:
+
+| what | where |
+|---|---|
+| levels are `L[0..D]`, each `FAN^d` wide; a cell is `0` (absent/internal) or a **one-hot leaf** `1,2,4,8` | `wgfp16_bub3.py:26-38` |
+| **internal values are derived, never stored**: `mask = (M[d+1]!=0).reshape(-1,4) @ [1,2,4,8]`; `M[d] = L[d] if leaf else mask` | `wgfp16_bub3.py:40-46` (`derive`) |
+| the leaf's **index bits are the path**: `dig = [(i >> 2*(d-1-j)) & 3 for j ...]` | `wgfp16_bub3.py:84-90` (`paths`) |
+| `from_paths(paths(L)) == L` exactly, and the path set is **prefix-free** | `wgfp16_bub3.py:92-102`, asserted `:133-134` for p_leaf 0.2/0.5/0.8 × 300 trees |
+| a fully materialized stack is verifiable with **no extra flag** (`internal == derived` must hold exactly) | `wgfp16_bub3.py:61-75` (`valid_M`) |
+| LIFO-safe `subdivide` / `merge` (leaf ⇄ one child) keep the invariant | `wgfp16_bub3.py:104-111` |
+| 144×144 bit-matrix container: 6×6 tiles minus 4 corners = **32 tiles**, `anchor → 1d → (12,4)` index, quadtree → vertical 32-bit, 162 anchors | `experiments/BottomUp_bin_21112026/notebook.py:39,53-74,110` |
+
+Why it matters: this is **computation over storage** in its purest form — the route is not stored, it is
+recovered from the coordinate you pinged. Storage = one array per level, and only leaves are nonzero.
+
+Measured on the real bottom-up ANN soak (`soak_bottomup_receipt.json`, N=20,000 × D=384, levels 64/16/4,
+120 s): 53,071 queries, **pruned 52,646 / full_fallback 425 (99.2 % resolved at the bottom)**, recall@10
+= 1.0, 442 q/s, p50 2.145 ms / p99 3.442 ms. The 425 fallbacks are the only cases the leaf alone did not
+close.
+
+**Transferable primitive (this replaces §8.3 below):** *a leaf coordinate carries its own path* — store
+the leaves, derive the ancestors. That is the same shape as the field doctrine's "nothing stored that
+cannot be rederived" and is the thing worth carrying forward.
+
+---
+
 ## 1. What it is
 
 The FP16 code space (16 bit = 65,536 values) is treated as an **address space**, not a thing to compress:
@@ -87,10 +119,10 @@ not compress; "LO|HI as context" made gemma worse (table 256×256 overfits 65k s
 
 ## 6. Related receipt in the same folder
 
-`soak_bottomup_receipt.json` — a separate bottom-up ANN soak (N=20,000 × D=384, levels 64/16/4,
-120 s): 53,071 queries, **442 q/s**, p50 2.145 ms / p99 3.442 ms, recall@10 = 1.0, pruned 52,646 /
-full_fallback 425. Not part of the FP16 engine; kept because it is the only receipt in the folder that
-measures query throughput.
+`soak_bottomup_receipt.json` — a bottom-up ANN soak (N=20,000 × D=384, levels 64/16/4, 120 s): 53,071
+queries, **442 q/s**, p50 2.145 ms / p99 3.442 ms, recall@10 = 1.0, pruned 52,646 / full_fallback 425.
+This is the **primary measurement in the folder** (see §0): 99.2 % of queries close at the bottom level
+without a full-tree fallback. Not a compression result.
 
 ## 7. Files
 
@@ -112,8 +144,11 @@ Rerun: `python "wgfp16 (2).py"` for E1–E6, `python x_recursive_morton2.py` for
 
 ## 8. If this is ever picked up again
 
-1. Port the Morton inverse + address codec to C only if a consumer exists (none today).
-2. Anything lossy (X4 b=4) needs an explicit owner decision and a recall gate per dataset.
-3. The only transferable primitive is "address = bit-path, inverse = bit deinterleave" — already present
-   in `core/kis_codec_v6.h` (stride-37) and `core/geo_param_grid.h`; do not add a third address scheme
-   without a measured reason.
+1. **The bottom-up leaf→path property (§0) is the reason to keep the folder.** It is a storage rule, not a
+   codec: leaves carry one-hot, ancestors are derived from the child mask. Any tree in this repo that
+   stores internal nodes should be checked against it.
+2. Port the Morton inverse + address codec to C only if a consumer exists (none today).
+3. Anything lossy (X4 b=4) needs an explicit owner decision and a recall gate per dataset.
+4. The FP16 address codec ("address = bit-path, inverse = bit deinterleave") duplicates
+   `core/kis_codec_v6.h` (stride-37) and `core/geo_param_grid.h`; do not add a third address scheme
+   without a measured reason. The bottom-up rule is the part that is *not* already in `core/`.
