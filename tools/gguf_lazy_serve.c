@@ -1458,7 +1458,7 @@ int main(int argc, char **argv) {
     const char *prompt = serve_mode ? "serve-mode" : ((argc > 2) ? argv[2] : "The capital of France is");
     int n_gen = serve_mode ? 40 : ((argc > 3) ? atoi(argv[3]) : 40);
     if (n_gen <= 0) n_gen = 40;
-    const char *field_path = "build/field.bin";
+    const char *field_path = getenv("DWGLS_FIELD") ? getenv("DWGLS_FIELD") : "build/field.bin";
     setvbuf(stdout, NULL, _IONBF, 0);
 
     printf("Lazy serve — tokenizer KV อยู่ใน field windows, header เล็ก, rebuild ทุก serve\n");
@@ -1598,7 +1598,7 @@ int main(int argc, char **argv) {
 
     /* ── BAKE: field.bin = [index header][tensor chain][tokenizer windows] ── */
     FILE *bf = fopen(field_path, "wb");
-    if (!bf) return 1;
+    if (!bf) { printf("(cannot create %s — run from the repo root, or set DWGLS_FIELD to an absolute path)\n", field_path); return 1; }
     if (fwrite(idx, 1, (size_t)idx_data_off, bf) != (size_t)idx_data_off) return 1;
     for (uint32_t r = 0; r < N; r++) {
         const GGUFBoxEntry *ent = &box.entries[order[r]];
