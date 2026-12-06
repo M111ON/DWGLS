@@ -77,3 +77,21 @@ Checked docs + code before building (W1 taught: the solution is often already in
 - **W4 BLOCKED by RAM.** Product-gate measurement (RSS / tok·s⁻¹ / p99) needs a llama run; free RAM was 0.34 GB at audit time (box 7.9 GB, chrome+opencode ~3 GB). Not runnable without freeing memory.
 
 Conclusion: **nothing left to BUILD in the tensor serve path**; the only open item is the W4 measurement, which is environment-gated (RAM). Do not re-implement zero-copy or bounded-WS — they exist.
+
+## W4 receipt 2026-12-06 (after reboot; patched-llama zero-copy smoke)
+
+Env: patched `build_zc2` DLLs, `Qwen2.5-0.5B-Instruct-Q8_0.gguf`, gcc 8.1; free RAM 1.5–2.1 GB.
+Control tool: `tools/plain_user_mmap.c` (user-mmap via `llama_model_init_from_user`), rebuilt into a
+dir holding only the `build_zc2` DLLs (exe-dir wins; note `build/*.dll` are STOCK — verified by MD5).
+
+| backend dir | line | tok/s |
+|---|---|---|
+| **CPU-only** (llama/ggml/ggml-base/ggml-cpu-x64/sse42, NO vulkan) | `model=ok mode=mmap tensors=291 served=291 synthetic=0` · first_decode_rc=0 | **8.70** |
+| with ggml-vulkan present | `served=1` (Vulkan_Host buft takes tensors, bypasses the user-callback) | 39.13 |
+
+- **Patched `build_zc2` works on this box**: all **291/291** tensors served through the user callback, decode
+  rc=0, 16 tokens generated. Zero-copy of our memory is real.
+- **Zero-copy requires the CPU-only backend.** Enabling Vulkan offload takes the tensors onto `Vulkan_Host`
+  (served drops to 1/291 → no zero-copy) but is ~4.5× faster (39 vs 8.7 tok/s). That is the trade-off to decide.
+- Caveat: this is the plain-GGUF **control**, not the field/`win_cache` lazy path. Field residency / evict
+  numbers still need a `gguf_lazy_serve` run (needs a baked field + more RAM/time).
