@@ -212,7 +212,7 @@ int main(int argc, char **argv) {
 
         const uint8_t *tensor_data = gguf.base + gguf.data_offset + gguf.offsets[i];
 
-        /* ── ONION path: f32/f16 → convert to f16 contiguous blob (no scatter) ── */
+        /* ── ONION path: f32/f16 stored raw contiguous (no scatter, no conversion) ── */
         int is_onion = (dtype == 0 || dtype == 1);
         if (is_onion) {
             uint32_t n_elems = gguf.sizes[i] / (dtype == 0 ? 4 : 2);
