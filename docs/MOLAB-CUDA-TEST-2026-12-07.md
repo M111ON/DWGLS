@@ -94,3 +94,21 @@ Conclusion (evidence-backed):
 Also: a plain CPU run must not load the CUDA backend (`ggml_backend_load_all_from_path` picks up
 `libggml-cuda.so` and reserves CUDA compute buffers even at `-ngl 0`); use a CPU-only backend dir
 (`/mnt/first/llama.cpp/backend_cpu_only`) to keep the CPU comparison honest.
+
+### Per-stage decomposition of our loop (GPU, file load, 128 tok, perf on)
+| stage | ms/token | note |
+|---|---|---|
+| eval (llama compute) | **1.86** | 539 tok/s — faster than llama-cli's eval |
+| `llama_process` call | 0.17 | batch_ext path is cheap |
+| logits readback + greedy argmax | **1.83** | 150k-vocab logits copied host-side each token |
+| `token_to_piece` | 0.04 | |
+| end-to-end | ~3.9 | **325 tok/s** (llama-cli 379, 2.64 ms/tok) |
+
+So after the load is fixed, the loop is within ~1.17x of llama-cli and the residual is the per-token
+logit transfer, which llama-cli pays too. Nothing about the loop was ever 3x off.
+
+### The one real "forgot" (this session)
+The 3x was entirely `llama_model_init_from_user` skipping llama's Q4_K repack on CPU and breaking CUDA
+placement on GPU. Fix for DWGLS: when the bytes are a plain GGUF, use `llama_model_load_from_file` (mmap,
+already zero-copy). When the bytes are a field, the field must store llama's repacked tensor layout, or
+`init_from_user` will pay the slow path.
