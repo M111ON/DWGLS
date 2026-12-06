@@ -220,7 +220,7 @@ TIER2_CFLAGS := $(CFLAGS) -Icore
 # Workflow: start=session→smoke, edit→relevant group, end→full test
 
 # SMOKE: 1 fastest test per subsystem — covers everything in <10s
-SMOKE :=   kis_codec_v6_standalone_test   test_tess_index_frame   test_geo_fs   test_gguf_box   test_bfs_persist   test_cap_account   test_ghost_gear_adapter   test_cube_addr   test_fibo_walk   test_goldberg_decagram   test_hyp_fusion   test_kv_remap   test_scale_bridge   test_tesspack   test_6ico_tesseract
+SMOKE :=   kis_codec_v6_standalone_test   test_tess_index_frame   test_geo_fs   test_gguf_box   test_bfs_persist   test_cap_account   test_ghost_gear_adapter   test_cube_addr   test_fibo_walk   test_goldberg_decagram   test_hyp_fusion   test_kv_remap   test_scale_bridge   test_scale_meet   test_tesspack   test_6ico_tesseract
 
 # KIS: codec + timeline + container
 KIS :=   kis_4d_explore   kis_alternating_verify   kis_codec_v6_standalone_test   kis_adaptive_deploy   kis_container_place   kis_birds_eye   kis_multi_container   kis_scale_test   test_v5_collision   test_kis_cube_views
