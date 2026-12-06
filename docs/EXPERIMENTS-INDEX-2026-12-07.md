@@ -24,7 +24,7 @@ Rule: a folder is complete only when it has a doc record (T4). Rows marked `—`
 | `relabel-2026-10-11` | 2 | yes (2) | ARENA-REVISIT-2026-10-11.md |  |
 | `sv-embed-2026-12-02` | 40 | yes (14) | — | # sv-embed-2026-12-02 — nomic v2-moe in-process (llama.cpp b12032 Vulkan dll) |
 | `Tri_semi_circle_scle` | 10 | ignored | GLS-HEXPENT-2026-10-03.md |  |
-| `Wave-Geometric FP16 Engine` | 55 | yes (44) | — | # FINAL STATUS — Wave-Geometric FP16 Engine (2026-11-30) |
+| `Wave-Geometric FP16 Engine` | 55 | yes (44) | WAVE-GEOMETRIC-FP16-2026-11-30.md | # FINAL STATUS — Wave-Geometric FP16 Engine (2026-11-30) |
 
 ## Gaps to close (no doc record)
 
@@ -33,6 +33,8 @@ Rule: a folder is complete only when it has a doc record (T4). Rows marked `—`
 | `Wave-Geometric FP16 Engine` | 44 tracked files: FINAL_STATUS, 3 HANDOFFs, MECHANISM_DOC, Project Plan, 34 probes (wgfp16_*, x1..x6) | `docs/WAVE-GEOMETRIC-FP16-2026-11-30.md` — lift the FINAL_STATUS + MECHANISM_DOC, state what was proven vs shelved |
 | `sv-embed-2026-12-02` | in-process nomic v2-moe embed (llama.cpp b12032 Vulkan dll) + `sv_embed_ssd.c` | `docs/SV-EMBED-2026-12-02.md` — the 6-doc E2E result and the Vulkan device split |
 | `hex48-2026-09-28` | 1 file, no record anywhere | one paragraph in `docs/` or fold into the nearest campaign |
+
+Closed: `Wave-Geometric FP16 Engine` → `docs/WAVE-GEOMETRIC-FP16-2026-11-30.md` (2026-12-07).
 
 Partial only: `multiview-glove-wordnet-2026-10-30` (covered incidentally by GEOMETRIC-ARROW-REPORT-2026-11-29).
 
