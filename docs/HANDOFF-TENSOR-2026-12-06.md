@@ -1,7 +1,9 @@
 # HANDOFF — Tensor proof + next plan · 2026-12-06
 
 State entry point for the next session/agent. Main path only (tensor side; ANN/vector out of scope).
-Receipts live in `docs/TENSOR-PROOF-2026-12-06.md`. This file is what to read next.
+Read order: this file (state + next) → `docs/TENSOR-EXPERIMENTS-SUMMARY-2026-12-06.md` (all experiments
+together) → `docs/TENSOR-PROOF-2026-12-06.md` (P1–P6 receipts) → `docs/LLAMA-USER-BUFFER-PATCH.md` (DLL rule).
+`docs/HANDOFF-CURRENT.md` is intentionally NOT touched here (it carries another workstream's Saturn rewrite).
 
 ## State in one line
 Tensor-side proof suite P1–P6 is **done, verified and committed** (`01b1f79`); the field is proven
