@@ -29,7 +29,7 @@
 | `task-t042ebed2` BAKE-3 | เขียน pack + decode memcmp 100% | pending |
 | `task-tbb0edb31` BAKE-4 | serve pack ใหม่ไม่ regression | pending |
 | `task-t2e0fa7a6` BAKE-5 | Y9 ranking (offline เท่านั้น) | pending |
-| `task-tc151486c` REPO-1 | linear-per-tensor pack / เลิก `init_from_user` | pending (ตัวแรกตามลำดับ) |
+| `task-tc151486c` REPO-1 | frame-granular handoff ใน serve (demand-filled pages + pinned index cube) | **PARTIAL** (`2568aaf`) — เหลือ llama repack (S3) / GPU user-buffer (S4) |
 | `task-tef6a95b4` REPO-2 | dramtile staging แทน memcpy ต่อ tensor | pending (หลัง REPO-1) |
 | `task-t52a70ee2` REPO-3 | `jet_select` เข้า scheduler | pending (หลัง REPO-2) |
 | `task-t3391ef59` REPO-4 | multi_view + breathing → idle residency | pending |

@@ -3,10 +3,17 @@
 > Fixed entry point for any session / any platform. Overwrite at the end of each session.
 > Do NOT search the repo to find state — this file IS the state. Read only the links you need.
 
-updated: 2026-12-07  ·  repo: I:\DWGLS-native-fs  ·  branch: feat/geo-native-fs  ·  HEAD: 931cdac (local, NOT pushed)
+updated: 2026-12-07  ·  repo: I:\DWGLS-native-fs  ·  branch: feat/geo-native-fs  ·  HEAD: 2568aaf (local, NOT pushed)
 
 ## State in one line
 **Integration phase (2026-12-07)**: หยุดเพิ่ม geometry ใหม่ — เช็ค/ต่อของที่พิสูจน์แล้วให้มี consumer ก่อน. วัดได้: `core/` 251 headers → serve-reachable 82 · non-test-not-serve 91 · ไม่มี consumer 78. กฎใหม่ "WIRING GATE" มีผลทั้ง `I:\DWGLS-native-fs` และ `I:\tools` (`.agents/rules.md` §Wiring gate · `I:\tools\AGENTS.md` §0 · memory #8555).
+
+## REPO-1 slice (2026-12-07, commit 2568aaf) — do not redo
+- `tools/tesspack_server.c`: packed tensor → **demand-filled region** (`breathe_reserve_fill`) + pinned capo index cube (`TessMultiCubeView`); page fault de-scatters only that page from the pack. No whole-tensor unfold. ONION / source-GGUF / zero paths unchanged.
+- `core/breathe_commit.h`: Windows = pagefile section mapped twice (main `PAGE_NOACCESS` until filled through the writable alias, then protection flips; same-page faults spin on per-page state). `breathe_decommit` = discard + re-hide (refill on next touch). POSIX stays eager.
+- Receipts: `make demand-tensor` → `test_demand_tensor` 9/9 on `qwen2.5-0.5b` pack (0 pages at reserve · 1 MiB read exposes ~1 MiB · full read == resolver oracle · decommit/refill byte-exact · 8 concurrent readers 0 bad). Mutation check: fill disabled → 3 FAIL. `make test-smoke` 16/0.
+- Server A/B (same prompt, same 16 tokens as baseline): assemble 6822 → 18 ms · RSS after load 1429 → 76 MB · steady commit 835 → 198 MB · working set 1440 → 1669 MB.
+- Still open (independent): llama Q4_K repack penalty (S3) · GPU user-buffer abort (S4) · windowed pack residency to cut the steady-state working set.
 
 ## Wiring phase (2026-12-07) — อ่านอันนี้ก่อน
 - Sheet หลัก: `docs/WIRING-CHECKLIST-2026-12-07.md` · handoff เต็ม: `docs/HANDOFF-2026-12-07-wiring.md`
@@ -45,7 +52,7 @@ Saturn-Assist (spare-GPU VRAM as DRAM extension) now has a working sync path: ha
 ## Next action (do this first)
 
 **สายงานหลัก (repo serve/wiring):**
-1. **REPO-1** `task-tc151486c` — เส้น `tesspack_server` ที่ช้า: `:93 VirtualAlloc` + `:552 aligned_alloc` + `:621 memcpy` + `:826 init_from_user` (3× CPU, GPU abort). ทางเลือก: pack ให้ llama โหลดเอง (`llama_model_load_from_file`) หรือวัด penalty จริงแล้วตัดสิน. Acceptance: logits = baseline, CPU tps ต่าง ≤5%, GPU ngl99 ใช้ได้.
+1. **REPO-1** `task-tc151486c` (rev 4) — frame-granular handoff landed in 2568aaf (see the slice section above). Remaining acceptance: CPU tps within 5% of llama-cli needs llama's Q4_K repack layout (S3) or the file loader; GPU ngl99 blocked on user-buffer placement (S4). Next lever: windowed pack residency to cut the 1669 MB steady working set.
 2. **WIRE-A consumer** `task-tf35979ef` — `core/geo_bub.h` ยังไม่มีคนเรียก (ปิด gate 3)
 3. **REPO-2** dramtile → **REPO-3** `jet_select` (0 include) → **REPO-4** multi_view/breathing residency
 4. **BAKE-1** `t3adb1bb8` (report-only, เริ่มได้) → **BAKE-2** `tf36e218b` **รอ owner**: ลำดับ order-1 (4 cells / 4 L orientations) ของ recursive-Hilbert/Moore-through-centroids จากรูป
