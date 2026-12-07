@@ -1042,6 +1042,29 @@ int main(int argc, char **argv) {
                 breathe_decommit(g_demand_regions[d].base, g_demand_regions[d].size);
             fprintf(stderr, "Idle decommit: %.1f -> %.1f MB\n", before, rss_mb());
         }
+        if (getenv("TESS_PACK_DISCARD")) {
+            /* reel: keep the pack mapping pinned (pointers stay valid), drop its
+             * clean file-backed pages from the working set; the next read
+             * refaults from the OS file cache. */
+            double before = rss_mb();
+            size_t chunk = (size_t)256 << 20;
+            for (uint64_t off = 0; off < pi.file_sz; off += chunk) {
+                size_t n = (size_t)(pi.file_sz - off);
+                if (n > chunk) n = chunk;
+                breathe_discard(pi.base + off, n);
+            }
+            fprintf(stderr, "Pack discard: %.1f -> %.1f MB\n", before, rss_mb());
+        }
+        if (getenv("TESS_IDLE_TRIM")) {
+            /* trim the whole idle working set (pack cache included); pages are
+             * clean and refault on demand, so this trades the next request's
+             * first-touch cost for idle RSS. */
+            double before = rss_mb();
+#ifdef _WIN32
+            EmptyWorkingSet(GetCurrentProcess());
+#endif
+            fprintf(stderr, "Idle trim: %.1f -> %.1f MB\n", before, rss_mb());
+        }
         free(ires.text);
         free(prompt);
         free(req_buf);

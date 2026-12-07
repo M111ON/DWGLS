@@ -181,6 +181,9 @@ static void *breathe_reserve_fill(size_t size, BreatheFillFn fill, void *ctx) {
     return p;
 }
 static void breathe_release(void *base) { /* caller tracks size; use munmap if needed */ (void)base; }
+/* Drop clean pages of a mapping from the working set; contents refault from
+ * the backing file. Used for the pack "reel" (mapping stays, pages roll). */
+static void breathe_discard(void *addr, size_t n) { madvise(addr, n, MADV_DONTNEED); }
 static void breathe_decommit(void *ptr, size_t size) {
     madvise(ptr, size, MADV_DONTNEED);
 }
