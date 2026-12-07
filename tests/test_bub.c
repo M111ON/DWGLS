@@ -144,6 +144,32 @@ int main(void) {
         OK(mn > 0u);
     }
 
+    /* ── T5: pop set คือ parameter (owner 2026-12-07) ──
+     * tree ที่ root มีลูกครบ 4 (mask 1111): default (1,2,3) ต้องปฏิเสธ,
+     * full (1,2,3,4) ต้องรับ · leaf 0xF ยังต้อง invalid เสมอ */
+    {
+        const uint32_t D = 2u;
+        memset(L, 0, bub_total(D));
+        L[bub_off(1u) + 0u] = 1u;
+        L[bub_off(1u) + 1u] = 2u;
+        L[bub_off(1u) + 2u] = 4u;
+        L[bub_off(1u) + 3u] = 8u;
+        bub_derive(L, D, M);
+        OK(M[bub_off(0)] == 0xFu);                       /* full mask */
+        OK(bub_child_mask(M, 0u, 0u) == 0xFu);
+        OK(bub_is_leaf(M, D, 0u, 0u) == 0);              /* ไม่ใช่ leaf แม้ mask จะเต็ม */
+        OK(bub_valid_L(L, D) == 0);                      /* default ปฏิเสธ 1111 */
+        OK(bub_valid_M(M, D) == 0);
+        OK(bub_valid_L_pops(L, D, BUB_POPS_FULL) == 1);  /* full รับ */
+        OK(bub_valid_M_pops(M, D, BUB_POPS_FULL) == 1);
+        bub_L_from_M(M, D, L2);
+        OK(memcmp(L2, L, bub_total(D)) == 0);            /* M ตัวเดียว decode กลับได้ */
+        OK(paths_roundtrip(L, D));
+        L[bub_off(2u) + 0u] = 0xFu;                      /* leaf 0xF = ไม่ one-hot */
+        OK(bub_valid_L_pops(L, D, BUB_POPS_FULL) == 0);
+        OK(bub_valid_L_pops(L, D, BUB_POPS_DEFAULT) == 0);
+    }
+
     printf("bub: %d PASS / %d FAIL\n", pass, fail);
     return fail ? 1 : 0;
 }

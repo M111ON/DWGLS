@@ -13,7 +13,7 @@
  * "bottom-up" คือ M ไม่ได้ถูกเก็บ: derive M จากล่างขึ้นบน (M[d] มาจาก M[d+1])
  * ดังนั้นแตะ leaf row ตัวเดียวก็ได้ path ทั้งเส้นกลับขึ้นมา
  *
- * กฎ: internal popcount ∈ {1,2,3} (ห้าม 1111) · active node ห้าม 0000 · root active
+ * กฎ: internal popcount อยู่ใน pop_mask (default {1,2,3}; BUB_POPS_FULL = {1,2,3,4}) · active node ห้าม 0000 · root active
  * subdivide 1/4 → 1/16: leaf (d,i,one-hot c) กลายเป็น internal, leaf ใหม่ที่ (d+1, 4i+c)
  *   และ nibble ที่ derive ของ node เดิม = one-hot เดิม → แถวบนไม่ขยับเลย
  *
@@ -27,6 +27,15 @@
 #define BUB_FAN    4u
 #define BUB_MAXD   6u
 #define BUB_ONEHOT 0x0Fu              /* 1|2|4|8 */
+
+/* ── allowed internal popcounts ──
+ * bit k set = popcount k allowed. The PoC parameterises this
+ * (wgfp16_bub3.py POP_INTERNAL, default (1,2,3)); the C port used to hard-code
+ * it. Default keeps the old behaviour; BUB_POPS_FULL is the general presence
+ * tree (owner 2026-12-07: use as many as needed). 0xF is never a valid leaf -
+ * it is not one-hot - so allowing popcount 4 stays decodable without a flag. */
+#define BUB_POPS_DEFAULT 0x0Eu        /* (1,2,3) */
+#define BUB_POPS_FULL    0x1Eu        /* (1,2,3,4) */
 
 /* 4^d */
 static inline uint32_t bub_cells(uint32_t d) { return 1u << (2u * d); }
@@ -80,8 +89,8 @@ static inline void bub_L_from_M(const uint8_t *M, uint32_t D, uint8_t *L) {
         }
 }
 
-/* ── ตรวจ L: root active · leaf เป็น one-hot · leaf ห้ามมีลูก · internal popcount ∈ {1,2,3} ── */
-static inline int bub_valid_L(const uint8_t *L, uint32_t D) {
+/* ── ตรวจ L: root active · leaf เป็น one-hot · leaf ห้ามมีลูก · internal popcount ∈ pop_mask ── */
+static inline int bub_valid_L_pops(const uint8_t *L, uint32_t D, uint8_t pop_mask) {
     uint8_t M[BUB_TOTAL_MAX];
     if (D > BUB_MAXD) return 0;
     bub_derive(L, D, M);
@@ -96,15 +105,18 @@ static inline int bub_valid_L(const uint8_t *L, uint32_t D) {
             if (!l && M[bub_off(d) + i]) {                 /* internal */
                 int pc = ((mask & 1u) != 0) + ((mask & 2u) != 0)
                        + ((mask & 4u) != 0) + ((mask & 8u) != 0);
-                if (pc < 1 || pc > 3) return 0;            /* ห้าม 0 และห้าม 1111 */
+                if (!(pop_mask & (1u << pc))) return 0;
             }
         }
     }
     return 1;
 }
+static inline int bub_valid_L(const uint8_t *L, uint32_t D) {
+    return bub_valid_L_pops(L, D, BUB_POPS_DEFAULT);
+}
 
 /* ── ตรวจ M ที่ materialize แล้วโดยไม่มี flag bit ── */
-static inline int bub_valid_M(const uint8_t *M, uint32_t D) {
+static inline int bub_valid_M_pops(const uint8_t *M, uint32_t D, uint8_t pop_mask) {
     if (D > BUB_MAXD || M[bub_off(0)] == 0u) return 0;
     for (uint32_t d = 0; d <= D; d++)
         for (uint32_t i = 0; i < bub_cells(d); i++) {
@@ -116,10 +128,13 @@ static inline int bub_valid_M(const uint8_t *M, uint32_t D) {
                 if (m != mask) return 0;
                 int pc = ((mask & 1u) != 0) + ((mask & 2u) != 0)
                        + ((mask & 4u) != 0) + ((mask & 8u) != 0);
-                if (pc < 1 || pc > 3) return 0;
+                if (!(pop_mask & (1u << pc))) return 0;
             } else if (bub_hot_index(m) == 0xFFu) return 0; /* leaf: ต้อง one-hot */
         }
     return 1;
+}
+static inline int bub_valid_M(const uint8_t *M, uint32_t D) {
+    return bub_valid_M_pops(M, D, BUB_POPS_DEFAULT);
 }
 
 /* ── path ของ leaf (d,i): d หลักจาก index + หลักสุดท้าย = one-hot ──
