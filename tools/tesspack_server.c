@@ -109,6 +109,15 @@ static uint32_t cell_size_of(enum ggml_type type) {
     return C[idx];
 }
 
+/* 32-byte aligned tensor buffer (TENSOR_ALIGNMENT) */
+static uint8_t *tensor_alloc(size_t bsz) {
+#ifdef _WIN32
+    return (uint8_t *)_aligned_malloc(bsz ? bsz : 1, 32);
+#else
+    return (uint8_t *)aligned_alloc(32, bsz ? (bsz + 31) & ~31 : 32);
+#endif
+}
+
 static double now_ms(void) {
 #if defined(_WIN32)
     LARGE_INTEGER f, c;
@@ -196,6 +205,44 @@ static int load_pack_tensor(TensorHook *h, const char *name, uint32_t cell_size,
         cells_left -= cells;
     }
     return (cells_left == 0) ? (int)capo_count : -4;
+}
+
+/* ── frame-granular handoff: demand-filled tensor pages ──
+ * The capo views (pinned index cube) are resolved once per tensor; a page
+ * fault de-scatters only the cells that page covers. The pack stays the only
+ * owner of bytes; RAM holds a page-granular materialization that can be
+ * decommitted (MoE graft) and refilled on the next touch. */
+typedef struct {
+    TessMultiCubeView mc;      /* pinned capo views (index cube), owned */
+    uint32_t csz;              /* bytes per cell */
+    uint64_t total_cells;
+    const uint8_t *linear;     /* optional linear source (ONION / GGUF) */
+    uint64_t linear_len;
+    uint64_t errors;           /* unresolved cells -> reported fail-loud */
+} FillCtx;
+
+static void fill_tensor_page(void *ctx, void *page, size_t off, size_t len) {
+    FillCtx *fc = (FillCtx *)ctx;
+    uint8_t *dst = (uint8_t *)page;
+    if (fc->linear) {
+        size_t n = (off < fc->linear_len) ? len : 0;
+        if (off + n > fc->linear_len) n = (size_t)(fc->linear_len - off);
+        if (n) memcpy(dst, fc->linear + off, n);
+        if (n < len) { memset(dst + n, 0, len - n); fc->errors++; }
+        return;
+    }
+    size_t done = 0;
+    while (done < len) {
+        size_t byte = off + done;
+        uint64_t cell = byte / fc->csz;
+        uint32_t within = (uint32_t)(byte % fc->csz);
+        size_t n = fc->csz - within;
+        if (n > len - done) n = len - done;
+        const uint8_t *p = (cell < fc->total_cells) ? tess_resolve_multi(&fc->mc, cell) : NULL;
+        if (p) memcpy(dst + done, p + within, n);
+        else { memset(dst + done, 0, n); fc->errors++; }
+        done += n;
+    }
 }
 
 /* ── llama CPU backend loader ── */
@@ -433,7 +480,7 @@ int main(int argc, char **argv) {
     if (!pack_path) { fprintf(stderr, "Usage: tesspack_server <tesspack> [port] [dll_dir] [source_gguf]\n"); return 1; }
     setvbuf(stdout, NULL, _IONBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);
-    /* breathe_register removed — no VEH lazy commit, mmap handles paging */
+    breathe_register();   /* VEH: commit + fill reserved regions on first touch */
 
 #ifdef _WIN32
     SetDllDirectoryA(dll_dir);
@@ -544,18 +591,7 @@ int main(int argc, char **argv) {
 
         tensor_names[i] = strdup(name);
         size_t bsz = tsz ? (size_t)tsz : 1;
-        uint8_t *buf;
-        /* aligned alloc (32-byte, for TENSOR_ALIGNMENT) */
-#ifdef _WIN32
-        buf = (uint8_t *)_aligned_malloc(bsz ? bsz : 1, 32);
-#else
-        buf = (uint8_t *)aligned_alloc(32, bsz ? (bsz + 31) & ~31 : 32);
-#endif
-        if (buf && bsz > 0) memset(buf, 0, bsz);
-        if (!buf) { fprintf(stderr, "FAIL: OOM tensor %s\n", name);
-            gguf_free(gctx); if (!getenv("TESS_KEEP_TEMP")) remove(tmp_gguf); tess_pack_close(&pi); return 1; }
-        tensor_bufs[i] = buf;
-
+        uint8_t *buf = NULL;
         int packed = 0;
         if (csz != 0 && total_cells * csz == tsz && total_cells > 0) {
             /* Count capos */
@@ -583,52 +619,49 @@ int main(int argc, char **argv) {
             {
                 const uint8_t *onion = NULL;
                 uint32_t onion_sz = 0;
-                if (tess_pack_find_onion(&pi, name, &onion, &onion_sz) == 0) {
-                    uint64_t need = total_cells * (uint64_t)csz;
-                    if (onion_sz == need) {
-                        memcpy(buf, onion, onion_sz);
-                        n_from_pack++; packed = 1;
-                        /* skip capo path */
-                        goto tensor_done;
-                    }
+                if (tess_pack_find_onion(&pi, name, &onion, &onion_sz) == 0 &&
+                    onion_sz == total_cells * (uint64_t)csz) {
+                    buf = tensor_alloc(bsz);
+                    if (buf) { memcpy(buf, onion, onion_sz); n_from_pack++; packed = 1; }
                 }
             }
 
-            /* Build multi-cube view (zero-copy) */
-            TessMultiCubeView mc;
-            mc.n_caps = capo_count;
-            mc.cell_size = csz;
-            mc.total_cells = total_cells;
-            mc.caps = (TessCubeView *)calloc(capo_count, sizeof(TessCubeView));
-            if (mc.caps) {
-                for (uint32_t c = 0; c < capo_count; c++) {
+            /* Scatter path: demand-filled pages, capo views pinned once. */
+            if (!packed) {
+                TessMultiCubeView mc;
+                mc.n_caps = capo_count;
+                mc.cell_size = csz;
+                mc.total_cells = total_cells;
+                mc.caps = (TessCubeView *)calloc(capo_count, sizeof(TessCubeView));
+                int ok = (mc.caps != NULL);
+                for (uint32_t c = 0; ok && c < capo_count; c++) {
                     TESS_CapoReader cr;
                     if (tess_pack_get_capo_mmap(&pi, &cr, name, c) == 0) {
                         mc.caps[c].base = cr.cube_data;
                         mc.caps[c].cell_size = cr.cell_size;
                         mc.caps[c].n_cells = cr.n_elems;
                         mc.caps[c].capo_id = c;
-                    } else {
-                        mc.caps[c].base = NULL;
-                        mc.caps[c].cell_size = csz;
-                        mc.caps[c].n_cells = TESS_TOTAL_SLOTS;
-                        mc.caps[c].capo_id = c;
-                    }
+                    } else ok = 0;
                 }
-                /* De-scatter via resolver (zero-copy source reads) */
-                int rc = 0;
-                for (uint64_t s = 0; s < total_cells; s++) {
-                    const uint8_t *p = tess_resolve_multi(&mc, s);
-                    if (p) { memcpy(buf + s * csz, p, csz); rc++; }
-                }
-                if (rc == (int)total_cells) { n_from_pack++; packed = 1; }
-                free(mc.caps);
+                /* every capo present and the cube set covers the tensor */
+                if (ok && (uint64_t)capo_count * TESS_TOTAL_SLOTS >= total_cells) {
+                    FillCtx *fc = (FillCtx *)calloc(1, sizeof(FillCtx));
+                    if (fc) {
+                        fc->mc = mc;   /* pinned index cube, owned by fc */
+                        fc->csz = csz;
+                        fc->total_cells = total_cells;
+                        buf = (uint8_t *)breathe_reserve_fill(bsz, fill_tensor_page, fc);
+                        if (buf) { n_from_pack++; packed = 1; }
+                        else { free(fc); free(mc.caps); }
+                    } else free(mc.caps);
+                } else free(mc.caps);
             }
-        tensor_done: ;
         }
         if (!packed) {
+            buf = tensor_alloc(bsz);
+            if (buf && bsz > 0) memset(buf, 0, bsz);
             int found_src = 0;
-            if (src_base && src_meta) {
+            if (buf && src_base && src_meta) {
                 uint32_t nsrc = gguf_get_n_tensors(src_meta);
                 for (uint32_t si = 0; si < nsrc; si++) {
                     if (strcmp(gguf_get_tensor_name(src_meta, si), name) == 0) {
@@ -644,6 +677,9 @@ int main(int argc, char **argv) {
             }
             if (!found_src) n_from_zero++;
         }
+        if (!buf) { fprintf(stderr, "FAIL: OOM tensor %s\n", name);
+            gguf_free(gctx); if (!getenv("TESS_KEEP_TEMP")) remove(tmp_gguf); tess_pack_close(&pi); return 1; }
+        tensor_bufs[i] = buf;
 
         /* selective scatter: for MoE expert tensors, decommit unfired slices
          * immediately (peak RSS stays low) using a per-layer mask. */

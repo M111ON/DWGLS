@@ -314,7 +314,7 @@ tower-ladder-real: tools/tower_ladder_real.c core/geo_tower_ladder.h | $(BUILD)
 
 # ── Tensor proof (2026-12-06): receipts in docs/TENSOR-PROOF-2026-12-06.md ──
 TESSPACK_PROOF ?= I:/model/qwen2.5-0.5b-instruct-q8_0.tesspack
-.PHONY: tensor-multireader haunt-swap reshape-pack
+.PHONY: tensor-multireader haunt-swap reshape-pack demand-tensor
 tensor-multireader: tools/tensor_multireader_bench.c | $(BUILD)
 	@echo "▶ BUILD  tensor_multireader_bench (N readers: disjoint vs shared/cache)"
 	$(CC) $(CFLAGS) -o $(BUILD)/tensor_multireader_bench tools/tensor_multireader_bench.c $(LDFLAGS)
@@ -327,6 +327,10 @@ reshape-pack: tests/test_reshape_pack.c core/multi_view_container.h | $(BUILD)
 	@echo "▶ BUILD  test_reshape_pack (reshape = view switch, no repack)"
 	$(CC) $(CFLAGS) -o $(BUILD)/test_reshape_pack tests/test_reshape_pack.c $(LDFLAGS)
 	@./$(BUILD)/test_reshape_pack.exe "$(TESSPACK_PROOF)" 200
+demand-tensor: tests/test_demand_tensor.c core/breathe_commit.h | $(BUILD)
+	@echo "▶ BUILD  test_demand_tensor (frame-granular handoff: demand-filled pages)"
+	$(CC) $(CFLAGS) -o $(BUILD)/test_demand_tensor tests/test_demand_tensor.c $(LDFLAGS)
+	@./$(BUILD)/test_demand_tensor.exe "$(TESSPACK_PROOF)"
 
 .PHONY: test-smoke test-active test-kis test-tess test-geo test-gguf test-bfs test-cap test-ghost test-kv test-6ico test-fibo test-walk
 
