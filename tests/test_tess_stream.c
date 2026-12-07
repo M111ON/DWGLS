@@ -39,6 +39,7 @@ static int write_capo0(const char *path, uint32_t seed) {
     hdr.z_slots     = TESS_Z_SLOTS;
     hdr.tensor_count = N_ELEMENTS;
     hdr.source_size = 0;
+    hdr.scale_factor = 65536;   /* W=0, s=1.0 (explicit, not a zero modulus) */
 
     TESS_Formula fml;
     memset(&fml, 0, sizeof(fml));

@@ -288,7 +288,7 @@ define run_group
 	@pass=0; fail=0; skipped=0; \
 	for t in $(1); do \
 	  if [ -f tests/$$t.c ]; then \
-	    if [ ! -f $(BUILD)/test-$$t ] || [ tests/$$t.c -nt $(BUILD)/test-$$t ]; then \
+	    if [ ! -f $(BUILD)/test-$$t ] || [ tests/$$t.c -nt $(BUILD)/test-$$t ] || [ -n "$$(find core -newer $(BUILD)/test-$$t -name '*.h' 2>/dev/null | head -1)" ]; then \
 	      $(CC) $(CFLAGS) -o $(BUILD)/test-$$t tests/$$t.c $(LDFLAGS) 2>/dev/null || true; \
 	    fi; \
 	    if ./$(BUILD)/test-$$t >/dev/null 2>&1; then \
@@ -446,7 +446,7 @@ tier1: | $(BUILD)
 	@pass=0; fail=0; \
 	for t in $(TIER1); do \
 	  if [ -f tests/$$t.c ]; then \
-	    if [ ! -f $(BUILD)/test-$$t ] || [ tests/$$t.c -nt $(BUILD)/test-$$t ]; then \
+	    if [ ! -f $(BUILD)/test-$$t ] || [ tests/$$t.c -nt $(BUILD)/test-$$t ] || [ -n "$$(find core -newer $(BUILD)/test-$$t -name '*.h' 2>/dev/null | head -1)" ]; then \
 	      $(CC) $(CFLAGS) -o $(BUILD)/test-$$t tests/$$t.c $(LDFLAGS) 2>/dev/null || true; \
 	    fi; \
 	    if ./$(BUILD)/test-$$t >/dev/null 2>&1; then \
@@ -463,7 +463,7 @@ tier2: | $(BUILD)
 	@pass=0; fail=0; \
 	for t in $(TIER2); do \
 	  if [ -f tests/$$t.c ]; then \
-	    if [ ! -f $(BUILD)/test-$$t ] || [ tests/$$t.c -nt $(BUILD)/test-$$t ]; then \
+	    if [ ! -f $(BUILD)/test-$$t ] || [ tests/$$t.c -nt $(BUILD)/test-$$t ] || [ -n "$$(find core -newer $(BUILD)/test-$$t -name '*.h' 2>/dev/null | head -1)" ]; then \
 	      $(CC) $(TIER2_CFLAGS) -o $(BUILD)/test-$$t tests/$$t.c $(LDFLAGS) 2>/dev/null || true; \
 	    fi; \
 	    if ./$(BUILD)/test-$$t >/dev/null 2>&1; then \

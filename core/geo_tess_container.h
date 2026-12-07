@@ -274,10 +274,14 @@ static inline uint32_t tess_stride_scatter(uint32_t weight_idx) {
    ═══════════════════════════════════════════════════════════════════════════ */
 
 /* Compute effective field size from TESS_Header.scale_factor (uint16.16 fixed-point).
- * Returns TESS_TOTAL_SLOTS (20736) for W=0 (s=1.0). */
+ * Returns TESS_TOTAL_SLOTS (20736) for W=0 (s=1.0).
+ * scale_factor 0 = legacy header written before the scale field was set:
+ * treat it as W=0 (full field), never as an empty field - a zero modulus
+ * would turn the scatter into a division by zero. */
 static inline uint32_t tess_effective_slots(const TESS_Header *h) {
-    if (h->scale_factor >= 65536u) return TESS_TOTAL_SLOTS;
-    return (uint32_t)(((uint64_t)TESS_TOTAL_SLOTS * h->scale_factor + 32768u) >> 16);
+    uint32_t sf = h->scale_factor ? h->scale_factor : 65536u;
+    if (sf >= 65536u) return TESS_TOTAL_SLOTS;
+    return (uint32_t)(((uint64_t)TESS_TOTAL_SLOTS * sf + 32768u) >> 16);
 }
 
 /* Slots actually written in this capo.
