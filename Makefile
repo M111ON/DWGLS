@@ -561,6 +561,17 @@ rdh_bench: tools/rdh_bench.c core/geo_rdh_addr.h core/gguf_box.h | $(BUILD)
 	$(CC) $(CFLAGS) -o $(BUILD)/rdh_bench tools/rdh_bench.c $(LDFLAGS)
 	@echo "✅ rdh_bench ready → ./$(BUILD)/rdh_bench [model.gguf ...]"
 
+# ── BAKE-1: RDH walk over a real GGUF (report only, writes nothing) ──
+# Gate models per docs/BAKE-PLAN-2026-12-07.md §4 B1.
+BAKE_SCAN_MODELS ?= I:/model/Qwen3-0.6B-Q8_0.gguf I:/model/Qwen2.5-0.5B-Instruct-Q8_0.gguf
+bake-rdh-scan: tools/bake_rdh_scan.c core/rdh_addr.h core/rdh_capture.h core/gguf_reader.h | $(BUILD)
+	@echo "▶ BUILD  bake_rdh_scan (RDH walk, report only)"
+	$(CC) $(CFLAGS) -o $(BUILD)/bake_rdh_scan tools/bake_rdh_scan.c $(LDFLAGS)
+	@for m in $(BAKE_SCAN_MODELS); do \
+	  test -f "$$m" || { echo "  (skip: $$m not found)"; continue; }; \
+	  ./$(BUILD)/bake_rdh_scan.exe "$$m" || echo "  (scan exit=$$?)"; \
+	done
+
 # ── Fibo clock checkpoint-replay sweep (custom table/field/dist/volume/pattern) ──
 # --sweep เขียน image+manifest ลง build/ckpt + verify จากดิสก์ใน fresh process ทุก config
 # --verify-all [DIR] ตรวจใหม่ทีหลัง · --economy X.X ปรับ threshold verdict
