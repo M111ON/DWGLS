@@ -339,6 +339,17 @@ static int run_inference(struct llama_model *model, struct llama_context *ctx,
     float prompt_end = (float)now_ms();
     res->prompt_ms = prompt_end - t0;
 
+    if (getenv("TESS_LOGIT_HASH")) {
+        const float *lg = llama_get_logits(ctx);
+        int nv = llama_vocab_n_tokens(vocab);
+        uint64_t h = 1469598103934665603ull;
+        const uint8_t *pb = (const uint8_t *)lg;
+        for (size_t b = 0; lg && b < (size_t)nv * sizeof(float); b++) { h ^= pb[b]; h *= 1099511628211ull; }
+        int best = 0;
+        for (int i = 1; lg && i < nv; i++) if (lg[i] > lg[best]) best = i;
+        fprintf(stderr, "LOGITS prompt hash=%016llx argmax=%d\n", (unsigned long long)h, best);
+    }
+
     size_t buf_cap = 8192;
     char *buf = (char *)malloc(buf_cap);
     size_t buf_len = 0;
@@ -909,6 +920,29 @@ int main(int argc, char **argv) {
         if (!getenv("TESS_KEEP_TEMP")) remove(tmp_gguf); tess_pack_close(&pi); return 1;
     }
 
+    /* ── optional LoRA sidecar: adapter path in parallel, base weights untouched ── */
+    struct llama_adapter_lora *lora = NULL;
+    {
+        const char *lora_path = getenv("TESS_LORA");
+        if (lora_path && *lora_path) {
+            lora = llama_adapter_lora_init(model, lora_path);
+            if (!lora) {
+                fprintf(stderr, "FAIL: llama_adapter_lora_init %s\n", lora_path);
+                llama_free(ctx); llama_model_free(model);
+                if (!getenv("TESS_KEEP_TEMP")) remove(tmp_gguf); tess_pack_close(&pi); return 1;
+            }
+            float lora_scale = 1.0f;
+            { const char *es = getenv("TESS_LORA_SCALE"); if (es && *es) lora_scale = (float)atof(es); }
+            if (llama_set_adapters_lora(ctx, &lora, 1, &lora_scale) != 0) {
+                fprintf(stderr, "FAIL: llama_set_adapters_lora\n");
+                llama_adapter_lora_free(lora);
+                llama_free(ctx); llama_model_free(model);
+                if (!getenv("TESS_KEEP_TEMP")) remove(tmp_gguf); tess_pack_close(&pi); return 1;
+            }
+            fprintf(stderr, "LoRA sidecar: %s (base weights untouched)\n", lora_path);
+        }
+    }
+
     /* ── start HTTP server ── */
     sock_t server_fd = socket(AF_INET, SOCK_STREAM, 0);
     if (server_fd == SOCK_INVALID) { fprintf(stderr, "FAIL: socket\n"); return 1; }
@@ -1072,6 +1106,7 @@ int main(int argc, char **argv) {
     }
 
     llama_free(ctx);
+    if (lora) llama_adapter_lora_free(lora);
     llama_model_free(model);
     if (!getenv("TESS_KEEP_TEMP")) remove(tmp_gguf);
     if (src_meta) gguf_free(src_meta);
