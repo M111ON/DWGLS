@@ -3,7 +3,7 @@
 > Fixed entry point for any session / any platform. Overwrite at the end of each session.
 > Do NOT search the repo to find state — this file IS the state. Read only the links you need.
 
-updated: 2026-12-07  ·  repo: I:\DWGLS-native-fs  ·  branch: feat/geo-native-fs  ·  HEAD: 64083a2 (local, NOT pushed)
+updated: 2026-12-07  ·  repo: I:\DWGLS-native-fs  ·  branch: feat/geo-native-fs  ·  HEAD: a381c0e (pushed)
 
 ## State in one line
 **Integration phase (2026-12-07)**: หยุดเพิ่ม geometry ใหม่ — เช็ค/ต่อของที่พิสูจน์แล้วให้มี consumer ก่อน. วัดได้: `core/` 251 headers → serve-reachable 82 · non-test-not-serve 91 · ไม่มี consumer 78. กฎใหม่ "WIRING GATE" มีผลทั้ง `I:\DWGLS-native-fs` และ `I:\tools` (`.agents/rules.md` §Wiring gate · `I:\tools\AGENTS.md` §0 · memory #8555).
@@ -26,6 +26,8 @@ updated: 2026-12-07  ·  repo: I:\DWGLS-native-fs  ·  branch: feat/geo-native-f
 - `docs/HEX48-2026-09-28.md` (`2c22e46`): ปิดช่อง experiments index · verdict ของ `claim_check.py` (hexagon fan → เพดาน 32) แยกจาก 48 อีกสองแบบที่ owner จำได้ (12 จุด × 4 levels · 3 towers × 4×4)
 - **BAKE-1** (`564ac2e`): `tools/bake_rdh_scan.c` + `make bake-rdh-scan` · qwen3-0.6b + qwen2.5-0.5b: remainder 0 ทุก tensor (no gap/overlap), coverage 22.9% / 21.7% → RDH เป็น signature ไม่ใช่ unique index · D2 evidence: cell size หารลงเสมอ, 48/144 ไม่ลง, 256 ลงเฉพาะโมเดลนี้
 - **bub** (`64083a2`): pop set เป็น parameter (`0x0E` default = เดิม, `0x1E` = full) หลัง owner อนุญาต 2026-12-07 · `test_bub` 31/0 · WIRE-A gate 3 ยังเปิด (ไม่มี serve consumer ที่ซื่อสัตย์) · sidecar/LoRA: `llama_adapter_lora_init` + `llama_set_adapters_lora` มีจริงทั้งใน `llama.h` และ export ของ `build/llama_zc2/llama.dll`
+- **LoRA sidecar** (`63ddbe4`): `tesspack_server` รับ `TESS_LORA` / `TESS_LORA_SCALE` / `TESS_LOGIT_HASH` · adapter `colab-pack/verify_lora.gguf` บน qwen2.5-0.5b pack: prompt-logits hash เปลี่ยนที่ scale 1 (`cfa4db89…` → `e48b90fe…`), token เปลี่ยนที่ scale 4 · base weights และ pack bytes ไม่ถูกแตะ · ข้อควรระวัง: `llama_set_adapters_lora` assert ถ้า `scales == NULL` (`llama-context.cpp:3849`)
+- **Records** (`a381c0e`): `docs/SV-EMBED-2026-12-02.md` ปิดช่องสุดท้ายของ experiments index · `docs/MOLAB-GPU-CHECKLIST-2026-12-07.md` สำหรับทดสอบบน RTX PRO 96 GB
 
 ## Wiring phase (2026-12-07) — อ่านอันนี้ก่อน
 - Sheet หลัก: `docs/WIRING-CHECKLIST-2026-12-07.md` · handoff เต็ม: `docs/HANDOFF-2026-12-07-wiring.md`
