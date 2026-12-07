@@ -13,7 +13,7 @@ Rule: a folder is complete only when it has a doc record (T4). Rows marked `—`
 | `birthday_paradox-2026-11-24` | 84 | yes (65) | GEOMETRIC-ARROW-REPORT-2026-11-29.md | # Handoff (part 2) — 1:4 pyramid / layered route session |
 | `BottomUp_bin_21112026` | 11 | yes (11) | STATUS-REPORT-2026-11-22.md |  |
 | `field-bridge-2026-10-08` | 3 | yes (3) | ANN-SYSTEM-REPORT-2026-10-08.md | # Field bridge — parked concept (2026-10-08) |
-| `hex48-2026-09-28` | 1 | yes (1) | — |  |
+| `hex48-2026-09-28` | 1 | yes (1) | HEX48-2026-09-28.md |  |
 | `Hourglass-2026-10-01` | 1 | yes (1) | HANDOFF-2026-10-23-ann-sanitizer-hourglass-upstream.md |  |
 | `kv-user-2026-10-11` | 9 | yes (8) | ANN-UPGRADE-PLAN-2026-10-22.md | # kv-user-2026-10-11 — KV as a USER of ANN (separate field) |
 | `local-api-ripple65b` | 3 | yes (3) | HANDOFF-2026-11-14-nomic-migration.md | # Local API Access for Ripple-65B |
@@ -22,17 +22,14 @@ Rule: a folder is complete only when it has a doc record (T4). Rows marked `—`
 | `octfold-8fold-2026-10-14` | 19 | yes (7) | LANGUAGES.md | # octfold — 8-fold ladder as 10th language (2026-10-14) |
 | `regen-determinism-2026-12-02` | 13 | yes (4) | HANDOFF-CURRENT.md | # regen determinism (2026-12-02) |
 | `relabel-2026-10-11` | 2 | yes (2) | ARENA-REVISIT-2026-10-11.md |  |
-| `sv-embed-2026-12-02` | 40 | yes (14) | — | # sv-embed-2026-12-02 — nomic v2-moe in-process (llama.cpp b12032 Vulkan dll) |
+| `sv-embed-2026-12-02` | 40 | yes (14) | SV-EMBED-2026-12-02.md | # sv-embed-2026-12-02 — nomic v2-moe in-process (llama.cpp b12032 Vulkan dll) |
 | `Tri_semi_circle_scle` | 10 | ignored | GLS-HEXPENT-2026-10-03.md |  |
 | `Wave-Geometric FP16 Engine` | 55 | yes (44) | WAVE-GEOMETRIC-FP16-2026-11-30.md | # FINAL STATUS — Wave-Geometric FP16 Engine (2026-11-30) |
 
 ## Gaps to close (no doc record)
 
-| folder | what is there | minimal doc to write |
-|---|---|---|
-| `Wave-Geometric FP16 Engine` | 44 tracked files: FINAL_STATUS, 3 HANDOFFs, MECHANISM_DOC, Project Plan, 34 probes (wgfp16_*, x1..x6) | `docs/WAVE-GEOMETRIC-FP16-2026-11-30.md` — lift the FINAL_STATUS + MECHANISM_DOC, state what was proven vs shelved |
-| `sv-embed-2026-12-02` | in-process nomic v2-moe embed (llama.cpp b12032 Vulkan dll) + `sv_embed_ssd.c` | `docs/SV-EMBED-2026-12-02.md` — the 6-doc E2E result and the Vulkan device split |
-| `hex48-2026-09-28` | 1 file, no record anywhere | one paragraph in `docs/` or fold into the nearest campaign |
+ไม่มี gap เหลือ (2026-12-07): `Wave-Geometric FP16 Engine`, `sv-embed-2026-12-02` และ `hex48-2026-09-28`
+มี record ครบแล้ว
 
 Closed: `Wave-Geometric FP16 Engine` → `docs/WAVE-GEOMETRIC-FP16-2026-11-30.md` (2026-12-07).
 
