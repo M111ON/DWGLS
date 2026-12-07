@@ -245,6 +245,13 @@ static void fill_tensor_page(void *ctx, void *page, size_t off, size_t len) {
     }
 }
 
+/* ── demand regions, for idle-residency policy ──
+ * Decommit between requests returns RSS to the pack-only floor; the next
+ * request refills on demand (the refill cost is the price, measure it). */
+typedef struct { uint8_t *base; size_t size; } DemandRegion;
+static DemandRegion g_demand_regions[4096];
+static int g_demand_n = 0;
+
 /* ── llama CPU backend loader ── */
 static void register_cpu_backend(const char *dir, int n_gpu) {
     char dll_path[1024];
@@ -651,7 +658,14 @@ int main(int argc, char **argv) {
                         fc->csz = csz;
                         fc->total_cells = total_cells;
                         buf = (uint8_t *)breathe_reserve_fill(bsz, fill_tensor_page, fc);
-                        if (buf) { n_from_pack++; packed = 1; }
+                        if (buf) {
+                            n_from_pack++; packed = 1;
+                            if (g_demand_n < 4096) {
+                                g_demand_regions[g_demand_n].base = buf;
+                                g_demand_regions[g_demand_n].size = bsz;
+                                g_demand_n++;
+                            }
+                        }
                         else { free(fc); free(mc.caps); }
                     } else free(mc.caps);
                 } else free(mc.caps);
@@ -1022,6 +1036,12 @@ int main(int argc, char **argv) {
         }
         http_send(client, "200 OK", "application/json", resp, rlen);
 
+        if (getenv("TESS_IDLE_DECOMMIT")) {
+            double before = rss_mb();
+            for (int d = 0; d < g_demand_n; d++)
+                breathe_decommit(g_demand_regions[d].base, g_demand_regions[d].size);
+            fprintf(stderr, "Idle decommit: %.1f -> %.1f MB\n", before, rss_mb());
+        }
         free(ires.text);
         free(prompt);
         free(req_buf);

@@ -143,17 +143,20 @@ static void breathe_discard(void *addr, size_t n) {
 }
 static void breathe_decommit(void *ptr, size_t size) {
     BreatheRegion *r = breathe_find_region(ptr);
-    if (!r) return;
-    size_t first = ((char *)ptr - (char *)r->base) / BREATHE_PAGE;
-    size_t last = first + (size + BREATHE_PAGE - 1) / BREATHE_PAGE;
+    if (!r || size == 0) return;
+    size_t off   = (size_t)((char *)ptr - (char *)r->base);
+    size_t first = off / BREATHE_PAGE;
+    size_t last  = (off + size + BREATHE_PAGE - 1) / BREATHE_PAGE;
     if (last > r->n_pages) last = r->n_pages;
-    for (size_t p = first; p < last; p++) {
-        void *page = (char *)r->base + p * BREATHE_PAGE;
-        DWORD old;
-        r->state[p] = 0;
-        breathe_discard(page, BREATHE_PAGE);          /* best effort (Win8.1+) */
-        VirtualProtect(page, BREATHE_PAGE, PAGE_NOACCESS, &old);
-    }
+    if (first >= last) return;
+    for (size_t p = first; p < last; p++) r->state[p] = 0;
+    /* one call per range, not per page: per-page VirtualProtect flushes the TLB
+     * every time and turns a 763 MB decommit into minutes */
+    void *page = (char *)r->base + first * BREATHE_PAGE;
+    size_t len = (last - first) * BREATHE_PAGE;
+    breathe_discard(page, len);                      /* best effort (Win8.1+) */
+    DWORD old;
+    VirtualProtect(page, len, PAGE_NOACCESS, &old);
 }
 
 #else /* !_WIN32 (Linux / POSIX) */
