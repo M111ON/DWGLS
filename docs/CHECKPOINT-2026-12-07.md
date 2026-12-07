@@ -56,3 +56,10 @@
 ## 5. Working tree note
 
 ไฟล์ dirty/untracked ที่เหลือ (Saturn `core/saturn_*`, `tools/Saturn_Assist/`, docs เก่าของ session ก่อน) เป็นของ workstream อื่น/ของเดิม — **ไม่แตะ ไม่ commit ใน checkpoint นี้**
+
+## Update (same day, after the checkpoint)
+
+- **test-tess ปิดครบ 32/0** (`4f23a2d`): `scale_factor=0` → `% 0` (SIGFPE) เป็น core bug; และ group runner ไม่ rebuild เมื่อ header เปลี่ยนจน binary เก่าค้าง → แก้ทั้งสองอย่าง
+- Full suite หลังแก้: SMOKE 16/0 · KIS 10/0 · TESS 32/0 · GGUF 16/0 · BFS 16/0 · CAP 7/0 · GHOST 4/0 · KV 15/0 · 6ICO 5/0 · FIBO 3/0 · WALK 17/0 · GEO 73/0 · GEO_FAST 70/0
+- เพิ่ม: LoRA sidecar serve (`63ddbe4`) · records ครบทุก experiment folder (`a381c0e`) · molab GPU checklist (`docs/MOLAB-GPU-CHECKLIST-2026-12-07.md`)
+- Push แล้วทั้งหมด: `origin/feat/geo-native-fs` = `1fa77e9`
