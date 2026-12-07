@@ -19,8 +19,13 @@ bottleneck: data that must cross it on every access loses most of the benefit. D
 | `core/saturn_regen.cuh` | Regenerate satree ranges directly into VRAM slots (kernel; needs nvcc) |
 | `core/satree.h` | Structural address tree (shape-agnostic) + dirty bitmap + range extraction. Pure C |
 | `core/satree_remote.h` | Remote side: handshake (N, W, integer-generator probe hash), patch wire format, `sr_apply` regenerates ranges from (seed, addr). Pure C |
+| `core/saturn_policy.h` | Auto sync policy over `SaAssist` (dirty threshold + timer, loud sticky fault, `sp_recover` report of dropped carry / rolled-back writes). Default 512 slots / 100 ms. Wrapper only |
+| `core/saturn_link.h` | Reconnecting TCP link (Winsock): backoff, re-handshake, full resync from a per-cell seed map; receiver loop with apply callback. Header-only, no CUDA |
+| `core/saturn_topk.cuh` | Resident fp16 vectors in slots + append-only SSD log (torn-tail safe) + GPU brute-force cosine top-k |
 | `tools/winfsp_vramfs.c` | WinFsp drive (e.g. `Z:`) whose file data lives in VRAM chunks |
 | `tests/test_saturn_assist.c`, `tests/test_satree.c`, `tests/test_satree_remote.c` | Unit tests (need GPU / pure C / pure C) |
+| `tests/test_saturn_policy.c`, `tests/test_saturn_link.c` | Policy (needs GPU) / link over loopback with host tables (no GPU) |
+| `bench/saturn_policy_bench.c`, `bench/saturn_vec_bench.cu` | Policy cost/exposure sweep; vector store correctness + persistence + top-k latency. Results: `bench/saturn_policy_result.txt`, `bench/saturn_vec_result.txt` |
 | `tools/drive_bench.ps1` | Unbuffered seq/random bench for any drive path |
 
 ## 3. saturn_assist.h

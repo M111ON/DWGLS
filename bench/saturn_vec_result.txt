@@ -1,0 +1,11 @@
+saturn_vec_bench (dev1, GTX 1050 Ti class, 768-dim fp16, k=10, single run 2026-12-02)
+dev1: 3101 slots x 1 MB, 682 vectors/slot, capacity 2114882 vectors (3.03 GB)
+[1] GPU top-10 vs CPU on 30000 vectors: match
+[2] reload from log + torn tail + append: ok
+[3] k=10, includes query H2D + 2 kernels + candidate D2H + host merge
+    vectors  data MB     min ms  median ms     GB/s  exact
+      50000       73       0.87       0.88     81.7    yes
+     200000      293       3.16       3.21     89.1    yes
+     500000      732       7.75       7.80     91.7    yes
+    2114882     3098      32.55      32.59     92.8    yes
+saturn_vec: all OK

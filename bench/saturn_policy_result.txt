@@ -1,0 +1,11 @@
+dev1 slot 4096 B window 2304 slots (9.0 MB) writes 20000
+config                  writes/s   syncs   MB sync   avg sync  tick idle max dirty
+no sync (baseline)         43131       0       0.0          -          -     1945
+full snapshot /2000 w      34457      10      90.0  11.446 ms          -      589
+dirty>=16                  21102    1222      76.4   0.432 ms    0.03 us       16
+dirty>=128                 27981     126      63.0   2.262 ms    0.04 us      128
+dirty>=512                 38763      11      22.0   6.932 ms    0.05 us      512
+timer 10 ms                34722      42      43.7   4.037 ms    0.07 us      336
+timer 100 ms               40989       4      14.1  15.124 ms    0.07 us      933
+dirty>=128 | 100 ms        27072     126      63.0   2.414 ms    0.08 us      128
+DEFAULT 512 | 100 ms       40167      11      22.0   7.696 ms    0.07 us      512
