@@ -55,20 +55,20 @@ int main(int argc, char **argv) {
         if (have_pi && (dtype == 0 || dtype == 1)) {
             const uint8_t *onion = NULL;
             uint32_t onion_sz = 0;
-            if (tess_pack_find_onion(&pi, gguf.names[i], &onion, &onion_sz) != 0) {
-                fprintf(stderr, "FAIL find onion: %s\n", gguf.names[i]);
-                failed++;
-            } else if (onion_sz != gguf.sizes[i]) {
-                fprintf(stderr, "MISMATCH: %s onion size %u != %llu\n", gguf.names[i],
-                        onion_sz, (unsigned long long)gguf.sizes[i]);
-                failed++;
-            } else if (memcmp(onion, tensor_data, onion_sz) == 0) {
-                matched++;
-            } else {
-                fprintf(stderr, "MISMATCH: %s onion bytes\n", gguf.names[i]);
-                failed++;
+            if (tess_pack_find_onion(&pi, gguf.names[i], &onion, &onion_sz) == 0) {
+                if (onion_sz != gguf.sizes[i]) {
+                    fprintf(stderr, "MISMATCH: %s onion size %u != %llu\n", gguf.names[i],
+                            onion_sz, (unsigned long long)gguf.sizes[i]);
+                    failed++;
+                } else if (memcmp(onion, tensor_data, onion_sz) == 0) {
+                    matched++;
+                } else {
+                    fprintf(stderr, "MISMATCH: %s onion bytes\n", gguf.names[i]);
+                    failed++;
+                }
+                continue;
             }
-            continue;
+            /* no onion entry: fall back to capo path (older packs store f32/f16 as capos) */
         }
 
         uint32_t n_capos = (n_blocks + TESS_TOTAL_SLOTS - 1) / TESS_TOTAL_SLOTS;
