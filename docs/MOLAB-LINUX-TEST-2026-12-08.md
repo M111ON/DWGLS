@@ -85,6 +85,11 @@ Models (HuggingFace download on the box, ~40 MB/s):
 | stories15M Q4_0 | 17.5 MiB / 24.4 M | pp128 59,354 t/s · tg32 3,288 t/s | (bench only) |
 | Qwen2.5-0.5B-Instruct Q8_0 | 639 MiB / 630 M | pp512 47,911 t/s · tg128 789.9 t/s | answered a number-theory question **wrongly** (called 20736 a prime) |
 | Qwen2.5-7B-Instruct Q4_K_M (2 parts) | 4.36 GiB / 7.62 B | pp512 12,462 t/s · tg128 217.1 t/s | **correct** reasoning on `(i*37) mod 20736`: injective because gcd(37,20736)=1 (37 prime, 20736=2^8·3^4), surjective via the modular inverse (cut at 400 tokens before the numeric inverse, 16813) |
+| Qwen3-30B-A3B (MoE) Q4_K_M | 17.28 GiB / 30.53 B (3 B active) | pp512 10,082 t/s · tg128 271.3 t/s | **correct**: bijection iff gcd(37,20736)=1, and computed the modular inverse **16813** with verification `37 × 16813 = 622,081 = 30 × 20736 + 1` |
+
+MoE note: the 30.5B MoE generates faster than the dense 7.6B (271 vs 217 t/s) because only ~3B
+parameters are active per token, while the whole 17.3 GiB fits in the 96 GB card. Generation on the
+MoE: 226 t/s.
 
 Generation on the 7B: prompt 1,964 t/s, generation 188 t/s (GPU). The 0.5B answer shows the limit of the
 model, not of the stack; the 7B answer is the real quality receipt.
