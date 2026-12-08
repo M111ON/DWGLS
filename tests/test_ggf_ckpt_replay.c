@@ -37,9 +37,19 @@ static void ensure_dir(const char *dir)
     char tmp[512];
     snprintf(tmp, sizeof(tmp), "%s", dir);
     for (char *s = tmp + 1; *s; s++) {
-        if (*s == '/' || *s == '\\') { *s = '\0'; mkdir(tmp); *s = '/'; }
+        if (*s == '/' || *s == '\\') { *s = '\0';
+#if defined(_WIN32)
+            mkdir(tmp);
+#else
+            mkdir(tmp, 0755);
+#endif
+            *s = '/'; }
     }
+#if defined(_WIN32)
     mkdir(tmp);
+#else
+    mkdir(tmp, 0755);
+#endif
 }
 
 static int pass_count = 0, fail_count = 0;
