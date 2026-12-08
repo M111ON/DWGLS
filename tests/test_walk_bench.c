@@ -76,6 +76,7 @@ static double bench_steps(uint32_t n, uint32_t stride, uint32_t (*step)(uint32_t
     double t1 = now_ms() - t0;
     if (t1 > 0) rounds = (uint64_t)(8.0 / (t1 / 1000.0));   /* ≈ 8 ms ต่อกรณี */
     if (rounds < 8) rounds = 8;
+    if (rounds > 100000) rounds = 100000;   /* cap: fast hosts must not turn 8 ms into minutes */
 
     t0 = now_ms();
     uint64_t steps = 0;

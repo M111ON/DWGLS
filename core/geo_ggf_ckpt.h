@@ -511,15 +511,25 @@ static inline int ggf_ckpt_file_copy(const char *src, const char *dst)
     return 0;
 }
 
+/* mkdir one level: the Windows CRT takes one arg, POSIX takes (path, mode) */
+static inline void ggf_mkdir_one(const char *p)
+{
+#if defined(_WIN32)
+    mkdir(p);
+#else
+    mkdir(p, 0755);
+#endif
+}
+
 /* mkdir recursive (Windows-safe — gc สร้าง dir ปลายทางเอง) */
 static inline void ggf_ckpt_mkdirs(const char *dir)
 {
     char tmp[1024];
     snprintf(tmp, sizeof tmp, "%s", dir);
     for (char *s = tmp + 1; *s; s++) {
-        if (*s == '/' || *s == '\\') { *s = '\0'; mkdir(tmp); *s = '/'; }
+        if (*s == '/' || *s == '\\') { *s = '\0'; ggf_mkdir_one(tmp); *s = '/'; }
     }
-    mkdir(tmp);
+    ggf_mkdir_one(tmp);
 }
 
 static inline int ggf_ckpt_gc(const char *head_dir, const char *new_dir,

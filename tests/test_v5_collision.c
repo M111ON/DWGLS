@@ -230,8 +230,10 @@ int main(int argc, char **argv) {
     printf("\n[T4] timeline scale coordinate w = (i·37)%%144 — collision spread\n");
     {
         int8_t *w = (int8_t *)malloc(10000);
-        srand(42);
-        for (uint32_t i = 0; i < 10000; i++) w[i] = (int8_t)(rand() % 256);
+        /* deterministic LCG, not rand(): the libc rand() sequence differs
+         * between MinGW and glibc, which made this check platform-dependent */
+        uint32_t s = 42u;
+        for (uint32_t i = 0; i < 10000; i++) { s = s * 1664525u + 1013904223u; w[i] = (int8_t)(s >> 24); }
         uint32_t mx, dist; uint64_t probes;
         measure_probes(w, 10000, &mx, &probes, &dist);
         uint32_t tb = timeline_max_bucket(w, 10000);

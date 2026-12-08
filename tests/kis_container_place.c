@@ -48,7 +48,7 @@ static void container_free(Container *c) {
    KIS FIELD — 20736 slots
    ═══════════════════════════════════════════════════════════════ */
 typedef struct {
-    uint32_t slots[KIS_SNAP];  /* address of container at each slot */
+    uintptr_t slots[KIS_SNAP]; /* address of container at each slot (64-bit safe) */
     uint32_t n_used;           /* how many slots used */
 } KISField;
 
@@ -60,7 +60,7 @@ static void kis_init(KISField *f) {
 /* Place container at slot (lookup only — no computation) */
 static int kis_place(KISField *f, uint32_t slot, Container *c) {
     if (slot >= KIS_SNAP) return -1;
-    f->slots[slot] = (uint32_t)(uintptr_t)c;
+    f->slots[slot] = (uintptr_t)c;
     f->n_used++;
     return 0;
 }
@@ -68,7 +68,7 @@ static int kis_place(KISField *f, uint32_t slot, Container *c) {
 /* Retrieve container from slot (lookup only) */
 static Container* kis_get(KISField *f, uint32_t slot) {
     if (slot >= KIS_SNAP) return NULL;
-    return (Container*)(uintptr_t)f->slots[slot];
+    return (Container*)f->slots[slot];
 }
 
 /* ═══════════════════════════════════════════════════════════════

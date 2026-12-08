@@ -195,12 +195,23 @@ int main(void) {
         fwrite(buf, 1, len, w);               /* same total length         */
         fclose(w);
 
-        /* NOTE: system() on Windows runs cmd.exe — "./prog" fails ("'.' is
-         * not recognized"); use "build\prog.exe" form. We also PROVE the
+        /* NOTE: system() on Windows runs cmd.exe, which reads '/' as a
+         * switch separator ("build/_mut_full.exe" -> "'build' is not
+         * recognized"), so the executable path keeps backslashes there;
+         * POSIX sh needs forward slashes and no .exe. We also PROVE the
          * mutant suite really ran by requiring FAIL lines in its output. */
-        int rc = system("gcc -O2 -I. -Icore -o build/_mut_full.exe "
-                        "tests/test_tess_gear_full.c -lm"
-                        " && build\\_mut_full.exe > build\\_mut_out.txt");
+#if defined(_WIN32)
+        const char *mut_exe = "build\\_mut_full.exe";
+        const char *mut_out = "build\\_mut_out.txt";
+#else
+        const char *mut_exe = "build/_mut_full";
+        const char *mut_out = "build/_mut_out.txt";
+#endif
+        char mcmd[512];
+        snprintf(mcmd, sizeof mcmd,
+                 "gcc -O2 -I. -Icore -o %s tests/test_tess_gear_full.c -lm"
+                 " && %s > %s", mut_exe, mut_exe, mut_out);
+        int rc = system(mcmd);
         int red = (rc != 0);
 
         /* restore exact span + verify byte-identical to before drill */
