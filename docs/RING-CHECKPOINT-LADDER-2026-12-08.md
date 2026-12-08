@@ -96,3 +96,37 @@ The field uses a fixed constraint alternating A, B, A, B. On the ladder A = x3, 
 3. Whether `ring_id` is bounded (one ring) or open (global frame).
 4. Whether the hourglass ladder (seed 4) and the ring ladder (seed 10) are two views of one
    table `seed x 12^k` - if so, one checker can validate both.
+
+## 8. Time identity (owner, 2026-12-08)
+
+One day: `1440 minutes`, `86400 seconds`, `24 hours`. The owner's chain:
+
+```
+40 x 40 x 6 x 9 = 86400          (set 100 aside: 16 x 6 x 9 = 864)
+864 x 24 = 20736                (exact)
+144 x 10 = 1440                 (the ring: 144 cells x 10 phases)
+36 x 40 = 1440 and 36 x 24 = 864 (the 36 "header" rounds meet both)
+```
+
+The clean invariant behind it:
+
+```
+86400 x 24 = 1440^2 = 2,073,600 = 20736 x 100
+20736 = 144^2 = (1440 / 10)^2
+```
+
+Why it is exact: `86400 = 2^7 x 3^3 x 5^2`, `24 = 2^3 x 3`, `100 = 2^2 x 5^2`, so
+`86400 x 24 / 100 = 2^8 x 3^4 = 20736` - the only prime outside the 3-smooth family (`5^2`) is
+cancelled by the 100. The owner calls the /100 "unprincipled"; it is accepted because the result
+is exact, and it is literally `10^2`, the ladder seed squared.
+
+Read as a clock, the ladder is: **10 min < 30 min < 2 h < 6 h < 24 h**.
+
+`36 = 6^2` is the shared unit: `1440 = 36 x 40`, `864 = 36 x 24`, `20736 = 36 x 576 = 6^2 x 24^2`.
+
+Consequence that matters: time -> field is exact integer indexing (no rounding), so a video
+frame index maps to `(ring_id = g / 1440, offset = g % 1440)` and then to
+`(cell = offset / 10, phase = offset % 10)` with no search.
+
+Caveat: this is an identity, not evidence that the field was designed from time.
+
