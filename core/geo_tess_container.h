@@ -23,6 +23,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* 64-bit file offsets: the Windows CRT spells them _fseeki64/_ftelli64;
+ * POSIX uses fseeko/ftello (off_t is 64-bit on 64-bit Linux). */
+#if !defined(_WIN32) && !defined(_fseeki64)
+#define _fseeki64(f, o, w) fseeko((f), (off_t)(o), (w))
+#define _ftelli64(f) ftello(f)
+#endif
+
 /* Platonic Field: octant identity + Voronoi masking */
 #include "geo_octant.h"
 #include "geo_voronoi_mask.h"
