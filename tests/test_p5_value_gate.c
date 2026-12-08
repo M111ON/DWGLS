@@ -28,9 +28,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#include <time.h>
 #ifdef _WIN32
 #include <windows.h>
 #include <psapi.h>
+#else
+#include <sys/resource.h>
+#include <unistd.h>
 #endif
 
 #include "core/geo_tess_container.h"
@@ -50,7 +54,13 @@ static size_t ws_now(void) {
     if (!GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc))) return 0;
     return pmc.WorkingSetSize;
 #else
-    return 0;
+    FILE *f = fopen("/proc/self/statm", "r");
+    if (!f) return 0;
+    unsigned long sz = 0, res = 0;
+    if (fscanf(f, "%lu %lu", &sz, &res) != 2) res = 0;
+    fclose(f);
+    (void)sz;
+    return (size_t)res * (size_t)sysconf(_SC_PAGESIZE);
 #endif
 }
 static uint64_t faults_now(void) {
@@ -59,12 +69,26 @@ static uint64_t faults_now(void) {
     if (!GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc))) return 0;
     return pmc.PageFaultCount;
 #else
-    return 0;
+    struct rusage ru;
+    if (getrusage(RUSAGE_SELF, &ru) != 0) return 0;
+    return (uint64_t)ru.ru_minflt + (uint64_t)ru.ru_majflt;
 #endif
 }
 static void drop_ws(void) {
 #ifdef _WIN32
     EmptyWorkingSet(GetCurrentProcess());
+#endif
+}
+static double now_sec(void) {
+#ifdef _WIN32
+    LARGE_INTEGER t, f;
+    QueryPerformanceFrequency(&f);
+    QueryPerformanceCounter(&t);
+    return (double)t.QuadPart / (double)f.QuadPart;
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
 #endif
 }
 
@@ -198,19 +222,21 @@ static Measure run(const char *tag, FieldWalk *fw, int (*cmp)(const void *, cons
     /* sort by compactness to keep cache-line adjacency if cmp produces ties */
     qsort(fw->steps, fw->n_steps, sizeof(FieldStep), cmp);
     drop_ws();
+#ifdef _WIN32
     Sleep(50);
+#else
+    struct timespec ts50 = {0, 50 * 1000 * 1000};
+    nanosleep(&ts50, NULL);
+#endif
     uint64_t f0 = faults_now();
     size_t w0 = ws_now();
-    LARGE_INTEGER t0, freq;
-    QueryPerformanceFrequency(&freq);
-    QueryPerformanceCounter(&t0);
+    double t0 = now_sec();
     for (int p = 0; p < passes; p++)
         for (uint32_t i = 0; i < fw->n_steps; i++)
             touch_field_step(&fw->steps[i], capos, base);
-    LARGE_INTEGER t1;
-    QueryPerformanceCounter(&t1);
+    double t1 = now_sec();
     Measure m;
-    m.sec = (double)(t1.QuadPart - t0.QuadPart) / (double)freq.QuadPart;
+    m.sec = t1 - t0;
     m.faults = faults_now() - f0;
     m.peak_ws = ws_now() > w0 ? ws_now() : w0;
     printf("    %-14s steps=%u  faults=+%llu  time=%.3fs  peak_ws=%.1f MB\n",
