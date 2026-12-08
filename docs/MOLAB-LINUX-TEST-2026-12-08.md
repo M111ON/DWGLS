@@ -110,6 +110,22 @@ project's own consumers against it:
 
 Not covered: `tesspack_server` on the GPU (needs the zc2-patched llama with the user-buffer API).
 
+## userfaultfd lazy fill on Linux (`baed557`)
+
+`core/breathe_commit.h` POSIX branch now registers fill regions with
+`userfaultfd(UFFDIO_REGISTER_MODE_MISSING)`, runs a handler thread that fills each faulted
+page through `UFFDIO_COPY`, and `MADV_DONTNEED` on decommit makes pages missing again so they
+refill on the next touch. It falls back to the old eager fill when userfaultfd is unavailable.
+`test_demand_tensor` gained **T2b**, which counts fill-callback calls - a laziness proof that does
+not depend on what the OS reports about residency.
+
+| where | kernel | T2b (1 MiB read of a 144.6 MB tensor) |
+|---|---|---|
+| WSL2 Geomatt | real Linux 6.18 | **PASS** - 5/0, only ~256 pages filled |
+| molab sandbox | gVisor | FAIL honestly - `userfaultfd` = ENOSYS, eager fallback |
+| Windows (MinGW) | - | PASS - 10/0 (T2 via QueryWorkingSet + T2b) |
+
+
 
 
 ## Not tested / next steps
