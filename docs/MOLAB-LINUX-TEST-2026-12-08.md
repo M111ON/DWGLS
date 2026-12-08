@@ -94,6 +94,23 @@ MoE: 226 t/s.
 Generation on the 7B: prompt 1,964 t/s, generation 188 t/s (GPU). The 0.5B answer shows the limit of the
 model, not of the stack; the 7B answer is the real quality receipt.
 
+## Our own utilities on the box (not just llama-bench)
+
+Packed the real Qwen2.5-0.5B Q8_0 GGUF with our own packer into `/mnt/first/qwen05.tesspack`
+(291 tensors, 1060 capos, 121 ONION, 644.6 MB from 675.7 MB, `sig32=0xBD67056D`) and ran the
+project's own consumers against it:
+
+| utility | Linux result |
+|---|---|
+| `test_demand_tensor` | 4/0 (T2 skipped: lazy fill is Windows-only) — full read byte-identical to the resolver oracle, plain reserve reads zeros |
+| `test_reshape_pack` (200) | 11/0 — 5 views bijective on the real pack; full window sequential 40.6 ms vs strided 42.0 ms (1.03x) |
+| `test_haunt_swap` (K=8) | 49/0 after the mincore fix (residency checks skipped under gVisor; Windows: 81/0 with them) |
+| `tensor_multireader_bench` | 1→8 readers 7.84 → 39.4 GB/s (5.02x), correctness OK — this is the molab overlay fs/page cache, not HDD |
+| DRamTile | covered by `test_kv_dramtile` in the KV group (passes; the one KV failure is `test_hybrid_kv`, which needs llama headers) |
+
+Not covered: `tesspack_server` on the GPU (needs the zc2-patched llama with the user-buffer API).
+
+
 
 ## Not tested / next steps
 
