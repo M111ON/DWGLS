@@ -234,11 +234,13 @@ static inline const uint8_t *tess_winmap_view(TESS_WinMap *wm, uint64_t off, uin
  * instead of one fault per page).  Best-effort: no-op without the API. */
 static inline void tess_winmap_prefetch(TESS_WinMap *wm, uint64_t off, uint64_t len) {
     if (!wm || !wm->prefetch || !wm->view) return;
+    (void)off; (void)len;
+#ifdef _WIN32
     TESS_MemRange r;
     r.VirtualAddress = wm->view;
     r.NumberOfBytes  = (size_t)wm->view_len;
-    (void)off; (void)len;
     wm->prefetch(GetCurrentProcess(), 1, &r, 0);
+#endif
 }
 
 /* Drop the view's pages from the working set once read (streaming).  The view
