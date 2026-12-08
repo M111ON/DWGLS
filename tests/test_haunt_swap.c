@@ -60,9 +60,34 @@ static uint32_t resident_pages(const uint8_t *p, uint64_t n) {
         for (uint32_t i = 0; i < npg; i++) if (info[i].VirtualAttributes.Valid) got++;
     free(info); return got;
 #else
-    (void)p; (void)n; return 0;
+    uintptr_t first = ((uintptr_t)p) & ~(uintptr_t)(4095);
+    uintptr_t last  = (((uintptr_t)p) + (n ? n - 1 : 0)) & ~(uintptr_t)(4095);
+    size_t npg = (last - first) / 4096u + 1u;
+    unsigned char *vec = malloc(npg);
+    if (!vec) return 0;
+    if (mincore((void *)first, npg * 4096u, vec) != 0) { free(vec); return 0; }
+    uint32_t got = 0;
+    for (size_t i = 0; i < npg; i++) if (vec[i] & 1) got++;
+    free(vec);
+    return got;
 #endif
 }
+#ifndef _WIN32
+/* Some sandboxes (gVisor on molab) report every mapped page resident, which
+ * makes mincore useless as a cold/hot oracle.  Probe before trusting it. */
+static int residency_oracle_ok(void) {
+    size_t bytes = 64 * 4096;
+    void *q = mmap(NULL, bytes, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS
+#ifdef MAP_NORESERVE
+                   | MAP_NORESERVE
+#endif
+                   , -1, 0);
+    if (q == MAP_FAILED) return 0;
+    int ok = (resident_pages(q, bytes) == 0);
+    munmap(q, bytes);
+    return ok;
+}
+#endif
 static double ws_mb(void) {
 #ifdef _WIN32
     PROCESS_MEMORY_COUNTERS pmc;
@@ -81,6 +106,12 @@ int main(int argc, char **argv) {
     }
     if (K < 2) K = 2;
     if (K > 64) K = 64;
+
+    int oracle = 1;
+#ifndef _WIN32
+    oracle = residency_oracle_ok();
+    if (!oracle) printf("  [note] mincore oracle unreliable here - skipping residency checks\n");
+#endif
 
     TESS_PackIndex pi;
     if (tess_pack_open(&pi, pack) != 0) { printf("pack_open failed\n"); return 1; }
@@ -145,7 +176,7 @@ int main(int argc, char **argv) {
             CHECK(w != NULL, "window view mapped");
             if (!w) continue;
             uint32_t cold = resident_pages(w, wb);          /* (A) cold before touch */
-            if (round == 0) CHECK(cold == 0, "target window COLD before swap");
+            if (round == 0 && oracle) CHECK(cold == 0, "target window COLD before swap");
 
             uint8_t *win = (uint8_t *)w;                    /* window data start */
             uint64_t h = fnv(win, wb);
@@ -153,7 +184,7 @@ int main(int argc, char **argv) {
 
             uint32_t hot = resident_pages(win, wb);         /* (B) hot after touch */
             uint32_t exp = (uint32_t)((((uintptr_t)win & 4095u) + wb + 4095u) / 4096u);
-            CHECK(hot == exp, "all view pages resident after swap");
+            if (oracle) CHECK(hot == exp, "all view pages resident after swap");
 
             double dt = 0;
 #ifdef _WIN32
