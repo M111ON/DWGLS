@@ -37,10 +37,12 @@ typedef struct {
     uint32_t csz;
     uint64_t total_cells;
     uint64_t errors;
+    uint64_t fills;
 } FillCtx;
 
 static void fill_tensor_page(void *ctx, void *page, size_t off, size_t len) {
     FillCtx *fc = (FillCtx *)ctx;
+    fc->fills++;
     uint8_t *dst = (uint8_t *)page;
     size_t done = 0;
     while (done < len) {
@@ -177,7 +179,7 @@ int main(int argc, char **argv) {
     }
 
     breathe_register();
-    FillCtx fc = { mc, csz, total_cells, 0 };
+    FillCtx fc = { mc, csz, total_cells, 0, 0 };
     uint8_t *region = (uint8_t *)breathe_reserve_fill((size_t)tsz, fill_tensor_page, &fc);
     CHECK(region != NULL, "reserve returns a region");
     if (!region) return 1;
@@ -189,13 +191,18 @@ int main(int argc, char **argv) {
     volatile uint64_t sum = 0;
     for (size_t i = 0; i < slice; i++) sum += region[i];
     (void)sum;
+    size_t slice_pages = slice / 4096;
+    /* T2b: the fill count is the platform-independent proof of laziness -
+     * it counts the pages the pager actually materialized, not what the OS
+     * reports about residency (mincore/QueryWorkingSet can lie in sandboxes). */
+    CHECK(fc.fills >= slice_pages && fc.fills <= slice_pages + 1,
+          "T2b 1 MiB read fills only ~1 MiB of pages (fill count)");
 #ifdef _WIN32
     size_t exp_slice = exposed_pages(region, (size_t)tsz);
-    size_t slice_pages = slice / 4096;
     CHECK(exp_slice >= slice_pages && exp_slice <= slice_pages + 1,
           "T2 1 MiB read exposes only ~1 MiB of pages");
 #else
-    printf("  SKIP T2 (lazy fill is Windows-only; POSIX fills at reserve)\n");
+    printf("  SKIP T2 (mincore oracle only trusted on Windows; T2b proves laziness)\n");
 #endif
 
     /* T3: full read, byte exact */

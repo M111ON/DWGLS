@@ -9,9 +9,11 @@
  *          Other threads touching the same page spin until the flip, so no
  *          reader can ever observe a half-filled page.
  *          Decommit re-hides a range (NOACCESS + discard).
- * Linux:   mmap anonymous is already demand-paged (commit on first touch,
- *          zero-filled by kernel). No fault hook without userfaultfd, so
- *          breathe_reserve_fill fills eagerly there. Decommit = madvise.
+ * Linux:   userfaultfd(MISSING) when the kernel allows it: the region is
+ *          reserved PROT_READ|WRITE but untouched, a handler thread copies
+ *          each faulted page in from the fill callback, and MADV_DONTNEED
+ *          makes pages missing again (they refill on the next touch).
+ *          Without userfaultfd the fill is eager (same bytes, no laziness).
  *
  * Usage:
  *   breathe_register();            // once at process start (no-op on Linux)
@@ -160,31 +162,174 @@ static void breathe_decommit(void *ptr, size_t size) {
 }
 
 #else /* !_WIN32 (Linux / POSIX) */
+#include <stdint.h>
+#include <errno.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <pthread.h>
+#include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/syscall.h>
+
+#define BREATHE_MAX_REGIONS 4096
+#define BREATHE_PAGE 4096u
+
+#if defined(__linux__) && defined(SYS_userfaultfd)
+#include <linux/userfaultfd.h>
+#define BREATHE_HAVE_UFFD 1
+#else
+#define BREATHE_HAVE_UFFD 0
+#endif
+
+typedef struct {
+    void  *base;
+    size_t size;
+    size_t n_pages;
+    BreatheFillFn fill;
+    void  *fill_ctx;
+#if BREATHE_HAVE_UFFD
+    int       uffd;          /* -1 = plain reserve / eager fill              */
+    pthread_t thread;
+    int       thread_started;
+    volatile int stop;
+#endif
+} BreatheRegion;
+static BreatheRegion g_breathe_regions[BREATHE_MAX_REGIONS];
+static size_t g_breathe_nregions = 0;
+static pthread_mutex_t g_breathe_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* No process-wide hook to install on POSIX (userfaultfd is per region). */
 static void breathe_register(void) { }
 static void breathe_unregister(void) { }
-static void *breathe_reserve(size_t size) {
-    if (size == 0) size = 1;
-    void *p = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    if (p == MAP_FAILED) return NULL;
-    return p;
+
+static BreatheRegion *breathe_find_region(void *addr) {
+    BreatheRegion *found = NULL;
+    pthread_mutex_lock(&g_breathe_lock);
+    for (size_t i = 0; i < g_breathe_nregions; i++) {
+        BreatheRegion *r = &g_breathe_regions[i];
+        if (r->base && addr >= r->base && (char *)addr < (char *)r->base + r->size) {
+            found = r; break;
+        }
+    }
+    pthread_mutex_unlock(&g_breathe_lock);
+    return found;
 }
-/* No fault hook on POSIX without userfaultfd: fill eagerly so callers see the
- * same bytes, just without the lazy commit. */
-static void *breathe_reserve_fill(size_t size, BreatheFillFn fill, void *ctx) {
-    void *p = breathe_reserve(size);
-    if (!p || !fill) return p;
-    for (size_t off = 0; off < size; off += 4096) {
-        size_t len = size - off; if (len > 4096) len = 4096;
+
+#if BREATHE_HAVE_UFFD
+/* Handler thread: every missing page fault is filled from the callback and
+ * installed with UFFDIO_COPY.  Two threads may fault the same page; the
+ * second UFFDIO_COPY fails with EEXIST and the waiter is woken anyway. */
+static void *breathe_uffd_loop(void *arg) {
+    BreatheRegion *r = (BreatheRegion *)arg;
+    struct pollfd pfd;
+    pfd.fd = r->uffd; pfd.events = POLLIN; pfd.revents = 0;
+    while (!r->stop) {
+        if (poll(&pfd, 1, 100) <= 0) continue;
+        struct uffd_msg msg;
+        ssize_t n = read(r->uffd, &msg, sizeof msg);
+        if (n != (ssize_t)sizeof msg) continue;
+        if (msg.event != UFFD_EVENT_PAGEFAULT) continue;
+        uintptr_t addr = (uintptr_t)msg.arg.pagefault.address & ~(uintptr_t)(BREATHE_PAGE - 1u);
+        if ((char *)addr < (char *)r->base || (char *)addr >= (char *)r->base + r->size) continue;
+        size_t off = (size_t)((char *)addr - (char *)r->base);
+        size_t len = r->size - off;
+        if (len > BREATHE_PAGE) len = BREATHE_PAGE;
+        uint8_t page[BREATHE_PAGE];
+        memset(page, 0, sizeof page);
+        if (r->fill) r->fill(r->fill_ctx, page, off, len);
+        struct uffdio_copy uc;
+        uc.src = (unsigned long)page;
+        uc.dst = (unsigned long)addr;
+        uc.len = BREATHE_PAGE;
+        uc.mode = 0;
+        uc.copy = 0;
+        (void)ioctl(r->uffd, UFFDIO_COPY, &uc);
+    }
+    return NULL;
+}
+#endif
+
+static void breathe_fill_eager(void *p, size_t size, BreatheFillFn fill, void *ctx) {
+    for (size_t off = 0; off < size; off += BREATHE_PAGE) {
+        size_t len = size - off; if (len > BREATHE_PAGE) len = BREATHE_PAGE;
         fill(ctx, (uint8_t *)p + off, off, len);
     }
+}
+
+static void *breathe_reserve_impl(size_t size, BreatheFillFn fill, void *ctx) {
+    if (size == 0) size = 1;
+    size_t pages = (size + BREATHE_PAGE - 1) / BREATHE_PAGE;
+    size_t rsize = pages * BREATHE_PAGE;
+    void *p = mmap(NULL, rsize, PROT_READ | PROT_WRITE,
+                  MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    if (p == MAP_FAILED) return NULL;
+    if (!fill) return p;
+#if BREATHE_HAVE_UFFD
+    int uffd = (int)syscall(SYS_userfaultfd, O_CLOEXEC | O_NONBLOCK);
+    if (uffd >= 0) {
+        struct uffdio_api api;
+        memset(&api, 0, sizeof api);
+        api.api = UFFD_API;
+        if (ioctl(uffd, UFFDIO_API, &api) == 0) {
+            struct uffdio_register reg;
+            memset(&reg, 0, sizeof reg);
+            reg.range.start = (unsigned long)p;
+            reg.range.len = rsize;
+            reg.mode = UFFDIO_REGISTER_MODE_MISSING;
+            if (ioctl(uffd, UFFDIO_REGISTER, &reg) == 0) {
+                BreatheRegion *r = NULL;
+                pthread_mutex_lock(&g_breathe_lock);
+                if (g_breathe_nregions < BREATHE_MAX_REGIONS) {
+                    r = &g_breathe_regions[g_breathe_nregions++];
+                    memset(r, 0, sizeof *r);
+                    r->base = p; r->size = size; r->n_pages = pages;
+                    r->fill = fill; r->fill_ctx = ctx;
+                    r->uffd = uffd; r->stop = 0;
+                }
+                pthread_mutex_unlock(&g_breathe_lock);
+                if (r && pthread_create(&r->thread, NULL, breathe_uffd_loop, r) == 0) {
+                    r->thread_started = 1;
+                    return p;                       /* lazy: fill on first touch */
+                }
+                if (r) r->base = NULL;
+            }
+        }
+        close(uffd);
+    }
+#endif
+    breathe_fill_eager(p, size, fill, ctx);
     return p;
 }
-static void breathe_release(void *base) { /* caller tracks size; use munmap if needed */ (void)base; }
+static void *breathe_reserve(size_t size) { return breathe_reserve_impl(size, NULL, NULL); }
+static void *breathe_reserve_fill(size_t size, BreatheFillFn fill, void *ctx) {
+    return breathe_reserve_impl(size, fill, ctx);
+}
+static void breathe_release(void *base) {
+    BreatheRegion *r = breathe_find_region(base);
+    if (!r) return;
+#if BREATHE_HAVE_UFFD
+    if (r->uffd >= 0) {
+        r->stop = 1;
+        if (r->thread_started) pthread_join(r->thread, NULL);
+        struct uffdio_range range;
+        range.start = (unsigned long)r->base;
+        range.len = r->n_pages * BREATHE_PAGE;
+        ioctl(r->uffd, UFFDIO_UNREGISTER, &range);
+        close(r->uffd);
+        r->uffd = -1;
+    }
+#endif
+    munmap(r->base, r->n_pages * BREATHE_PAGE);
+    pthread_mutex_lock(&g_breathe_lock);
+    r->base = NULL;
+    pthread_mutex_unlock(&g_breathe_lock);
+}
 /* Drop clean pages of a mapping from the working set; contents refault from
  * the backing file. Used for the pack "reel" (mapping stays, pages roll). */
 static void breathe_discard(void *addr, size_t n) { madvise(addr, n, MADV_DONTNEED); }
 static void breathe_decommit(void *ptr, size_t size) {
+    /* Registered pages become missing again and refill through userfaultfd */
     madvise(ptr, size, MADV_DONTNEED);
 }
 
