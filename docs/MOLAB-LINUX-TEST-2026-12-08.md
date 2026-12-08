@@ -69,10 +69,33 @@ Note: the prebuilt CUDA `.so` is a zc2-patched llama (its loader prints
 `load_all_data: gguf_box routed ... tensors via box address space`), but the tarball ships **no headers**,
 so our own serve path (`tesspack_server`) was not compiled against it on this box.
 
+## Real-model quality run (llama.cpp built from source on the box)
+
+llama.cpp `b12032` (dde879b) was cloned and built here with CUDA 13.4 / sm_120 (`libggml-cuda.so`,
+`llama-cli`, `llama-bench`). Build notes (the box's CUDA is the pip package, not a system toolkit):
+- `libcudart.so` / `libcublas.so` symlinks had to be added beside the versioned `.so.13` files;
+- CCCL headers are not shipped: `libcudacxx` (`nv/`, `cuda/std`), `cub`, `thrust` came from `NVIDIA/cccl`;
+- `LLAMA_BUILD_UI=OFF` + `LLAMA_USE_PREBUILT_UI=OFF` still leave a `llama-ui-assets` target that fails on
+  missing bundle files, so dummy asset files were placed in `build/tools/ui/dist`.
+
+Models (HuggingFace download on the box, ~40 MB/s):
+
+| model | size / params | llama-bench CUDA (ngl 99) | quality probe |
+|---|---|---|---|
+| stories15M Q4_0 | 17.5 MiB / 24.4 M | pp128 59,354 t/s · tg32 3,288 t/s | (bench only) |
+| Qwen2.5-0.5B-Instruct Q8_0 | 639 MiB / 630 M | pp512 47,911 t/s · tg128 789.9 t/s | answered a number-theory question **wrongly** (called 20736 a prime) |
+| Qwen2.5-7B-Instruct Q4_K_M (2 parts) | 4.36 GiB / 7.62 B | pp512 12,462 t/s · tg128 217.1 t/s | **correct** reasoning on `(i*37) mod 20736`: injective because gcd(37,20736)=1 (37 prime, 20736=2^8·3^4), surjective via the modular inverse (cut at 400 tokens before the numeric inverse, 16813) |
+
+Generation on the 7B: prompt 1,964 t/s, generation 188 t/s (GPU). The 0.5B answer shows the limit of the
+model, not of the stack; the 7B answer is the real quality receipt.
+
+
 ## Not tested / next steps
 
-- Our serve path on this GPU: needs llama.cpp headers matching that CUDA build, or a source build of
-  llama.cpp at the repo's header version (b12032) with CUDA on this box, then
-  `docs/MOLAB-GPU-CHECKLIST-2026-12-07.md` can run end to end (S4 user-buffer abort, LoRA on GPU, idle trim).
+- Our serve path on this GPU: llama.cpp b12032 is now built here with CUDA, but the user-buffer/zc2 API
+  (`llama_model_init_from_user`) is a patch on top of upstream, not part of the vanilla tree, so
+  `tesspack_server` still needs the patched source before `docs/MOLAB-GPU-CHECKLIST-2026-12-07.md` can
+  run end to end (S4 user-buffer abort, LoRA on GPU, idle trim). A plain llama GPU run is proven above.
 - `test_cap_tune_real`: copy a few GGUF models onto the box.
 - The G drive is slow for big files (~0.3 MB/s observed while pulling the 99.5 MB tarball); small files are fine.
+- llama.cpp build quirks on this image (pip CUDA): cudart/cublas symlinks, CCCL headers, the UI asset target.
