@@ -156,9 +156,10 @@ static inline uint32_t tl_shift(uint32_t p, int32_t delta) {
                       + (int32_t)TL_TOTAL) % (int32_t)TL_TOTAL;
 }
 /* MOD-37 stride: gcd(37,192)=1 so this is a bijection on 192 slots.
- * Named TL-step (not jump): ladder-local stride, distinct from GJ-place
- * (GeoJumpRouter placement) and HJ-orbit (bounded tower walk). */
-static inline uint32_t tl_step(uint32_t p) {
+ * Named tl_jump (not tl_step): ladder-local stride, distinct from the
+ * layer-local tl_step() above, GJ-place (GeoJumpRouter placement) and
+ * HJ-orbit (bounded tower walk). */
+static inline uint32_t tl_jump(uint32_t p) {
     return (tl_slot(p) * 37u) % TL_TOTAL;
 }
 /* next active slot of the same tower, else the first active slot of the next.

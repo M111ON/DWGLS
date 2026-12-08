@@ -38,6 +38,7 @@
 #define GEO_GOLDBERG_FILE_H
 
 #include <stdint.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
