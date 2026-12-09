@@ -30,8 +30,8 @@
 
 #define N 20736u
 #define W 144u
-#define ND 10  /* max graph degree: 8 (flat8) + HJ + stride37 */
-#define TD 12  /* max tree degree */
+#define ND 30  /* max graph degree: 26 (full cube stencil) + HJ + stride37 */
+#define TD 34  /* max tree degree */
 
 /* ---------------- splitmix64 (same stream as field_pack.py) ---------------- */
 static uint64_t rng_s;
@@ -46,10 +46,11 @@ static uint64_t rng_next(void) {
 static uint32_t rng_below(uint32_t n) { return (uint32_t)(rng_next() % n); }
 
 /* ---------------- field families (neighbour lists) ---------------- */
-enum { FAM_FLAT4, FAM_FLAT8, FAM_BOX6, FAM_BOX6_HJ, FAM_BOX6_37, FAM_BOX6_HJ37, NFAM };
+enum { FAM_FLAT4, FAM_FLAT8, FAM_BOX6, FAM_BOX6_HJ, FAM_BOX6_37, FAM_BOX6_HJ37, FAM_BOX26, FAM_BOX26_HJ37, NFAM };
 static const char *fam_name[NFAM] = {
     "flat4 (144x144 grid)", "flat8 (+diagonals)", "box6 (18x8x144 axes)",
-    "box6+HJ", "box6+stride37", "box6+HJ+stride37"
+    "box6+HJ", "box6+stride37", "box6+HJ+stride37",
+    "box26 (6 faces + 12 edges + 8 corners = 13 axes)", "box26+HJ+stride37"
 };
 
 static int fdeg[N];
@@ -75,18 +76,48 @@ static void build_family(int fam) {
         } else {
             /* the field's own box: i = t*1152 + k*144 + w  (18 tes x 8 cube x 144) */
             uint32_t t = i / 1152u, k = (i / W) % 8u, w = i % W;
+            int full26 = (fam == FAM_BOX26 || fam == FAM_BOX26_HJ37);
             fam_add(i, t * 1152u + k * W + (w + 1) % W);                                  /* ring   */
             fam_add(i, t * 1152u + ((k + 1) % 8u) * W + w);                                /* cube   */
             fam_add(i, ((t + 1) % 18u) * 1152u + k * W + w);                               /* stack  */
-            if (fam == FAM_BOX6_HJ || fam == FAM_BOX6_HJ37)
+            if (full26) {
+                /* the full 3x3x3 stencil minus the centre: 26 = 6 faces + 12 edges + 8 corners */
+                for (int dz = -1; dz <= 1; dz++)
+                    for (int dk = -1; dk <= 1; dk++)
+                        for (int dw = -1; dw <= 1; dw++) {
+                            if (!dz && !dk && !dw) continue;
+                            fam_add(i, (uint32_t)(((int)t + dz + 18) % 18) * 1152u
+                                      + (uint32_t)(((int)k + dk + 8) % 8) * W
+                                      + (uint32_t)(((int)w + dw + 144) % 144));
+                        }
+            }
+            if (fam == FAM_BOX6_HJ || fam == FAM_BOX6_HJ37 || fam == FAM_BOX26_HJ37)
                 fam_add(i, t * 1152u + k * W + hj3_jump(w));                               /* HJ     */
-            if (fam == FAM_BOX6_37 || fam == FAM_BOX6_HJ37)
+            if (fam == FAM_BOX6_37 || fam == FAM_BOX6_HJ37 || fam == FAM_BOX26_HJ37)
                 fam_add(i, v6_slot(i));                                                       /* stride37 */
         }
     }
 }
 
-/* ---------------- tree (adjacency lists) ---------------- */
+/* ---------------- coordinates for honest path length ---------------- */
+/* flat families: (row, col, 0) on 144x144 torus; box families: (t, k, w) on 18x8x144 */
+static void fam_coord(int fam, uint32_t i, int c[3], int mod[3]) {
+    if (fam == FAM_FLAT4 || fam == FAM_FLAT8) {
+        c[0] = (int)(i / W); c[1] = (int)(i % W); c[2] = 0;
+        mod[0] = (int)W; mod[1] = (int)W; mod[2] = 1;
+    } else {
+        c[0] = (int)(i / 1152u); c[1] = (int)((i / W) % 8u); c[2] = (int)(i % W);
+        mod[0] = 18; mod[1] = 8; mod[2] = (int)W;
+    }
+}
+static int wrap_delta(int d, int m) { d %= m; if (d > m / 2) d -= m; if (d < -m / 2) d += m; return d; }
+static double coord_dist(int fam, uint32_t a, uint32_t b) {
+    int ca[3], cb[3], mod[3];
+    fam_coord(fam, a, ca, mod); fam_coord(fam, b, cb, mod);
+    double s = 0;
+    for (int k = 0; k < 3; k++) { double d = wrap_delta(cb[k] - ca[k], mod[k]); s += d * d; }
+    return sqrt(s);
+}
 static int tdeg[N];
 static uint32_t tadj[N][TD];
 static long t_nedges;
@@ -107,7 +138,7 @@ static void t_del(uint32_t u, uint32_t v) {
 static uint32_t uf[N];
 static uint32_t uf_find(uint32_t x) { while (uf[x] != x) { uf[x] = uf[uf[x]]; x = uf[x]; } return x; }
 
-static uint32_t edge_u[N * 6], edge_v[N * 6];
+static uint32_t edge_u[N * 15], edge_v[N * 15];
 static long nedge;
 
 static void kruskal_tree(uint64_t seed) {
@@ -155,12 +186,12 @@ static int tree_path(uint32_t s, uint32_t e, uint32_t *path) {
 }
 
 /* ---------------- locked-edge hash set ---------------- */
-#define LOCKCAP (1u << 18)
+#define LOCKCAP (1u << 19)
 static uint64_t lockkey[LOCKCAP];
 static size_t lock_count;
 static uint64_t lk(uint32_t u, uint32_t v) { return u < v ? ((uint64_t)u << 32 | v) : ((uint64_t)v << 32 | u); }
 static void lock_reset(void) { memset(lockkey, 0, sizeof lockkey); lock_count = 0; }
-static size_t lock_hash(uint64_t k) { return (size_t)((k * 0x9E3779B97F4A7C15ull) >> (64 - 18)); }
+static size_t lock_hash(uint64_t k) { return (size_t)((k * 0x9E3779B97F4A7C15ull) >> (64 - 19)); }
 static void lock_add(uint32_t u, uint32_t v) {
     uint64_t k = lk(u, v);
     size_t h = lock_hash(k);
@@ -266,17 +297,29 @@ static void run_family(int fam, uint64_t seed, int epochs, uint32_t fixed_pairs[
     kruskal_tree(seed);
     printf("  tree: %ld edges (need %u) connected %d\n", t_nedges, N - 1, tree_connected());
 
-    /* route cost, same pairs for every family */
+    /* route cost, same pairs for every family; step count AND Euclidean stretch */
     rng_seed(5);
-    long steps = 0, mx = 0;
+    long steps = 0, mx = 0, nsamp = 0;
+    double stretch_sum = 0, stretch_max = 0;
     uint32_t path[N];
     for (int i = 0; i < 300; i++) {
         uint32_t a = rng_below(N), b = rng_below(N);
         if (a == b) continue;
         int np = tree_path(a, b, path);
-        if (np > 0) { steps += np - 1; if (np - 1 > mx) mx = (long)(np - 1); }
+        if (np > 0) {
+            steps += np - 1; if (np - 1 > mx) mx = (long)(np - 1);
+            double plen = 0;
+            for (int k = 0; k + 1 < np; k++) plen += coord_dist(fam, path[k], path[k + 1]);
+            double direct = coord_dist(fam, a, b);
+            if (direct > 0) {
+                double st = plen / direct;
+                stretch_sum += st; if (st > stretch_max) stretch_max = st;
+            }
+            nsamp++;
+        }
     }
-    printf("  route (300 random pairs): mean %.1f steps, max %ld\n", (double)steps / 300.0, mx);
+    printf("  route (%ld random pairs): mean %.1f steps, max %ld | mean stretch %.2fx, max %.2fx\n",
+           nsamp, (double)steps / (double)nsamp, mx, stretch_sum / (double)nsamp, stretch_max);
 
     /* lock 64 routes */
     lock_reset();

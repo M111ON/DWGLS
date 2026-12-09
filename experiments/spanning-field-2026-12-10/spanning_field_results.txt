@@ -3,7 +3,7 @@
 [flat4 (144x144 grid)]
   graph: 41472 undirected edges (avg degree 4.00)
   tree: 20735 edges (need 20735) connected 1
-  route (300 random pairs): mean 330.0 steps, max 720
+  route (300 random pairs): mean 330.0 steps, max 720 | mean stretch 6.27x, max 36.09x
   locked: 64 routes -> 3277 distinct edges
   after 1000 epochs (170 flips applied): edges 20735, connected 1, locked edges intact 1
   unlocked old route keys now stale: 10/64 (the END address is still the identity)
@@ -12,7 +12,7 @@
 [flat8 (+diagonals)]
   graph: 82944 undirected edges (avg degree 8.00)
   tree: 20735 edges (need 20735) connected 1
-  route (300 random pairs): mean 279.9 steps, max 591
+  route (300 random pairs): mean 279.9 steps, max 591 | mean stretch 6.44x, max 23.01x
   locked: 64 routes -> 2838 distinct edges
   after 1000 epochs (209 flips applied): edges 20735, connected 1, locked edges intact 1
   unlocked old route keys now stale: 19/64 (the END address is still the identity)
@@ -21,7 +21,7 @@
 [box6 (18x8x144 axes)]
   graph: 62208 undirected edges (avg degree 6.00)
   tree: 20735 edges (need 20735) connected 1
-  route (300 random pairs): mean 308.7 steps, max 726
+  route (300 random pairs): mean 308.7 steps, max 726 | mean stretch 9.36x, max 117.77x
   locked: 64 routes -> 2320 distinct edges
   after 1000 epochs (211 flips applied): edges 20735, connected 1, locked edges intact 1
   unlocked old route keys now stale: 21/64 (the END address is still the identity)
@@ -30,7 +30,7 @@
 [box6+HJ]
   graph: 82512 undirected edges (avg degree 7.96)
   tree: 20735 edges (need 20735) connected 1
-  route (300 random pairs): mean 145.1 steps, max 323
+  route (300 random pairs): mean 145.1 steps, max 323 | mean stretch 62.63x, max 1685.74x
   locked: 64 routes -> 1883 distinct edges
   after 1000 epochs (227 flips applied): edges 20735, connected 1, locked edges intact 1
   unlocked old route keys now stale: 31/64 (the END address is still the identity)
@@ -39,7 +39,7 @@
 [box6+stride37]
   graph: 82746 undirected edges (avg degree 7.98)
   tree: 20735 edges (need 20735) connected 1
-  route (300 random pairs): mean 116.3 steps, max 280
+  route (300 random pairs): mean 116.3 steps, max 280 | mean stretch 51.46x, max 496.88x
   locked: 64 routes -> 1829 distinct edges
   after 1000 epochs (211 flips applied): edges 20735, connected 1, locked edges intact 1
   unlocked old route keys now stale: 30/64 (the END address is still the identity)
@@ -48,11 +48,29 @@
 [box6+HJ+stride37]
   graph: 103050 undirected edges (avg degree 9.94)
   tree: 20735 edges (need 20735) connected 1
-  route (300 random pairs): mean 100.1 steps, max 199
+  route (300 random pairs): mean 100.1 steps, max 199 | mean stretch 79.70x, max 752.64x
   locked: 64 routes -> 1633 distinct edges
   after 1000 epochs (206 flips applied): edges 20735, connected 1, locked edges intact 1
   unlocked old route keys now stale: 46/64 (the END address is still the identity)
   replay hash c268b0e6d6fa61f7 == c268b0e6d6fa61f7 : yes
+
+[box26 (6 faces + 12 edges + 8 corners = 13 axes)]
+  graph: 269568 undirected edges (avg degree 26.00)
+  tree: 20735 edges (need 20735) connected 1
+  route (300 random pairs): mean 204.3 steps, max 543 | mean stretch 9.01x, max 139.80x
+  locked: 64 routes -> 1861 distinct edges
+  after 1000 epochs (242 flips applied): edges 20735, connected 1, locked edges intact 1
+  unlocked old route keys now stale: 18/64 (the END address is still the identity)
+  replay hash a9bab84572e26a68 == a9bab84572e26a68 : yes
+
+[box26+HJ+stride37]
+  graph: 310266 undirected edges (avg degree 29.93)
+  tree: 20735 edges (need 20735) connected 1
+  route (300 random pairs): mean 107.8 steps, max 265 | mean stretch 35.66x, max 489.41x
+  locked: 64 routes -> 1658 distinct edges
+  after 1000 epochs (233 flips applied): edges 20735, connected 1, locked edges intact 1
+  unlocked old route keys now stale: 34/64 (the END address is still the identity)
+  replay hash 25c9578892689f6a == 25c9578892689f6a : yes
 
 === stored metadata (the tree itself is never stored) ===
   packed tree, 1 epoch snapshot : 20735 edges x 4 B (2 x uint16) = 82940 B

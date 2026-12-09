@@ -8,65 +8,92 @@ approach is **semantic-side**, not full-tensor - inspired by the Mural feature o
 keeping is **non-redundant redundancy**: full connectivity, exactly n-1 edges, no cycle - and the
 tree itself is never stored, only `(seed, epoch, locked pointers)`.
 
+## The axis set: 6 vs 14 vs 26
+
+The owner's reading: xyz counts as 3 axes; the cube diagonals give 7 direction classes from a
+corner (3 edges + 3 face diagonals + 1 body diagonal); the missing points are the **12 edge
+midpoints** (the die-5 pips seen from the side), and `14 + 12 = 26 = 6 + 12 + 8` = the full
+3x3x3 stencil minus the centre = **13 axes** (3 face + 6 edge + 4 body).
+
+That 26 is the Moore neighbourhood of a cube cell, and it matches `lc_seed_gen.c` in
+`I:\tools\ann\experiments\LC_tilecube` at the 3x3x3 level: its header says "Sacred numbers:
+27 trits x 32 bits = 864 base seeds" and the code does `trit % 27` - 27 = 3^3 = the cube
+*including* the centre, so 26 = 27 - 1. (The C source does not hardcode a 26-neighbour loop;
+the match is the cube stencil arithmetic, not a shared implementation.)
+
 ## What the probe measures
 
-The mechanism run on the field's own dimensions: N = 20736 = 144² = 18 tes x 8 cube x 144,
-with six axis families (all connected graphs):
+The mechanism on the field's own dimensions: N = 20736 = 144² = 18 tes x 8 cube x 144, with
+eight axis families (all connected graphs): flat4/flat8 (the 144 x 144 window as a torus grid),
+box6 (the field's box axes), box6+HJ (real `hj3_jump`), box6+stride37 (real `v6_slot`),
+box6+HJ+37, box26 (the full stencil), box26+HJ+37.
 
-- flat4 / flat8: the 144 x 144 window as a torus grid, 4 and 8 neighbours
-- box6: the field's real box axes (ring 144, cube 8, stack 18)
-- box6 + HJ: adds the real `hj3_jump` (geo_hyper_jump.h) inside each 144 ring
-- box6 + stride37: adds the real `v6_slot` stride-37 map (kis_codec_v6.h)
-- box6 + HJ + stride37: all axes
+Two honest cost metrics per family, because a hop is not always a short move:
 
-Per family: seeded Kruskal tree, 300 random route samples, 64 locked routes, 1000 mover-weighted
-flip epochs (acceptance 1/(d²+1)), then the invariant and replay checks.
+- **steps** - hops on the tree (the right cost if a hop is O(1), e.g. a semantic bucket lookup)
+- **stretch** - Euclidean length of the route / straight-line distance, in the family's own
+  coordinates with wrap-around (the right cost if moving costs distance)
+
+Then: 64 locked routes, 1000 mover-weighted flip epochs (acceptance 1/(d²+1)), invariant and
+replay checks.
 
 ## Receipts (2026-12-10, gcc MinGW, two independent process runs byte-identical)
 
-| family | graph edges | mean route | max | flips applied | stale unlocked keys |
+| family | graph edges | mean steps | mean stretch | flips applied | stale unlocked keys |
 |---|---|---|---|---|---|
-| flat4 | 41,472 | 330.0 | 720 | 170/1000 | 10/64 |
-| flat8 | 82,944 | 279.9 | 591 | 209/1000 | 19/64 |
-| box6 | 62,208 | 308.7 | 726 | 211/1000 | 21/64 |
-| box6+HJ | 82,512 | **145.1** | 323 | 227/1000 | 31/64 |
-| box6+stride37 | 82,746 | **116.3** | 280 | 211/1000 | 30/64 |
-| box6+HJ+stride37 | 103,050 | **100.1** | 199 | 206/1000 | 46/64 |
+| flat4 | 41,472 | 330.0 | 6.27x | 170/1000 | 10/64 |
+| flat8 | 82,944 | 279.9 | 6.44x | 209/1000 | 19/64 |
+| box6 | 62,208 | 308.7 | 9.36x | 211/1000 | 21/64 |
+| box6+HJ | 82,512 | 145.1 | 62.63x | 227/1000 | 31/64 |
+| box6+stride37 | 82,746 | 116.3 | 51.46x | 211/1000 | 30/64 |
+| box6+HJ+37 | 103,050 | **100.1** | 79.70x | 206/1000 | 46/64 |
+| box26 | 269,568 | 204.3 | **9.01x** | 242/1000 | 18/64 |
+| box26+HJ+37 | 310,266 | 107.8 | 35.66x | 233/1000 | 34/64 |
 
 Every family, every run: tree = 20735 edges (n-1), connected, locked edges 100% intact, replay
-hash identical within a process AND across two independent process runs (0 diff lines).
+hash identical within a process AND across two independent process runs.
 
 ## Findings
 
-1. **The multi-axis claim holds numerically.** Adding the field's own long-range axes cuts the
-   walk 3.3x: box6 alone 308.7 steps -> with HJ 145.1 -> with stride-37 116.3 -> both 100.1.
-   HJ alone nearly halves it. More axes = shorter walk on the same n-1-edge tree.
-2. **Stored cost grows with pointers, not with n.** One epoch snapshot of the tree as packed edges
-   is 82,940 B; the replay metadata (seed, epoch, 64 pointer pairs) is ~832 B - about 100x
-   smaller - and the tree is rebuilt in seconds from that. (At a 64x64 container manifest the
-   measured ceiling was 234 pointer pairs; it scales with the manifest area H*W.)
-3. **Locks are epoch-proof, routes are not.** Locked routes survive every flip; unlocked old
-   route keys go stale (10-46 of 64 depending on family), yet the END address still reads the
-   correct byte - the route is a way, the address is the identity.
-4. **`epoch` counts attempts, not flips**: only ~20% of epochs applied a flip (acceptance
-   1/(d²+1) is strict and many cycles are fully locked). Deterministic either way, since failed
-   attempts still consume the rng stream.
-5. **Stale count rises as routes get shorter** (10 -> 46 across the table). Measured, mechanism
-   not established - do not build on it yet.
+1. **The two metrics disagree, and both are true.** Long-range axes (HJ, stride-37) cut hop
+   count ~3x (308.7 -> 100.1) but *inflate* Euclidean stretch (9.36x -> 79.70x) because each hop
+   is a long jump. The full 26 stencil keeps hops local and has the best stretch of the box
+   families (9.01x). Which is "better" is decided by what a step costs, not by the graph.
+2. **26 does not beat 14 on hop count** (box26 204.3 vs box6+HJ 145.1): a random spanning tree
+   on a denser graph is less grid-aligned, so more 26 edges do not automatically mean fewer
+   hops. They do mean shorter hops.
+3. **Stored cost grows with pointers, not with n.** One epoch snapshot of the tree as packed
+   edges is 82,940 B; the replay metadata (seed, epoch, 64 pointer pairs) is ~832 B - about
+   100x smaller - and the tree is rebuilt in seconds from it. (A 64x64 container manifest holds
+   234 pointer pairs; it scales with H*W.)
+4. **Locks are epoch-proof, routes are not.** Locked routes survive every flip; unlocked old
+   route keys go stale (10-46 of 64), yet the END address still reads the correct byte - the
+   route is a way, the address is the identity.
+5. **`epoch` counts attempts, not flips**: only ~20% of epochs applied a flip (acceptance
+   1/(d²+1) is strict, many cycles are fully locked). Deterministic either way.
 
-## Honest reading against the owner's goal
+## The owner's images, read against this
 
-- What the tree buys: a compact, reproducible **route record** (provenance of a walk) costing
-  O(pointers) instead of O(n), and a lock discipline that keeps registered routes stable under
-  churn. What it does not buy: faster reads - reading is direct addressing, the tree is not on
-  the read path.
-- The semantic layer this maps to: cells = semantic slots (anchor buckets in the 144² window),
-  tree = the walk rule materialized at query time (cf. memory #6365: routing emits ephemeral
-  coordinate paths; storage owns bytes), locks = registered memory routes (tombstone = the
-  record of a walked path), epoch = churn budget.
-- The base tree is seeded Kruskal, which is deterministic but **not uniform** (measured in
+1. **Attractor-field grid** (Grasshopper): circles on a fixed grid sized by distance to
+   attractor points, plus a drawn curve. That is the continuous picture of the mover-weighted
+   churn: attractor = mover, weight = 1/(d²+1), curve = a route. It also matches memory #8477
+   (observer-centric projection): the grid is static, only the sizes are a projection of
+   distance.
+2. **Spacetime vector field**: a continuous flow field (two spiral sources) sampled onto a
+   triangular lattice with marks. Continuous field -> discrete marks on the trihex grid; the
+   same shape as HJ/GJ (continuous walk, discrete address) and a direct neighbour of
+   `tri_hex_tess` addressing.
+3. **Grammar of Ornament interlace**: two square grids overlaid, one rotated 45°, plus its
+   mirror variant. This is the axis-union picture in 2D: 4 directions + their rotated copy =
+   8. Lift it to 3D and the same interlay produces 6 + 12 + 8 = 26 - the owner's "6+7".
+
+## Honest reading against the goal
+
+- The tree buys a compact, reproducible **route record** (provenance of a walk) at O(pointers)
+  instead of O(n), and a lock discipline that keeps registered routes stable under churn. It
+  does not speed up reads: reading is direct addressing, the tree is not on the read path.
+- The base tree is seeded Kruskal: deterministic but **not uniform** (measured in
   `docs/UST-FLIP-2026-12-08.md`: Wilson is uniform at the noise floor, Kruskal deviates ~6x).
-  For routing this is fine; it only matters if a claim of "uniform" is made.
 
 ## Next forms to try
 
@@ -74,8 +101,7 @@ hash identical within a process AND across two independent process runs (0 diff 
 2. Tree over the semantic bucket graph (anchor centroids as nodes) instead of the raw lattice.
 3. Tombstone registry: retire locks, replay from the registry.
 4. Real payloads: session state cards in the container, recall through registered routes after churn.
-5. Baseline comparison: direct address read with no tree at all - keep the tree only where its
-   route record is actually consumed.
+5. Decide the step-cost model first (O(1) hop vs distance-proportional), then re-rank the families.
 
 ## Repro
 
