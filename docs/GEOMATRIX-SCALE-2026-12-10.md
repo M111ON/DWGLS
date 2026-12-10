@@ -60,7 +60,22 @@ The number matches (3456 x 3 = antipodal half); the embedding is a sketch to be 
 - The icosahedron is the dual: it has 12 vertices, so `12 x 1728` is simultaneously the
   dodecahedron's faces and the icosahedron's vertices.
 
-Honest caveat on "icosphere is in the equation from the start": the 12 in
-`128 x 162 = 144 x 144` is verifiably icosahedral via `144 = 12^2`. The 162 is `2 x 3^4`
-(= 6 x 27); I cannot derive 162 from icosahedral numbers (12, 20, 30, 60) and no doc records
-such a derivation - so that half of the claim is open, not proven.
+Honest caveat on "icosphere is in the equation from the start" - now resolved: the owner
+supplied the derivation. An icosphere at L2 / frequency 4 has
+`V = 10 F^2 + 2 = 162` vertices (12 pentagonal + 150 hexagonal), `E = 30 F^2 = 480` and
+`F = 20 F^2 = 320` triangular faces, and Euler checks: 162 - 480 + 320 = 2. So
+`128 x 162` reads as **128 cells per icosphere vertex** and `144 x 144` is the square view of
+the same field. The 12 pentagonal vertices are GEO_PENTAGONS; the field is 12 pentagon islands
+x 1728 OR 162 vertices x 128, two partitions of the same 20736.
+
+## L3 field (owner's continuation)
+
+"Just add a zero everywhere": 1280 x 1620 = 1440 x 1440 = 2,073,600 = 20736 x 100.
+
+- Verified: 1280 x 1620 = 2,073,600 and 1440^2 = 2,073,600, so the square form survives.
+- 1280 = 20 x 8^2 is the icosphere's FACE count at frequency 8 (L3), so the face side grows
+  exactly as 20 F^2.
+- But 1620 = 162 x 10 is the decimal zero-fill of the L2 VERTEX count, not the L3 one: at
+  F = 8, V = 10 x 64 + 2 = 642. And 2,073,600 is not divisible by 642, so this L3 field is not
+  vertex-aligned the way L2 is (128 per vertex). The x100 rule keeps the square and the time
+  identity - 2,073,600 = 86400 x 24 = 1440^2, one day of seconds x 24 - but not the vertex split.
