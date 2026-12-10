@@ -391,6 +391,33 @@ static int tree_onion_multi(int norig, const uint32_t *origins) {
     return merged;
 }
 
+/* ---------------- onion ball growth: how big is one grape bunch? ---------------- */
+static void print_onion_layers(int fam) {
+    build_family(fam);
+    static uint32_t q[N];
+    static int dist[N];
+    for (uint32_t i = 0; i < N; i++) dist[i] = -1;
+    uint32_t qh = 0, qt = 0;
+    q[qt++] = 0; dist[0] = 0;
+    int maxd = 0;
+    while (qh < qt) {
+        uint32_t u = q[qh++];
+        for (int k = 0; k < fdeg[u]; k++) {
+            uint32_t v = fnb[u][k];
+            if (dist[v] < 0) { dist[v] = dist[u] + 1; if (dist[v] > maxd) maxd = dist[v]; q[qt++] = v; }
+        }
+    }
+    long ball = 0;
+    printf("  [%s] eccentricity of the origin: %d\n", fam_name[fam], maxd);
+    for (int r = 0; r <= maxd; r++) {
+        long cnt = 0;
+        for (uint32_t i = 0; i < N; i++) if (dist[i] == r) cnt++;
+        ball += cnt;
+        if (r == 0 || r == 1 || r == 2 || r == 4 || r == 8 || r == 16 || r == 32 || r == 64 || r == maxd)
+            printf("    r=%3d: ball holds %6ld cells (%5.1f%% of the field)\n", r, ball, 100.0 * (double)ball / (double)N);
+    }
+}
+
 /* ---------------- route metrics on the current tree ---------------- */
 static void print_route_metrics(int fam) {
     rng_seed(5);
@@ -640,6 +667,11 @@ int main(void) {
         }
         g_stride = 37;
     }
+
+    /* --- onion ball growth (the grape bunch size) --- */
+    printf("\n=== onion ball growth ===\n");
+    print_onion_layers(FAM_ONION);
+    print_onion_layers(FAM_ONION26);
 
     /* --- index bonds: registered bonds are 1-step shortcuts --- */
     printf("\n=== index bonds (box6 tree; each bond = 1-step shortcut) ===\n");

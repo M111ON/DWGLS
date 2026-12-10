@@ -168,6 +168,24 @@ The churn decays slowly: even at 63.4% locked edges the remaining unlocked part 
 to flip. The hard boundary is 100% locked (no removable edge -> the tree freezes), so the
 practical limit is the share of the tree you are willing to lock, not the epoch.
 
+**Onion ball growth** - the size of one "grape bunch" around a root:
+
+| radius | box6 ball | box26 ball |
+|---|---|---|
+| 0 | 1 | 1 |
+| 1 | **7** | **27** |
+| 2 | 25 | 125 |
+| 4 | 128 | 648 |
+| 8 | 704 | 2,312 |
+| 16 | 2,880 (13.9%) | 4,752 (22.9%) |
+| 32 | 7,488 (36.1%) | 9,360 (45.1%) |
+| 64 | 16,704 (80.6%) | 18,576 (89.6%) |
+| max (85 / 72) | 20,736 | 20,736 |
+
+The r=1 ball is exactly the owner's 7-cross (6 + centre) on box6 and the 27-cube (26 + centre)
+on box26 - the "expand one scale" unit is the first onion layer. Note 20736 = 27 x 768 exactly,
+so a 27-cell bunch tiles the field 768 times with no remainder; 7 does not tile it (2962 + 2).
+
 ## Row vs chain: address identity vs route identity (`LetterCube Chain.html`)
 
 The LetterCube toy (`I:\tools\ann\experiments\LC_tilecube\LetterCube Chain.html`) has two
