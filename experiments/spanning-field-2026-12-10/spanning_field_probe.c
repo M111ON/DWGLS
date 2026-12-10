@@ -246,6 +246,7 @@ static uint64_t tree_hash(void) {
 /* ---------------- flip (mover-weighted, lock-aware) ---------------- */
 static uint32_t flip_path[N];
 static int flip_rem[N];
+static long g_flip_ok;
 static int flip(uint32_t mover) {
     for (int attempt = 0; attempt < 64; attempt++) {
         uint32_t u = rng_below(N);
@@ -267,6 +268,7 @@ static int flip(uint32_t mover) {
         int ri = flip_rem[rng_below((uint32_t)nr)];
         t_del(flip_path[ri], flip_path[ri + 1]);
         t_add(u, v);
+        g_flip_ok++;
         return 1;
     }
     return 0;
@@ -727,6 +729,30 @@ int main(void) {
         printf("  checkpoint size: %.1f MB (tree + rng + mover + epoch); packed tree alone %u B\n",
                (double)sizeof(Checkpoint) / (1024.0 * 1024.0), (N - 1) * 4);
         printf("  with a checkpoint every X epochs, replay work is at most X epochs\n");
+    }
+
+    /* --- lock saturation: where does churn stop? --- */
+    printf("\n=== lock saturation (box6+HJ+37, 1000 epochs) ===\n");
+    {
+        static uint32_t lp[4096][2];
+        static uint32_t path2[N];
+        rng_seed(99);
+        for (int i = 0; i < 4096; i++) { lp[i][0] = rng_below(N); lp[i][1] = rng_below(N); }
+        build_family(FAM_BOX6_HJ37);
+        for (int lc = 64; lc <= 4096; lc *= 4) {
+            kruskal_tree(SEED);
+            lock_reset();
+            for (int i = 0; i < lc; i++) {
+                int np = tree_path(lp[i][0], lp[i][1], path2);
+                for (int k = 0; k + 1 < np; k++) lock_add(path2[k], path2[k + 1]);
+            }
+            size_t locked_edges = lock_count;
+            uint32_t mv = 0;
+            g_flip_ok = 0;
+            run_epochs(SEED, 0, 1000, &mv, NULL, 0);
+            printf("  %4d locked routes -> %5zu locked edges (%4.1f%% of the tree) | %ld flips applied / 1000 epochs\n",
+                   lc, locked_edges, 100.0 * (double)locked_edges / (double)(N - 1), g_flip_ok);
+        }
     }
 
     printf("\n=== stored metadata (the tree itself is never stored) ===\n");

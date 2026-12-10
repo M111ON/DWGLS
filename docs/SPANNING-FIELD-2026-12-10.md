@@ -136,6 +136,20 @@ The `row` / `chain` modes the owner mentioned are not in the LC_tilecube code I 
 (`lc_seed_gen.c` has selftest / bench / benchpure / multidim / gen / hamming); they would have to
 come from another source to be checked.
 
+**Lock saturation** - where does churn stop? (box6+HJ+37, 1000 epochs, routes locked on the
+epoch-0 tree):
+
+| locked routes | locked edges | share of tree | flips applied / 1000 |
+|---|---|---|---|
+| 64 | 1,633 | 7.9% | 206 |
+| 256 | 3,572 | 17.2% | 225 |
+| 1024 | 7,343 | 35.4% | 213 |
+| 4096 | 13,143 | 63.4% | 171 |
+
+The churn decays slowly: even at 63.4% locked edges the remaining unlocked part still has cycles
+to flip. The hard boundary is 100% locked (no removable edge -> the tree freezes), so the
+practical limit is the share of the tree you are willing to lock, not the epoch.
+
 ## Row vs chain: address identity vs route identity (`LetterCube Chain.html`)
 
 The LetterCube toy (`I:\tools\ann\experiments\LC_tilecube\LetterCube Chain.html`) has two
