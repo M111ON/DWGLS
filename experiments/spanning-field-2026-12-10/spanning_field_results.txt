@@ -82,6 +82,15 @@ stride check: (i*37)%20736 == v6_slot(i) on all 20736 cells
   unlocked old route keys now stale: 15/64 (the END address is still the identity)
   replay hash dbd4f79b1fb2c10d == dbd4f79b1fb2c10d : yes
 
+[onion on box26]
+  graph: 269568 undirected edges (avg degree 26.00)
+  tree: 20735 edges (need 20735) connected 1
+  route (300 random pairs): mean 54.3 steps, max 133 | mean stretch 1.88x, max 21.11x
+  locked: 64 routes -> 688 distinct edges
+  after 1000 epochs (151 flips applied): edges 20735, connected 1, locked edges intact 1
+  unlocked old route keys now stale: 10/64 (the END address is still the identity)
+  replay hash 90c08f85fdd58d3b == 90c08f85fdd58d3b : yes
+
 === stride sweep (box6+HJ+stride s, epoch 0) ===
 [s=37]  route (300 pairs): mean 100.1 steps, max 199 | mean stretch 79.70x, max 752.64x
 [s=41]  route (300 pairs): mean 91.9 steps, max 202 | mean stretch 65.77x, max 595.22x
@@ -100,6 +109,11 @@ stride check: (i*37)%20736 == v6_slot(i) on all 20736 cells
   tree: 20735 edges (need 20735), connected 1
   route (300 pairs): mean 433.4 steps, max 1129 | mean stretch 8.19x, max 59.98x
 
+=== multi-origin onion (8 origins = the 2^3 box, box6 graph) ===
+  boundary collisions seen: 7776, merge edges added: 7
+  origins 8, merge edges 7, tree 20735 edges (need 20735), connected 1
+  route (300 pairs): mean 79.1 steps, max 144 | mean stretch 3.12x, max 35.88x
+
 === moving gate (wait for the gate phase, deterministic colours) ===
   gate period  4: 73 crossings, mean wait 1.4, max 3 ticks
   gate period  6: 73 crossings, mean wait 2.2, max 5 ticks
@@ -111,8 +125,8 @@ stride check: (i*37)%20736 == v6_slot(i) on all 20736 cells
   (a pattern names a CLASS of cells, not one cell)
 
 === checkpointed replay (LSM: snapshot + log) ===
-  full replay 0..1000          : 0.05s  hash c268b0e6d6fa61f7
-  checkpoint at 500 + resume : 0.02s + 0.02s = 0.05s  hash c268b0e6d6fa61f7
+  full replay 0..1000          : 0.04s  hash c268b0e6d6fa61f7
+  checkpoint at 500 + resume : 0.02s + 0.02s = 0.04s  hash c268b0e6d6fa61f7
   resumed tree == full replay: yes
   checkpoint size: 2.8 MB (tree + rng + mover + epoch); packed tree alone 82940 B
   with a checkpoint every X epochs, replay work is at most X epochs

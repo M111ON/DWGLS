@@ -50,6 +50,11 @@ replay checks.
 | box26 | 269,568 | 204.3 | **9.01x** | 242/1000 | 18/64 |
 | box26+HJ+37 | 310,266 | 107.8 | 35.66x | 233/1000 | 34/64 |
 | onion (BFS) | 62,208 | **70.7** | **2.53x** | 209/1000 | 15/64 |
+| onion on box26 | 269,568 | **54.3** | **1.88x** | 151/1000 | 10/64 |
+
+Multi-origin onion (8 origins = the 2³ box, box6 graph): the frontiers meet on 7,776 boundary
+edges; exactly **7 merge edges** were needed (8 origins − 1) and the result is one tree of 20,735
+edges, connected, with 79.1 mean steps / 3.12x stretch.
 
 Every family, every run: tree = 20735 edges (n-1), connected, locked edges 100% intact, replay
 hash identical within a process AND across two independent process runs.

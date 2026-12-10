@@ -48,12 +48,12 @@ static uint64_t rng_next(void) {
 static uint32_t rng_below(uint32_t n) { return (uint32_t)(rng_next() % n); }
 
 /* ---------------- field families (neighbour lists) ---------------- */
-enum { FAM_FLAT4, FAM_FLAT8, FAM_BOX6, FAM_BOX6_HJ, FAM_BOX6_37, FAM_BOX6_HJ37, FAM_BOX26, FAM_BOX26_HJ37, FAM_ONION, NFAM };
+enum { FAM_FLAT4, FAM_FLAT8, FAM_BOX6, FAM_BOX6_HJ, FAM_BOX6_37, FAM_BOX6_HJ37, FAM_BOX26, FAM_BOX26_HJ37, FAM_ONION, FAM_ONION26, NFAM };
 static const char *fam_name[NFAM] = {
     "flat4 (144x144 grid)", "flat8 (+diagonals)", "box6 (18x8x144 axes)",
     "box6+HJ", "box6+stride37", "box6+HJ+stride37",
     "box26 (6 faces + 12 edges + 8 corners = 13 axes)", "box26+HJ+stride37",
-    "onion (BFS from origin, snake order)"
+    "onion (BFS from origin, snake order)", "onion on box26"
 };
 
 static int fdeg[N];
@@ -80,7 +80,7 @@ static void build_family(int fam) {
         } else {
             /* the field's own box: i = t*1152 + k*144 + w  (18 tes x 8 cube x 144) */
             uint32_t t = i / 1152u, k = (i / W) % 8u, w = i % W;
-            int full26 = (fam == FAM_BOX26 || fam == FAM_BOX26_HJ37);
+            int full26 = (fam == FAM_BOX26 || fam == FAM_BOX26_HJ37 || fam == FAM_ONION26);
             fam_add(i, t * 1152u + k * W + (w + 1) % W);                                  /* ring   */
             fam_add(i, t * 1152u + ((k + 1) % 8u) * W + w);                                /* cube   */
             fam_add(i, ((t + 1) % 18u) * 1152u + k * W + w);                               /* stack  */
@@ -346,6 +346,40 @@ static void tree_onion(void) {
     }
 }
 
+/* ---------------- multi-origin onion: several snakes meeting ---------------- */
+static int onion_region[N];
+static int onion_root(int x, int *comp) { while (comp[x] != x) x = comp[x]; return x; }
+static int tree_onion_multi(int norig, const uint32_t *origins) {
+    t_clear();
+    static uint32_t q[N];
+    static int32_t pv[N];
+    uint32_t qh = 0, qt = 0;
+    for (uint32_t i = 0; i < N; i++) { pv[i] = -2; onion_region[i] = -1; }
+    for (int o = 0; o < norig; o++) { q[qt++] = origins[o]; pv[origins[o]] = -1; onion_region[origins[o]] = o; }
+    while (qh < qt) {
+        uint32_t u = q[qh++];
+        for (int k = 0; k < fdeg[u]; k++) {
+            uint32_t v = fnb[u][k];
+            if (pv[v] == -2) { pv[v] = (int32_t)u; onion_region[v] = onion_region[u]; q[qt++] = v; t_add(u, v); }
+        }
+    }
+    /* frontiers met: every boundary edge is a collision; stitch one per pair of components */
+    int comp[64];
+    for (int i = 0; i < norig; i++) comp[i] = i;
+    long collisions = 0;
+    int merged = 0;
+    for (uint32_t u = 0; u < N; u++)
+        for (int k = 0; k < fdeg[u]; k++) {
+            uint32_t v = fnb[u][k];
+            if (u >= v || t_has(u, v) || onion_region[u] == onion_region[v]) continue;
+            collisions++;
+            int a = onion_root(onion_region[u], comp), b = onion_root(onion_region[v], comp);
+            if (a != b) { comp[a] = b; t_add(u, v); merged++; }
+        }
+    printf("  boundary collisions seen: %ld, merge edges added: %d\n", collisions, merged);
+    return merged;
+}
+
 /* ---------------- route metrics on the current tree ---------------- */
 static void print_route_metrics(int fam) {
     rng_seed(5);
@@ -473,7 +507,7 @@ static void run_family(int fam, uint64_t seed, int epochs, uint32_t fixed_pairs[
     for (uint32_t u = 0; u < N; u++) graph_edges += fdeg[u];
     printf("  graph: %ld undirected edges (avg degree %.2f)\n", graph_edges / 2, (double)graph_edges / N);
 
-    if (fam == FAM_ONION) tree_onion(); else kruskal_tree(seed);
+    if (fam == FAM_ONION || fam == FAM_ONION26) tree_onion(); else kruskal_tree(seed);
     printf("  tree: %ld edges (need %u) connected %d\n", t_nedges, N - 1, tree_connected());
 
     /* route cost, same pairs for every family; step count AND Euclidean stretch */
@@ -546,7 +580,7 @@ static void run_family(int fam, uint64_t seed, int epochs, uint32_t fixed_pairs[
     /* replay determinism: rebuild from scratch and compare hashes */
     uint64_t h1 = tree_hash();
     /* (rebuild at epoch 0 then replay again - same code path as a reader) */
-    if (fam == FAM_ONION) tree_onion(); else kruskal_tree(seed);
+    if (fam == FAM_ONION || fam == FAM_ONION26) tree_onion(); else kruskal_tree(seed);
     lock_reset();
     for (int i = 0; i < 64; i++) {
         int np = tree_path(fixed_pairs[i][0], fixed_pairs[i][1], path);
@@ -625,6 +659,21 @@ int main(void) {
     tree_bottomup(SEED);
     printf("  tree: %ld edges (need %u), connected %d\n", t_nedges, N - 1, tree_connected());
     print_route_metrics(FAM_FLAT4);
+
+    /* --- multi-origin onion: 8 origins = the initial 2^3 box --- */
+    printf("\n=== multi-origin onion (8 origins = the 2^3 box, box6 graph) ===\n");
+    {
+        build_family(FAM_BOX6);
+        uint32_t origins[8];
+        int no = 0;
+        for (uint32_t t = 0; t < 2; t++)
+            for (uint32_t k = 0; k < 2; k++)
+                for (uint32_t w = 0; w < 2; w++) origins[no++] = t * 1152u + k * W + w;
+        int merged = tree_onion_multi(no, origins);
+        printf("  origins %d, merge edges %d, tree %ld edges (need %u), connected %d\n",
+               no, merged, t_nedges, N - 1, tree_connected());
+        print_route_metrics(FAM_BOX6);
+    }
 
     /* --- moving gate: the walker loops until the gate phase opens --- */
     printf("\n=== moving gate (wait for the gate phase, deterministic colours) ===\n");
