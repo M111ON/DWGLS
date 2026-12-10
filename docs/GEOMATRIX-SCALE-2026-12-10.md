@@ -45,3 +45,22 @@ Verified arithmetic:
 
 **Not fixed yet:** which 3 sets, and how the cube actually unfolds onto the hexagonal cylinder.
 The number matches (3456 x 3 = antipodal half); the embedding is a sketch to be pinned down.
+
+## Dodecahedron (owner's construction, arithmetic verified)
+
+12 pentagonal faces, each holding `4^3 x 3^3 = 1728`:
+
+- `1728 x 12 = 20736` - the 12 faces tile the field exactly (it is 12^4 = 12 x 12^3).
+- Faces do not align, so merge opposite faces: `1728 x 2 = 3456` per pair, 6 pairs,
+  `3456 x 6 = 20736`.
+- This is already the field's own structure: `GEO_PENTAGONS = 12` (tri_hex_tess.h) with
+  "12 pentagons x 1728 nodes" (geo_hyperbolic_walk.h) - the Goldberg pentagon islands - and
+  `test_ring_compat` already recorded that 1728 x 12 and 3456 x 6 tile 20736 while 1440/720
+  do not (CHECKPOINT-2026-12-07).
+- The icosahedron is the dual: it has 12 vertices, so `12 x 1728` is simultaneously the
+  dodecahedron's faces and the icosahedron's vertices.
+
+Honest caveat on "icosphere is in the equation from the start": the 12 in
+`128 x 162 = 144 x 144` is verifiably icosahedral via `144 = 12^2`. The 162 is `2 x 3^4`
+(= 6 x 27); I cannot derive 162 from icosahedral numbers (12, 20, 30, 60) and no doc records
+such a derivation - so that half of the claim is open, not proven.
