@@ -69,6 +69,25 @@ The void-ledger model is lossless and conservative as claimed. The notebook also
 bug it caught: `>> 1` is floor division and breaks odd-value inverses; the fix is symmetric
 division (round-toward-zero).
 
+**Parking asymmetry** (owner's observation: pushing up/down parks the figure as a line, shifting
+left/right does not). Ran the extracted model 10 pushes with `(dx,dy) = (R,0)`, tracking the
+quadrant spread (max-min) and the void:
+
+```
+step   perp spread   perp void   diag spread   diag void
+   0        196608      327680        196608      327680
+   5        196603      311295        262148      327680
+  10        196598      294910        327688      327680
+```
+
+Perpendicular push keeps the spread parked (196608 -> 196598, rigid) and drains the void
+(327680 -> 294910): the shape stays, the ledger moves. Diagonal push does the opposite - the
+spread grows (196608 -> 327688) and the void is untouched. That is the numeric form of the
+remembered asymmetry, and it matches the Minkowski reading: a boost is a hyperbolic rotation
+that slides points along the invariant hyperbola `x^2 - (ct)^2` (and tilts the simultaneity
+planes - the red/blue planes of the twin-paradox figure), while a spatial translation does not
+preserve the interval family.
+
 ## Verdict
 
 - xray: dead as a ranking signal (ordinal hash), and the previous agent's retired note is correct
