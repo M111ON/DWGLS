@@ -468,28 +468,35 @@ static void measure_order_locality(void) {
     for (int i = 0; i < NPAIR; i++) { pa[i] = rng_below(N); pb[i] = rng_below(N); }
     static uint32_t path[N];
     static uint8_t lines[ (N + 63) / 64 ];
+    static uint8_t pages[ (N + 4095) / 4096 ];
 
     const char *names[4] = { "identity", "stride-37", "onion(BFS)", "snake(DFS)" };
     for (int o = 0; o < 4; o++) {
-        long total_lines = 0, total_cells = 0, mx = 0;
+        long total_lines = 0, total_pages = 0, total_cells = 0, mx = 0;
         for (int i = 0; i < NPAIR; i++) {
             if (pa[i] == pb[i]) continue;
             int np = tree_path(pa[i], pb[i], path);
             if (np <= 0) continue;
             memset(lines, 0, sizeof lines);
+            memset(pages, 0, sizeof pages);
             for (int k = 0; k < np; k++) {
                 uint32_t cell = path[k];
                 uint32_t idx = (o == 0) ? cell : (o == 1) ? v6_slot(cell) : (o == 2) ? onion_pos[cell] : dfs_pos[cell];
                 lines[idx / 64] = 1;
+                pages[idx / 4096] = 1;
             }
             long cnt = 0;
             for (size_t l = 0; l < sizeof lines; l++) cnt += lines[l];
+            long pcnt = 0;
+            for (size_t l = 0; l < sizeof pages; l++) pcnt += pages[l];
             total_lines += cnt;
+            total_pages += pcnt;
             total_cells += np;
             if (cnt > mx) mx = cnt;
         }
-        printf("  %-9s order: mean %6.1f lines per route (mean %5.1f cells), max %ld\n",
-               names[o], (double)total_lines / NPAIR, (double)total_cells / NPAIR, mx);
+        printf("  %-9s order: mean %6.1f lines / %4.1f pages per route (mean %5.1f cells), max %ld lines\n",
+               names[o], (double)total_lines / NPAIR, (double)total_pages / NPAIR,
+               (double)total_cells / NPAIR, mx);
     }
 }
 

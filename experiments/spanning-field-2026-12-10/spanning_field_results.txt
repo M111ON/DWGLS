@@ -147,10 +147,10 @@ stride check: (i*37)%20736 == v6_slot(i) on all 20736 cells
 
 === order locality (300 routes on the box26 onion tree, 64 B lines) ===
   onion order is a permutation: yes (20736/20736 distinct)
-  identity  order: mean   11.3 lines per route (mean  55.3 cells), max 20
-  stride-37 order: mean   36.0 lines per route (mean  55.3 cells), max 80
-  onion(BFS) order: mean   52.0 lines per route (mean  55.3 cells), max 130
-  snake(DFS) order: mean    4.8 lines per route (mean  55.3 cells), max 8
+  identity  order: mean   11.3 lines /  3.9 pages per route (mean  55.3 cells), max 20 lines
+  stride-37 order: mean   36.0 lines /  5.2 pages per route (mean  55.3 cells), max 80 lines
+  onion(BFS) order: mean   52.0 lines /  3.4 pages per route (mean  55.3 cells), max 130 lines
+  snake(DFS) order: mean    4.8 lines /  2.8 pages per route (mean  55.3 cells), max 8 lines
 
 === moving gate (wait for the gate phase, deterministic colours) ===
   gate period  4: 74 crossings, mean wait 1.6, max 3 ticks
@@ -163,8 +163,8 @@ stride check: (i*37)%20736 == v6_slot(i) on all 20736 cells
   (a pattern names a CLASS of cells, not one cell)
 
 === checkpointed replay (LSM: snapshot + log) ===
-  full replay 0..1000          : 0.04s  hash c268b0e6d6fa61f7
-  checkpoint at 500 + resume : 0.02s + 0.03s = 0.05s  hash c268b0e6d6fa61f7
+  full replay 0..1000          : 0.06s  hash c268b0e6d6fa61f7
+  checkpoint at 500 + resume : 0.03s + 0.03s = 0.05s  hash c268b0e6d6fa61f7
   resumed tree == full replay: yes
   checkpoint size: 2.8 MB (tree + rng + mover + epoch); packed tree alone 82940 B
   with a checkpoint every X epochs, replay work is at most X epochs
