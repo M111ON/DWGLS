@@ -136,6 +136,31 @@ The `row` / `chain` modes the owner mentioned are not in the LC_tilecube code I 
 (`lc_seed_gen.c` has selftest / bench / benchpure / multidim / gen / hamming); they would have to
 come from another source to be checked.
 
+## Row vs chain: address identity vs route identity (`LetterCube Chain.html`)
+
+The LetterCube toy (`I:\tools\ann\experiments\LC_tilecube\LetterCube Chain.html`) has two
+modes, and they are exactly the two identities this probe keeps measuring:
+
+- **row** (`rowOf(k,p)`, line 54): every cube in the same row (axis k + the other two
+  coordinates) gets the same 4 joint letters and frame letter. A cube's letters are a pure
+  function of its POSITION.
+- **chain** (`gen(pos, prev, k)`, line 60): a new cube inherits only the axis it moved along from
+  the previous cube; everything else is fresh. A cube's letters depend on the PATH taken to it -
+  the HTML itself labels it "ลูปอาจไม่ตรง" (loops may not close).
+
+Counted on the 3x3x3 block (3n²(n-1) = 54 adjacent pairs, a snake fill makes 27-1 = 26 steps):
+
+| mode | consistent joints | why |
+|---|---|---|
+| row | 54/54 | every axis is position-determined |
+| chain | 26/54 | only the 26 joints along the walk inherit |
+
+Mapping to the field: `tree_at(seed, epoch, pairs)` is row-like - a pure function of its inputs,
+proved by identical replay hashes in independent processes - while the route keys are chain-like
+(they go stale when the epoch moves, 10-46 of 64 measured, while the END address stays correct).
+The registration lesson: persistent data must be registered row-wise (address + registry + lock),
+never as a chain of local inheritances.
+
 ## The owner's images, read against this
 
 1. **Attractor-field grid** (Grasshopper): circles on a fixed grid sized by distance to
