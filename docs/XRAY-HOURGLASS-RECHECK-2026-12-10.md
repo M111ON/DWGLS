@@ -88,6 +88,23 @@ that slides points along the invariant hyperbola `x^2 - (ct)^2` (and tilts the s
 planes - the red/blue planes of the twin-paradox figure), while a spatial translation does not
 preserve the interval family.
 
+**0 is a value, not emptiness** (owner's remembered lesson, re-measured). Pushed a state 64x
+perpendicular with `(-0x1000, 0)` until one quadrant became exactly 0, then inverted:
+
+```
+after 64 pushes: quad=[32768, 0, 163840, 229376] void=458752
+inverse keeping zeros : bit-exact
+inverse dropping zeros: LOST - cannot go home
+```
+
+The zero quadrant is real state; a "clean" that skips or clears it breaks the inverse
+immediately. Same lesson as the tess zero-fill bug (#6229): a zero-filled tensor is a value,
+and llama reads it as garbage output - zero is never "missing".
+
+Also worth noting: the alternating `x3, x4, x3, x4` pattern the owner remembers (up to x12) is
+the same repeater as the time/ring ladder `10 < 30 < 120 < 360 < 1440` (x3, x4, x3, x4) in
+`docs/RING-CHECKPOINT-LADDER-2026-12-08.md` - 12 = 3 x 4 either way.
+
 ## Verdict
 
 - xray: dead as a ranking signal (ordinal hash), and the previous agent's retired note is correct
