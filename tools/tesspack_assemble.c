@@ -16,22 +16,26 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <time.h>
+#endif
 /* Forward decls: stub ggml functions (defined below) must be visible before
-   geo_tess_container.h, whose tess_pack_apply_residual calls them. */
-int ggml_type_size(int type);
+   geo_tess_container.h, whose tess_pack_apply_residual calls them.
+   GGML_TYPE_SIZE_DECL tells the container we declare them ourselves, so the
+   signatures must match its expectation (size_t ggml_type_size). */
+#define GGML_TYPE_SIZE_DECL
+size_t ggml_type_size(int type);
 int ggml_blck_size(int type);
 #include "../core/geo_tess_container.h"
 #include "../core/gguf_reader.h"
 
 /* Stub ggml functions needed by tess_pack_apply_residual */
-int ggml_type_size(int type) {
+size_t ggml_type_size(int type) {
     static const int sz[] = {4,2,18,20,0,0,22,24,34,36,84,110,144,176,210,292};
     if (type == 41) return 6;
     return (type >= 0 && type < 16) ? sz[type] : 0;
-}
-int ggml_blck_size(int type) {
-    static const int bl[] = {1,1,32,32,0,0,32,32,32,32,256,256,256,256,256,256};
-    return (type >= 0 && type < 16) ? bl[type] : 0;
 }
 int ggml_blck_size(int type) {
     static const int bl[] = {1,1,32,32,0,0,32,32,32,32,256,256,256,256,256,256};
