@@ -197,6 +197,8 @@ so a 27-cell bunch tiles the field 768 times with no remainder; 7 does not tile 
 
 The two halves of the name do two different jobs: **onion** (BFS) is the growth order - it wins on route length - and **snake** (DFS, each subtree contiguous) is the placement order - it wins on locality by 2.4x over the natural order and 7.5x over stride-37. Baking in BFS order would be a mistake; baking in DFS order is the one that pays. All four orders are permutations (onion verified 20736/20736 distinct; stride is a bijection by gcd(37,20736)=1).
 
+Real-payload check (`bake_order_probe.c`): reorder a real tensor per 20736-byte capo by each order, invert, compare every byte. On `output.weight` of Qwen2.5-0.5B Q8_0 (144,643,072 B, dtype 8, 6975 capos + 9472 tail): identity, stride-37, onion(BFS) and snake(DFS) are all **byte-identical, 0 bad capos**. So the tree order is a valid bake; the locality metric itself is permutation-determined and value-blind, so a real model cannot change it - what the real payload proves is that the bake is exact.
+
 ## Row vs chain: address identity vs route identity (`LetterCube Chain.html`)
 
 The LetterCube toy (`I:\tools\ann\experiments\LC_tilecube\LetterCube Chain.html`) has two

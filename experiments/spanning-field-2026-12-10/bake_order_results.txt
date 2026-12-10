@@ -1,0 +1,8 @@
+model : I:\model\Qwen2.5-0.5B-Instruct-Q8_0.gguf
+tensor: output.weight  dtype 8  size 144643072 bytes  (6975 capos + 9472 tail)
+tensor read ok
+orders built
+  identity  order: 6975 capos, byte-identical yes (0 bad)
+  stride-37 order: 6975 capos, byte-identical yes (0 bad)
+  onion(BFS) order: 6975 capos, byte-identical yes (0 bad)
+  snake(DFS) order: 6975 capos, byte-identical yes (0 bad)
