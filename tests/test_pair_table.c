@@ -24,6 +24,17 @@
 #include "../core/geo_ghost_lift.h"
 #include "../core/gguf_box.h"
 
+/* cycle counter, portable across the build boxes */
+#if defined(_MSC_VER)
+#include <intrin.h>
+#define RDTSC_NOW() __rdtsc()
+#elif defined(__GNUC__) && (defined(__x86_64__) || defined(__i386__))
+#define RDTSC_NOW() __builtin_ia32_rdtsc()
+#else
+#include <time.h>
+#define RDTSC_NOW() ((unsigned long long)clock())
+#endif
+
 #define WIN 20736u
 
 static int pass = 0, fail = 0;
@@ -162,25 +173,25 @@ static void test_cycles(void) {
 
     /* binary search find — ทำซ้ำ route เดียว (cache warm) */
     uint16_t blk = 6; uint8_t f = scale_w(31), tt = (uint8_t)((f + 1u) % 144u);
-    t0 = __rdtsc();
+    t0 = RDTSC_NOW();
     for (uint32_t i = 0; i < N; i++) sink += ghost_log_find(&log, blk, f, tt);
-    t1 = __rdtsc();
+    t1 = RDTSC_NOW();
     uint64_t bin_cyc = (t1 - t0) / N;
 
     /* pair find (fresh — ไม่ rebuild ระหว่าง loop) */
-    t0 = __rdtsc();
+    t0 = RDTSC_NOW();
     for (uint32_t i = 0; i < N; i++) sink += ghost_pair_find(&log, blk, f, tt);
-    t1 = __rdtsc();
+    t1 = RDTSC_NOW();
     uint64_t pair_cyc = (t1 - t0) / N;
 
     /* pair route_count vs binary route_count */
-    t0 = __rdtsc();
+    t0 = RDTSC_NOW();
     for (uint32_t i = 0; i < N; i++) sink += ghost_route_count(&log, blk);
-    t1 = __rdtsc();
+    t1 = RDTSC_NOW();
     uint64_t bin_rc = (t1 - t0) / N;
-    t0 = __rdtsc();
+    t0 = RDTSC_NOW();
     for (uint32_t i = 0; i < N; i++) sink += ghost_pair_route_count(&log, blk);
-    t1 = __rdtsc();
+    t1 = RDTSC_NOW();
     uint64_t pair_rc = (t1 - t0) / N;
 
     printf("  find:        binary %I64u cyc | pair %I64u cyc (%.1f×)\n",

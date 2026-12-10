@@ -69,6 +69,11 @@ static inline void kvcb_clear(KVColdBase *b) {
     free(b->blob); b->blob = NULL; b->size = 0; b->n_tokens = 0; b->have = 0;
 }
 
+/* HOLD/RESUME need llama.h included first (struct llama_context + the
+ * llama_state_seq_* declarations).  Guarded on llama.h's own include guard so
+ * a TU that only persists/loads blobs (kvcb_save/load/spill/unspill) can
+ * include this header alone - GCC 14 rejects the implicit declarations. */
+#ifdef LLAMA_H
 /* HOLD (snapshot): replace clipboard with current seq state. */
 static inline int kvcb_hold(struct llama_context *ctx, int seq, KVColdBase *b, int32_t n_tokens) {
     size_t sz = llama_state_seq_get_size(ctx, seq);
@@ -86,6 +91,7 @@ static inline size_t kvcb_resume(struct llama_context *ctx, int seq, const KVCol
     if (!b->have) return 0;
     return llama_state_seq_set_data(ctx, b->blob, b->size, seq);
 }
+#endif /* LLAMA_H */
 
 /* File persist: [16B hdr][blob]. Returns 0 on ok. */
 static inline int kvcb_save(const KVColdBase *b, const char *path) {

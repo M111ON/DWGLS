@@ -209,7 +209,7 @@ int main(void) {
     {
         TESS_WinMap wm; memset(&wm, 0, sizeof(wm));
         wm.page = 4096u; wm.gran = 65536u;
-        unsigned long long vo, vl;
+        uint64_t vo, vl;
 
         /* the window constant must be the same 20736 everywhere */
         CHECK(29, TESS_WIN_SLOTS == TESS_GEO_FULL && TESS_WIN_SLOTS == TESS_WIN_COLS * TESS_WIN_ROWS);
