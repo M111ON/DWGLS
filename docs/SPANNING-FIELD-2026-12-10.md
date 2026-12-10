@@ -186,6 +186,17 @@ The r=1 ball is exactly the owner's 7-cross (6 + centre) on box6 and the 27-cube
 on box26 - the "expand one scale" unit is the first onion layer. Note 20736 = 27 x 768 exactly,
 so a 27-cell bunch tiles the field 768 times with no remainder; 7 does not tile it (2962 + 2).
 
+**Order locality** - if weights were baked in tree order, how many 64 B lines does one route touch? (300 routes on the box26 onion tree, mean 55.3 cells per route):
+
+| order | mean lines per route | max |
+|---|---|---|
+| identity (natural box index) | 11.3 | 20 |
+| stride-37 | 36.0 | 80 |
+| onion (BFS) | 52.0 | 130 |
+| **snake (DFS)** | **4.8** | **8** |
+
+The two halves of the name do two different jobs: **onion** (BFS) is the growth order - it wins on route length - and **snake** (DFS, each subtree contiguous) is the placement order - it wins on locality by 2.4x over the natural order and 7.5x over stride-37. Baking in BFS order would be a mistake; baking in DFS order is the one that pays. All four orders are permutations (onion verified 20736/20736 distinct; stride is a bijection by gcd(37,20736)=1).
+
 ## Row vs chain: address identity vs route identity (`LetterCube Chain.html`)
 
 The LetterCube toy (`I:\tools\ann\experiments\LC_tilecube\LetterCube Chain.html`) has two

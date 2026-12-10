@@ -418,6 +418,81 @@ static void print_onion_layers(int fam) {
     }
 }
 
+/* ---------------- order locality: lines touched by one route ---------------- */
+static uint32_t onion_pos[N];
+static uint32_t dfs_pos[N];
+static void onion_order_record(void) {
+    build_family(FAM_ONION26);
+    t_clear();
+    static uint32_t q[N];
+    static int32_t pv[N];
+    uint32_t qh = 0, qt = 0;
+    for (uint32_t i = 0; i < N; i++) pv[i] = -2;
+    q[qt++] = 0; pv[0] = -1;
+    while (qh < qt) {
+        uint32_t u = q[qh++];
+        onion_pos[u] = qh - 1; /* position in the visit order */
+        for (int k = 0; k < fdeg[u]; k++) {
+            uint32_t v = fnb[u][k];
+            if (pv[v] == -2) { pv[v] = (int32_t)u; q[qt++] = v; t_add(u, v); }
+        }
+    }
+    /* snake = depth-first order on the same tree: each subtree is contiguous */
+    static uint32_t st[N];
+    static int it[N];
+    static uint8_t vis[N];
+    memset(vis, 0, sizeof vis);
+    uint32_t sp = 0, pos = 0;
+    st[sp++] = 0; vis[0] = 1; it[0] = 0; dfs_pos[0] = pos++;
+    while (sp) {
+        uint32_t u = st[sp - 1];
+        if (it[u] < tdeg[u]) {
+            uint32_t v = tadj[u][it[u]++];
+            if (!vis[v]) { vis[v] = 1; it[v] = 0; dfs_pos[v] = pos++; st[sp++] = v; }
+        } else sp--;
+    }
+}
+static void measure_order_locality(void) {
+    onion_order_record();
+    /* bijection check */
+    static uint8_t seen[N];
+    memset(seen, 0, sizeof seen);
+    for (uint32_t i = 0; i < N; i++) seen[onion_pos[i]] = 1;
+    uint32_t distinct = 0;
+    for (uint32_t i = 0; i < N; i++) distinct += seen[i];
+    printf("  onion order is a permutation: %s (%u/%u distinct)\n", distinct == N ? "yes" : "NO", distinct, N);
+
+    enum { NPAIR = 300 };
+    static uint32_t pa[NPAIR], pb[NPAIR];
+    rng_seed(5);
+    for (int i = 0; i < NPAIR; i++) { pa[i] = rng_below(N); pb[i] = rng_below(N); }
+    static uint32_t path[N];
+    static uint8_t lines[ (N + 63) / 64 ];
+
+    const char *names[4] = { "identity", "stride-37", "onion(BFS)", "snake(DFS)" };
+    for (int o = 0; o < 4; o++) {
+        long total_lines = 0, total_cells = 0, mx = 0;
+        for (int i = 0; i < NPAIR; i++) {
+            if (pa[i] == pb[i]) continue;
+            int np = tree_path(pa[i], pb[i], path);
+            if (np <= 0) continue;
+            memset(lines, 0, sizeof lines);
+            for (int k = 0; k < np; k++) {
+                uint32_t cell = path[k];
+                uint32_t idx = (o == 0) ? cell : (o == 1) ? v6_slot(cell) : (o == 2) ? onion_pos[cell] : dfs_pos[cell];
+                lines[idx / 64] = 1;
+            }
+            long cnt = 0;
+            for (size_t l = 0; l < sizeof lines; l++) cnt += lines[l];
+            total_lines += cnt;
+            total_cells += np;
+            if (cnt > mx) mx = cnt;
+        }
+        printf("  %-9s order: mean %6.1f lines per route (mean %5.1f cells), max %ld\n",
+               names[o], (double)total_lines / NPAIR, (double)total_cells / NPAIR, mx);
+    }
+}
+
 /* ---------------- route metrics on the current tree ---------------- */
 static void print_route_metrics(int fam) {
     rng_seed(5);
@@ -718,6 +793,10 @@ int main(void) {
                no, merged, t_nedges, N - 1, tree_connected());
         print_route_metrics(FAM_BOX6);
     }
+
+    /* --- order locality: does baking in onion order keep a route in few lines? --- */
+    printf("\n=== order locality (300 routes on the box26 onion tree, 64 B lines) ===\n");
+    measure_order_locality();
 
     /* --- moving gate: the walker loops until the gate phase opens --- */
     printf("\n=== moving gate (wait for the gate phase, deterministic colours) ===\n");
