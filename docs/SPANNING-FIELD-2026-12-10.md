@@ -161,6 +161,15 @@ proved by identical replay hashes in independent processes - while the route key
 The registration lesson: persistent data must be registered row-wise (address + registry + lock),
 never as a chain of local inheritances.
 
+**What one isometric view actually shows** (owner's count, checked): for an n x n x n block the
+view shows `3n^2` mini letters (3 faces x n^2 squares) plus all 3 frame letters - one per axis,
+uppercase on the - side and lowercase on the + side (`chS`, line 50) - so `3n^2 + 3`: n=2 gives
+12+3 = 15 (the owner's figure), n=3 gives 27+3 = 30. The letters and the cells are different
+counts: those `3n^2` squares belong to only `3n^2-3n+1` distinct cells (7 for n=2, 19 for n=3),
+because a cell can show up to 3 squares. The frame is always complete in one view (all 3 axes);
+the minis are exactly half (12 of 24). Two opposite corner views cover all 24 minis + 3 frame,
+so a point's complete 27-letter state needs exactly 2 views.
+
 ## The owner's images, read against this
 
 1. **Attractor-field grid** (Grasshopper): circles on a fixed grid sized by distance to
