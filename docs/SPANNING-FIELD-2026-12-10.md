@@ -111,6 +111,31 @@ Mean wait is (k-1)/2 and the worst case is k-1, i.e. a route of L crossings cost
 L(k-1) ticks and on average L(k-1)/2. Waiting is bounded; the gate only adds a constant
 factor.
 
+**27-block view as identity** - the isometric reading of the 3x3x3 cube: a cube shows at
+most 3 faces at once, 9 squares each = 27 drawn squares. Both counts are true in different
+senses: the drawing has 27 squares (3 faces x 9), but only **19 of the 27 cells** are actually
+visible - the 8 cells with all coordinates <= 1 are hidden behind the view direction (1,1,1)
+(the classic 3n^2-3n+1 = 19). Measured, on the box26 tree at epoch 0:
+
+| local signature | distinct patterns | max multiplicity |
+|---|---|---|
+| undirected 26-bit edge mask | 4,123 | 343 |
+| directed 26-position trits (parent/child) | 5,504 | 343 |
+
+A 27-block pattern names a **class** of cells (20736 / 4123 ~ 5 on average, up to 343), not one
+cell - which is exactly what an LSH is for and exactly why it cannot be a persistent point id by
+itself. Persistence still comes from the registry + lock (measured above: locked routes survive
+every flip).
+
+Numeric identity worth recording, not over-reading: `lc_seed_gen.c` builds `seed = (trit << 5) |
+bit` with trit in 0..26 (3^3) and bit in 0..31 (2^5), so 864 = 2^5 x 3^3. Since
+20736 = 2^8 x 3^4, 864 divides the field exactly 24 times (24 = the cube's rotation group):
+`864 x 24 = 20736`. Same 3-smooth family; an identity, not evidence of a shared design.
+
+The `row` / `chain` modes the owner mentioned are not in the LC_tilecube code I can see
+(`lc_seed_gen.c` has selftest / bench / benchpure / multidim / gen / hamming); they would have to
+come from another source to be checked.
+
 ## The owner's images, read against this
 
 1. **Attractor-field grid** (Grasshopper): circles on a fixed grid sized by distance to

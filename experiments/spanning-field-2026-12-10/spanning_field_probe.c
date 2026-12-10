@@ -592,7 +592,67 @@ int main(void) {
         }
     }
 
-    /* metadata accounting: what is actually STORED */
+    /* --- 27-block view as identity: how unique is a local pattern? --- */
+    printf("\n=== 27-block local signature as identity (box26 tree, epoch 0) ===\n");
+    build_family(FAM_BOX26);
+    kruskal_tree(SEED);
+    {
+        /* mask: which of the neighbours are tree edges (undirected)
+         * trit: same, oriented 1 = parent / 2 = child relative to a BFS root */
+        static int32_t par[N];
+        uint32_t qh = 0, qt = 0;
+        for (uint32_t i = 0; i < N; i++) par[i] = -2;
+        qbuf[qt++] = 0; par[0] = -1;
+        while (qh < qt) {
+            uint32_t u = qbuf[qh++];
+            for (int k = 0; k < tdeg[u]; k++) { uint32_t v = tadj[u][k]; if (par[v] == -2) { par[v] = (int32_t)u; qbuf[qt++] = v; } }
+        }
+        /* hash masks: 26-bit undirected, 52-bit directed (2 bits per neighbour) */
+        static uint32_t hmask[1u << 16];
+        memset(hmask, 0, sizeof hmask);
+        long distinct_mask = 0, max_mask = 0;
+        static uint64_t htrit[1u << 16];
+        memset(htrit, 0, sizeof htrit);
+        long distinct_trit = 0, max_trit = 0;
+        /* open addressing, key stored next to the count */
+        static uint32_t kmask[1u << 16];
+        static uint64_t ktrit[1u << 16];
+        memset(kmask, 0xFF, sizeof kmask);
+        memset(ktrit, 0, sizeof ktrit);
+        long seen_mask_slots = 0;
+        for (uint32_t u = 0; u < N; u++) {
+            uint32_t mask = 0;
+            uint64_t trit = 0;
+            for (int k = 0; k < fdeg[u]; k++) {
+                uint32_t v = fnb[u][k];
+                if (t_has(u, v)) {
+                    int d = 0;
+                    for (int j = 0; j < fdeg[u]; j++) if (fnb[u][j] == v) { d = j; break; }
+                    mask |= 1u << d;
+                    trit |= (uint64_t)(par[v] == (int32_t)u ? 2 : 1) << (2 * d);
+                }
+            }
+            /* undirected mask */
+            size_t h = (size_t)((mask * 2654435761u) >> 16) & 0xFFFF;
+            while (kmask[h] != 0xFFFFFFFFu && kmask[h] != mask) h = (h + 1) & 0xFFFF;
+            if (kmask[h] == 0xFFFFFFFFu) { kmask[h] = mask; hmask[h] = 0; seen_mask_slots++; }
+            hmask[h]++;
+            if (hmask[h] > max_mask) max_mask = hmask[h];
+            /* directed trit pattern */
+            size_t h2 = (size_t)((trit * 0x9E3779B97F4A7C15ull) >> 48) & 0xFFFF;
+            while (ktrit[h2] != 0 && ktrit[h2] != trit) h2 = (h2 + 1) & 0xFFFF;
+            if (ktrit[h2] == 0) ktrit[h2] = trit;
+            htrit[h2]++;
+            if (htrit[h2] > max_trit) max_trit = htrit[h2];
+        }
+        distinct_mask = seen_mask_slots;
+        for (size_t i = 0; i < 0x10000; i++) if (ktrit[i]) distinct_trit++;
+        printf("  undirected 26-bit edge mask : %ld distinct patterns, max multiplicity %ld\n", distinct_mask, max_mask);
+        printf("  directed 26-position trits  : %ld distinct patterns, max multiplicity %ld\n", distinct_trit, max_trit);
+        printf("  (a pattern names a CLASS of cells, not one cell)\n");
+    }
+
+
     printf("\n=== stored metadata (the tree itself is never stored) ===\n");
     printf("  packed tree, 1 epoch snapshot : %u edges x 4 B (2 x uint16) = %u B\n",
            N - 1, (N - 1) * 4);
