@@ -1,0 +1,28 @@
+-- A: two clocks over 24 ticks --
+  tick 12 never appears on the global clock                          PASS
+  frame 0 only exists as the initial state (never after a tick)      PASS
+  bridge period is 11 calls (bridges at i=10 and i=20, not 22)       PASS
+  re-entry: orchestrator frame = 1 (13 mod 12)                       PASS
+  the call after the bridge lands on frame 2                         PASS
+  first bridge resets pipes to 0, then they jump to 2 (pipe frame 1 skipped) PASS
+  second bridge does not reset pipes (BRIDGED flag never cleared): stays at 10 PASS
+  outside clock advanced on every call (tick_count == 24)            PASS
+
+-- B: jet bridge handoff (all 1728 pipes) --
+  1728 hops -> 1728 distinct residual addresses (no overwrite)       PASS
+  bridged pipes report current_tick = 1 (13 mod 12)                  PASS
+  resident count = 1728 while inside                                 PASS
+  resident count = 0 after every return                              PASS
+  return state is JB_RETURNING                                       PASS
+
+-- C: the bridge costs the outside clock nothing --
+  outside clock does not advance between hop and return (0 ticks)    PASS
+
+-- D: ribcage freeze at the barrier --
+  freeze covers every bridged pipe entry                             PASS
+  frozen entries carry residual_off = bond_key                       PASS
+  freeze_count == entries frozen                                     PASS
+  frozen pipes are flagged FROZEN                                    PASS
+
+-- summary: 18 passed, 0 failed --
+  (frame algebra + residual handoff proven; thread-level overlap is a serve-path runtime property)
