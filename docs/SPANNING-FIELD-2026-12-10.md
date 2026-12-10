@@ -49,6 +49,7 @@ replay checks.
 | box6+HJ+37 | 103,050 | **100.1** | 79.70x | 206/1000 | 46/64 |
 | box26 | 269,568 | 204.3 | **9.01x** | 242/1000 | 18/64 |
 | box26+HJ+37 | 310,266 | 107.8 | 35.66x | 233/1000 | 34/64 |
+| onion (BFS) | 62,208 | **70.7** | **2.53x** | 209/1000 | 15/64 |
 
 Every family, every run: tree = 20735 edges (n-1), connected, locked edges 100% intact, replay
 hash identical within a process AND across two independent process runs.
@@ -71,6 +72,14 @@ hash identical within a process AND across two independent process runs.
    route is a way, the address is the identity.
 5. **`epoch` counts attempts, not flips**: only ~20% of epochs applied a flip (acceptance
    1/(d²+1) is strict, many cycles are fully locked). Deterministic either way.
+6. **The owner's Fruit mode (Snake + Onion) wins on both metrics.** A BFS tree from the origin
+   (onion = layer order, snake = visit order) on the same box6 graph gives 70.7 mean steps and
+   2.53x stretch, against 308.7 / 9.36x for a random spanning tree on the same graph - 4.4x
+   fewer hops and 3.7x lower stretch, beating even the 26-stencil and long-range families. It is
+   also the cheapest structure: no shuffle, no rng, pure BFS order. Its property is that every
+   cell's parent is one onion layer closer to the origin, so a route to the origin is exactly the
+   radial distance - the best possible for origin-centric recall and worse only for two random
+   far-away points, which the numbers say it still handles better.
 
 ## Variants the owner asked for (second batch, same run)
 

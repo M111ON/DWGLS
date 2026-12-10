@@ -73,6 +73,15 @@ stride check: (i*37)%20736 == v6_slot(i) on all 20736 cells
   unlocked old route keys now stale: 34/64 (the END address is still the identity)
   replay hash 25c9578892689f6a == 25c9578892689f6a : yes
 
+[onion (BFS from origin, snake order)]
+  graph: 62208 undirected edges (avg degree 6.00)
+  tree: 20735 edges (need 20735) connected 1
+  route (300 random pairs): mean 70.7 steps, max 144 | mean stretch 2.53x, max 35.88x
+  locked: 64 routes -> 1753 distinct edges
+  after 1000 epochs (209 flips applied): edges 20735, connected 1, locked edges intact 1
+  unlocked old route keys now stale: 15/64 (the END address is still the identity)
+  replay hash dbd4f79b1fb2c10d == dbd4f79b1fb2c10d : yes
+
 === stride sweep (box6+HJ+stride s, epoch 0) ===
 [s=37]  route (300 pairs): mean 100.1 steps, max 199 | mean stretch 79.70x, max 752.64x
 [s=41]  route (300 pairs): mean 91.9 steps, max 202 | mean stretch 65.77x, max 595.22x
@@ -102,8 +111,8 @@ stride check: (i*37)%20736 == v6_slot(i) on all 20736 cells
   (a pattern names a CLASS of cells, not one cell)
 
 === checkpointed replay (LSM: snapshot + log) ===
-  full replay 0..1000          : 0.04s  hash c268b0e6d6fa61f7
-  checkpoint at 500 + resume : 0.03s + 0.03s = 0.06s  hash c268b0e6d6fa61f7
+  full replay 0..1000          : 0.05s  hash c268b0e6d6fa61f7
+  checkpoint at 500 + resume : 0.02s + 0.02s = 0.05s  hash c268b0e6d6fa61f7
   resumed tree == full replay: yes
   checkpoint size: 2.8 MB (tree + rng + mover + epoch); packed tree alone 82940 B
   with a checkpoint every X epochs, replay work is at most X epochs

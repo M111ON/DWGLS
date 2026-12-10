@@ -48,11 +48,12 @@ static uint64_t rng_next(void) {
 static uint32_t rng_below(uint32_t n) { return (uint32_t)(rng_next() % n); }
 
 /* ---------------- field families (neighbour lists) ---------------- */
-enum { FAM_FLAT4, FAM_FLAT8, FAM_BOX6, FAM_BOX6_HJ, FAM_BOX6_37, FAM_BOX6_HJ37, FAM_BOX26, FAM_BOX26_HJ37, NFAM };
+enum { FAM_FLAT4, FAM_FLAT8, FAM_BOX6, FAM_BOX6_HJ, FAM_BOX6_37, FAM_BOX6_HJ37, FAM_BOX26, FAM_BOX26_HJ37, FAM_ONION, NFAM };
 static const char *fam_name[NFAM] = {
     "flat4 (144x144 grid)", "flat8 (+diagonals)", "box6 (18x8x144 axes)",
     "box6+HJ", "box6+stride37", "box6+HJ+stride37",
-    "box26 (6 faces + 12 edges + 8 corners = 13 axes)", "box26+HJ+stride37"
+    "box26 (6 faces + 12 edges + 8 corners = 13 axes)", "box26+HJ+stride37",
+    "onion (BFS from origin, snake order)"
 };
 
 static int fdeg[N];
@@ -325,6 +326,26 @@ static void run_epochs(uint64_t seed, int from, int to, uint32_t *mover,
     }
 }
 
+/* ---------------- onion + snake: BFS layers from the origin ---------------- */
+/* The onion is the BFS layer order; the snake is the BFS visit order.  Every
+ * cell is claimed exactly once, so growing from any origin set can never
+ * duplicate a cell - a "collision" is a merge, not a copy. */
+static void tree_onion(void) {
+    t_clear();
+    static uint32_t q[N];
+    static int32_t pv[N];
+    uint32_t qh = 0, qt = 0;
+    for (uint32_t i = 0; i < N; i++) pv[i] = -2;
+    q[qt++] = 0; pv[0] = -1;
+    while (qh < qt) {
+        uint32_t u = q[qh++];
+        for (int k = 0; k < fdeg[u]; k++) {
+            uint32_t v = fnb[u][k];
+            if (pv[v] == -2) { pv[v] = (int32_t)u; q[qt++] = v; t_add(u, v); }
+        }
+    }
+}
+
 /* ---------------- route metrics on the current tree ---------------- */
 static void print_route_metrics(int fam) {
     rng_seed(5);
@@ -452,7 +473,7 @@ static void run_family(int fam, uint64_t seed, int epochs, uint32_t fixed_pairs[
     for (uint32_t u = 0; u < N; u++) graph_edges += fdeg[u];
     printf("  graph: %ld undirected edges (avg degree %.2f)\n", graph_edges / 2, (double)graph_edges / N);
 
-    kruskal_tree(seed);
+    if (fam == FAM_ONION) tree_onion(); else kruskal_tree(seed);
     printf("  tree: %ld edges (need %u) connected %d\n", t_nedges, N - 1, tree_connected());
 
     /* route cost, same pairs for every family; step count AND Euclidean stretch */
@@ -525,7 +546,7 @@ static void run_family(int fam, uint64_t seed, int epochs, uint32_t fixed_pairs[
     /* replay determinism: rebuild from scratch and compare hashes */
     uint64_t h1 = tree_hash();
     /* (rebuild at epoch 0 then replay again - same code path as a reader) */
-    kruskal_tree(seed);
+    if (fam == FAM_ONION) tree_onion(); else kruskal_tree(seed);
     lock_reset();
     for (int i = 0; i < 64; i++) {
         int np = tree_path(fixed_pairs[i][0], fixed_pairs[i][1], path);
