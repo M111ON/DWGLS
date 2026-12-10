@@ -101,6 +101,13 @@ stride check: (i*37)%20736 == v6_slot(i) on all 20736 cells
   directed 26-position trits  : 5504 distinct patterns, max multiplicity 343
   (a pattern names a CLASS of cells, not one cell)
 
+=== checkpointed replay (LSM: snapshot + log) ===
+  full replay 0..1000          : 0.05s  hash c268b0e6d6fa61f7
+  checkpoint at 500 + resume : 0.02s + 0.03s = 0.05s  hash c268b0e6d6fa61f7
+  resumed tree == full replay: yes
+  checkpoint size: 2.8 MB (tree + rng + mover + epoch); packed tree alone 82940 B
+  with a checkpoint every X epochs, replay work is at most X epochs
+
 === stored metadata (the tree itself is never stored) ===
   packed tree, 1 epoch snapshot : 20735 edges x 4 B (2 x uint16) = 82940 B
   replay metadata (seed,epoch,64 pointer pairs as JSON): ~832 B

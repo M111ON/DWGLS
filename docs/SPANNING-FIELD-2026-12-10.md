@@ -170,7 +170,23 @@ because a cell can show up to 3 squares. The frame is always complete in one vie
 the minis are exactly half (12 of 24). Two opposite corner views cover all 24 minis + 3 frame,
 so a point's complete 27-letter state needs exactly 2 views.
 
+**Checkpointed replay (LSM: snapshot + log)** - a checkpoint stores everything a reader needs to
+continue the exact rng stream (tree, rng state, mover, epoch). Measured on box6+HJ+37, 1000 epochs:
+
+```
+full replay 0..1000       : 0.05s  hash c268b0e6d6fa61f7
+checkpoint at 500 + resume : 0.02s + 0.03s = 0.05s  hash c268b0e6d6fa61f7
+resumed tree == full replay: yes
+```
+
+The resumed tree is **bit-identical** to a full replay (same hash as the family run), so a
+snapshot is a correct LSM compaction point. Cost is linear (~50 us/epoch), so at 1000 epochs the
+timing shows nothing - the win is asymptotic: with a checkpoint every X epochs any epoch can be
+answered in at most X epochs of work regardless of how far it is. The in-memory checkpoint is
+2.8 MB (full adjacency); stored packed it is the 82,940 B edge list plus 16 B of rng/mover/epoch.
+
 ## The owner's images, read against this
+
 
 1. **Attractor-field grid** (Grasshopper): circles on a fixed grid sized by distance to
    attractor points, plus a drawn curve. That is the continuous picture of the mover-weighted

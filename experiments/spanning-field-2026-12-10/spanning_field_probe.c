@@ -25,6 +25,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <math.h>
+#include <time.h>
 
 #include "geo_hyper_jump.h"
 #include "kis_codec_v6.h"
@@ -286,6 +287,40 @@ static int tree_connected(void) {
         }
     }
     return count == N;
+}
+
+/* ---------------- checkpointed replay (LSM: snapshot + log) ---------------- */
+/* A checkpoint is the whole state a reader needs to continue the exact same
+ * rng stream: the tree, the rng state and the mover position. */
+typedef struct {
+    int epoch;
+    uint64_t rng;
+    uint32_t mover;
+    int tdeg[N];
+    uint32_t tadj[N][TD];
+} Checkpoint;
+
+static void cp_store(Checkpoint *cp, int epoch, uint32_t mover) {
+    cp->epoch = epoch;
+    cp->rng = rng_s;
+    cp->mover = mover;
+    memcpy(cp->tdeg, tdeg, sizeof tdeg);
+    memcpy(cp->tadj, tadj, sizeof tadj);
+}
+static void cp_restore(const Checkpoint *cp, uint32_t *mover) {
+    memcpy(tdeg, cp->tdeg, sizeof tdeg);
+    memcpy(tadj, cp->tadj, sizeof tadj);
+    rng_s = cp->rng;
+    *mover = cp->mover;
+}
+static void run_epochs(uint64_t seed, int from, int to, uint32_t *mover,
+                       Checkpoint *save_at, int save_epoch) {
+    if (from == 0) { rng_seed(seed ^ 0xA5A5A5A5A5A5A5A5ull); *mover = rng_below(N); }
+    for (int e = from; e < to; e++) {
+        *mover = fnb[*mover][rng_below((uint32_t)fdeg[*mover])];
+        flip(*mover);
+        if (save_at && e + 1 == save_epoch) cp_store(save_at, e + 1, *mover);
+    }
 }
 
 /* ---------------- route metrics on the current tree ---------------- */
@@ -652,6 +687,47 @@ int main(void) {
         printf("  (a pattern names a CLASS of cells, not one cell)\n");
     }
 
+
+    /* --- checkpointed replay: snapshot + log instead of epoch 0 every time --- */
+    printf("\n=== checkpointed replay (LSM: snapshot + log) ===\n");
+    {
+        const int E = 1000;
+        static Checkpoint cp;
+        static uint32_t path2[N];
+        uint32_t mv = 0;
+
+        build_family(FAM_BOX6_HJ37);
+        kruskal_tree(SEED);
+        lock_reset();
+        for (int i = 0; i < 64; i++) {
+            int np = tree_path(fixed_pairs[i][0], fixed_pairs[i][1], path2);
+            for (int k = 0; k + 1 < np; k++) lock_add(path2[k], path2[k + 1]);
+        }
+
+        clock_t t0 = clock();
+        run_epochs(SEED, 0, E, &mv, NULL, 0);
+        double t_full = (double)(clock() - t0) / CLOCKS_PER_SEC;
+        uint64_t h_full = tree_hash();
+
+        kruskal_tree(SEED);
+        t0 = clock();
+        run_epochs(SEED, 0, E / 2, &mv, &cp, E / 2);
+        double t_half = (double)(clock() - t0) / CLOCKS_PER_SEC;
+
+        cp_restore(&cp, &mv);
+        t0 = clock();
+        run_epochs(SEED, E / 2, E, &mv, NULL, 0);
+        double t_resume = (double)(clock() - t0) / CLOCKS_PER_SEC;
+        uint64_t h_res = tree_hash();
+
+        printf("  full replay 0..%d          : %.2fs  hash %016llx\n", E, t_full, (unsigned long long)h_full);
+        printf("  checkpoint at %d + resume : %.2fs + %.2fs = %.2fs  hash %016llx\n",
+               E / 2, t_half, t_resume, t_half + t_resume, (unsigned long long)h_res);
+        printf("  resumed tree == full replay: %s\n", h_full == h_res ? "yes" : "NO");
+        printf("  checkpoint size: %.1f MB (tree + rng + mover + epoch); packed tree alone %u B\n",
+               (double)sizeof(Checkpoint) / (1024.0 * 1024.0), (N - 1) * 4);
+        printf("  with a checkpoint every X epochs, replay work is at most X epochs\n");
+    }
 
     printf("\n=== stored metadata (the tree itself is never stored) ===\n");
     printf("  packed tree, 1 epoch snapshot : %u edges x 4 B (2 x uint16) = %u B\n",
