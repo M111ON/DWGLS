@@ -256,6 +256,13 @@ static uint64_t tree_hash(void) {
 }
 
 /* ---------------- flip (mover-weighted, lock-aware) ---------------- */
+/* ---------------- flip log: the WAL beside a checkpoint ---------------- */
+typedef struct { uint32_t ru, rv, au, av; } FlipEv;
+enum { MAXLOG = 100000 };
+static FlipEv g_flip_log[MAXLOG];
+static long g_flip_nlog;
+static int g_flip_logging;
+
 static uint32_t flip_path[N];
 static int flip_rem[N];
 static long g_flip_ok, g_skip_nr0, g_skip_nocand;
@@ -278,6 +285,13 @@ static int flip(uint32_t mover) {
         for (int i = 0; i + 1 < np; i++) if (!lock_has(flip_path[i], flip_path[i + 1])) flip_rem[nr++] = i;
         if (!nr) { g_skip_nr0++; continue; }
         int ri = flip_rem[rng_below((uint32_t)nr)];
+        if (g_flip_logging && g_flip_nlog < MAXLOG) {
+            g_flip_log[g_flip_nlog].ru = flip_path[ri];
+            g_flip_log[g_flip_nlog].rv = flip_path[ri + 1];
+            g_flip_log[g_flip_nlog].au = u;
+            g_flip_log[g_flip_nlog].av = v;
+            g_flip_nlog++;
+        }
         t_del(flip_path[ri], flip_path[ri + 1]);
         t_add(u, v);
         g_flip_ok++;
@@ -929,6 +943,47 @@ int main(void) {
         printf("  checkpoint size: %.1f MB (tree + rng + mover + epoch); packed tree alone %u B\n",
                (double)sizeof(Checkpoint) / (1024.0 * 1024.0), (N - 1) * 4);
         printf("  with a checkpoint every X epochs, replay work is at most X epochs\n");
+    }
+
+    /* --- delta checkpoint: snapshot + flip log instead of a snapshot every X --- */
+    printf("\n=== delta checkpoint (snapshot + flip log = WAL) ===\n");
+    {
+        const int E = 1000;
+        static Checkpoint cp2;
+        static uint32_t path2[N];
+        uint32_t mv = 0;
+
+        build_family(FAM_BOX6_HJ37);
+        kruskal_tree(SEED);
+        lock_reset();
+        for (int i = 0; i < 64; i++) {
+            int np = tree_path(fixed_pairs[i][0], fixed_pairs[i][1], path2);
+            for (int k = 0; k + 1 < np; k++) lock_add(path2[k], path2[k + 1]);
+        }
+        g_flip_logging = 0;
+        run_epochs(SEED, 0, E / 2, &mv, &cp2, E / 2);
+        g_flip_logging = 1;
+        g_flip_nlog = 0;
+        run_epochs(SEED, E / 2, E, &mv, NULL, 0);
+        g_flip_logging = 0;
+        uint64_t h_full = tree_hash();
+
+        cp_restore(&cp2, &mv);
+        for (long i = 0; i < g_flip_nlog; i++) {
+            t_del(g_flip_log[i].ru, g_flip_log[i].rv);
+            t_add(g_flip_log[i].au, g_flip_log[i].av);
+        }
+        uint64_t h_wal = tree_hash();
+
+        printf("  %ld flips logged for epochs %d..%d: %ld B at 16 B/flip (8 B packed)\n",
+               g_flip_nlog, E / 2, E, g_flip_nlog * 16);
+        printf("  checkpoint + WAL hash %016llx == full replay %016llx : %s\n",
+               (unsigned long long)h_wal, (unsigned long long)h_full, h_wal == h_full ? "yes" : "NO");
+        printf("  per-epoch cost: WAL %.2f B/epoch vs full snapshot %.1f B/epoch at X=%d\n",
+               16.0 * (double)g_flip_nlog / (double)(E / 2),
+               (double)((N - 1) * 4) / (double)(E / 2), E / 2);
+        printf("  break-even: WAL pays while X < %.0f epochs\n",
+               (double)((N - 1) * 4) / (16.0 * (double)g_flip_nlog / (double)(E / 2)));
     }
 
     /* --- lock saturation: where does churn stop? --- */

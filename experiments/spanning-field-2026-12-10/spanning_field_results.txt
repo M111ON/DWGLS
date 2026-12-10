@@ -163,11 +163,17 @@ stride check: (i*37)%20736 == v6_slot(i) on all 20736 cells
   (a pattern names a CLASS of cells, not one cell)
 
 === checkpointed replay (LSM: snapshot + log) ===
-  full replay 0..1000          : 0.06s  hash c268b0e6d6fa61f7
+  full replay 0..1000          : 0.04s  hash c268b0e6d6fa61f7
   checkpoint at 500 + resume : 0.03s + 0.03s = 0.05s  hash c268b0e6d6fa61f7
   resumed tree == full replay: yes
   checkpoint size: 2.8 MB (tree + rng + mover + epoch); packed tree alone 82940 B
   with a checkpoint every X epochs, replay work is at most X epochs
+
+=== delta checkpoint (snapshot + flip log = WAL) ===
+  113 flips logged for epochs 500..1000: 1808 B at 16 B/flip (8 B packed)
+  checkpoint + WAL hash c268b0e6d6fa61f7 == full replay c268b0e6d6fa61f7 : yes
+  per-epoch cost: WAL 3.62 B/epoch vs full snapshot 165.9 B/epoch at X=500
+  break-even: WAL pays while X < 22937 epochs
 
 === lock saturation (box6+HJ+37, 1000 epochs) ===
     64 locked routes ->  1633 locked edges ( 7.9% of the tree) | 206 flips applied / 1000 epochs

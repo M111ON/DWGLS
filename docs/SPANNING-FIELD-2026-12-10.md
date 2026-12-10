@@ -257,6 +257,21 @@ in-memory checkpoint is 2.8 MB (full adjacency); stored packed it is the 82,940 
 ≤ X−1 epochs, with X = 500 the point where the whole checkpoint set (~1.6 MB) is noise next to
 the 2.77 MB working adjacency while a query still answers in ~13 ms mean / 34 ms worst.
 
+**Delta checkpoint (snapshot + flip log = WAL)** - instead of a full snapshot every X epochs,
+keep one snapshot and log each applied flip (2 edges = 16 B, 8 B packed). Measured over epochs
+500..1000 on box6+HJ+37:
+
+```
+113 flips logged: 1808 B at 16 B/flip
+checkpoint + WAL hash c268b0e6d6fa61f7 == full replay c268b0e6d6fa61f7 : yes
+per-epoch cost: WAL 3.62 B/epoch vs full snapshot 165.9 B/epoch at X=500
+break-even: WAL pays while X < 22937 epochs
+```
+
+Below ~23k epochs between compactions the log is cheaper than another snapshot, and it replays
+bit-identically because it records the applied flips, not the decisions (no rng needed to read
+the tree at an epoch - the full checkpoint keeps rng only to continue the churn).
+
 ## The owner's images, read against this
 
 
