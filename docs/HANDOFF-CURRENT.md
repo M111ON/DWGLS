@@ -3,7 +3,28 @@
 > Fixed entry point for any session / any platform. Overwrite at the end of each session.
 > Do NOT search the repo to find state — this file IS the state. Read only the links you need.
 
-updated: 2026-12-07  ·  repo: I:\DWGLS-native-fs  ·  branch: feat/geo-native-fs  ·  HEAD: b7187c7 (pushed)
+updated: 2026-12-10  ·  repo: I:\DWGLS-native-fs  ·  branch: feat/geo-native-fs  ·  HEAD: e887af1 (pushed)
+<!-- claims:start -->
+## Session claims (parallel agents) — a claim only blocks its own task
+| agent | claimed (UTC) | ttl h | task |
+|---|---|---|---|
+<!-- claims:end -->
+
+## Session 2026-12-08..10 (spanning field + geometry records) - do not redo
+- **molab Linux run** (`docs/MOLAB-LINUX-TEST-2026-12-08.md`): full suite on the RTX PRO 6000 box - 210 pass / 4 fail (all box limitations) · userfaultfd lazy fill landed for POSIX (`core/breathe_commit.h`, verified 5/0 on WSL2 kernel 6.18, eager fallback in the gVisor sandbox) · GPU llama stack built and benched (7B dense, 30B-A3B MoE 271 t/s tg).
+- **Ring checkpoint ladder** (`docs/RING-CHECKPOINT-LADDER-2026-12-08.md`): the 10 < 30 < 120 < 360 < 1440 repeater over the 1440 frame ring (x3,x4,x3,x4), all 1440 ordinals checked; the time identity 86400 x 24 = 1440^2 = 20736 x 100 recorded. Implementation still open (decisions 1-4 in the doc).
+- **UST-flip** (`docs/UST-FLIP-2026-12-08.md`): Wilson is uniform at the noise floor, Kruskal deviates ~6x; tau(8x8) = 126231322912498539682594816 (two independent implementations agree).
+- **Spanning field** (`docs/SPANNING-FIELD-2026-12-10.md`, `experiments/spanning-field-2026-12-10/`): onion (BFS) tree wins both metrics (box26 54.3 steps / 1.88x); bonds are the strongest lever (256 bonds -> 46.2 steps); locked routes survive churn and keys can only break, never misdirect; checkpoints and flip-WAL replay bit-identically; DFS order is the only good bake order (4.8 lines vs 52.0 BFS); real tensor roundtrip identical for every order. Delegated probes: `experiments/recall-2026-12-10/`, `experiments/checkpoint-2026-12-10/`.
+- **Geomatrix scale** (`docs/GEOMATRIX-SCALE-2026-12-10.md`): the 12^4 ladder is subdivision, not shrink/expand; 162 = icosphere F4 vertex count (128 cells per vertex); hexagonal cylinder 3456 x 3 = antipodal half; dodecahedron 12 x 1728, 3456 x 6; L3 field 1440^2 noted with its caveat (1620 is the zero-fill, V(8) = 642).
+- **Xray/hourglass recheck** (`docs/XRAY-HOURGLASS-RECHECK-2026-12-10.md`): entropy_xray is an ordinal hash (retirement correct); hourglass fold GATE 1 FAIL again on real weights; stride codec PASS; the notebook's void-ledger model independently compiled 20/0 and 31/0; parking asymmetry measured; 0 is a value (keeping zeros inverts, dropping them loses).
+- **Second time** (`docs/SECOND-TIME-2026-12-10.md`, `experiments/second-time-2026-12-10/`): the fibo_spine barrier mechanism holds (18/0), but the effective bridge period is 11 calls not 12, and `PIPE_FLAG_BRIDGED` is never cleared in global mode.
+- **OpenBot field_pack** (`I:\OpenBot\Data\Shared\experiment\container-pack\`): the pasted `field_pack.py` was completed and run (reader replays the tree from the manifest, locked routes survive, END is the address); `HANDOFF-FIELD.md` written there with its own next steps.
+
+### Next actions added 2026-12-10
+1. **fibo_spine convention decision**: re-enter at 0 or 1, and clear `PIPE_FLAG_BRIDGED` on wrap (`docs/SECOND-TIME-2026-12-10.md`). Changes `tests/test_fibo_checkpoint.c:91-92`.
+2. **Spanning field, semantic side**: tree over the semantic bucket graph (anchor centroids as nodes) needs a real anchor file; tombstone registry to retire locks; decide the step-cost model (O(1) hop vs distance) before re-ranking families; wire recall end-to-end with a real state card + KV base.
+3. **Ring ladder implementation**: decisions 1-4 in `docs/RING-CHECKPOINT-LADDER-2026-12-08.md`.
+
 ## State in one line
 **Integration phase (2026-12-07)**: หยุดเพิ่ม geometry ใหม่ — เช็ค/ต่อของที่พิสูจน์แล้วให้มี consumer ก่อน. วัดได้: `core/` 251 headers → serve-reachable 82 · non-test-not-serve 91 · ไม่มี consumer 78. กฎใหม่ "WIRING GATE" มีผลทั้ง `I:\DWGLS-native-fs` และ `I:\tools` (`.agents/rules.md` §Wiring gate · `I:\tools\AGENTS.md` §0 · memory #8555).
 
