@@ -48,9 +48,10 @@ static uint64_t rng_next(void) {
 static uint32_t rng_below(uint32_t n) { return (uint32_t)(rng_next() % n); }
 
 /* ---------------- field families (neighbour lists) ---------------- */
-enum { FAM_FLAT4, FAM_FLAT8, FAM_BOX6, FAM_BOX6_HJ, FAM_BOX6_37, FAM_BOX6_HJ37, FAM_BOX26, FAM_BOX26_HJ37, FAM_ONION, FAM_ONION26, NFAM };
+enum { FAM_FLAT4, FAM_FLAT8, FAM_BOX6, FAM_BOX14, FAM_BOX6_HJ, FAM_BOX6_37, FAM_BOX6_HJ37, FAM_BOX26, FAM_BOX26_HJ37, FAM_ONION, FAM_ONION26, NFAM };
 static const char *fam_name[NFAM] = {
     "flat4 (144x144 grid)", "flat8 (+diagonals)", "box6 (18x8x144 axes)",
+    "box14 (6 faces + 8 corners = 7 axes)",
     "box6+HJ", "box6+stride37", "box6+HJ+stride37",
     "box26 (6 faces + 12 edges + 8 corners = 13 axes)", "box26+HJ+stride37",
     "onion (BFS from origin, snake order)", "onion on box26"
@@ -81,6 +82,7 @@ static void build_family(int fam) {
             /* the field's own box: i = t*1152 + k*144 + w  (18 tes x 8 cube x 144) */
             uint32_t t = i / 1152u, k = (i / W) % 8u, w = i % W;
             int full26 = (fam == FAM_BOX26 || fam == FAM_BOX26_HJ37 || fam == FAM_ONION26);
+            int full14 = (fam == FAM_BOX14);
             fam_add(i, t * 1152u + k * W + (w + 1) % W);                                  /* ring   */
             fam_add(i, t * 1152u + ((k + 1) % 8u) * W + w);                                /* cube   */
             fam_add(i, ((t + 1) % 18u) * 1152u + k * W + w);                               /* stack  */
@@ -94,6 +96,15 @@ static void build_family(int fam) {
                                       + (uint32_t)(((int)k + dk + 8) % 8) * W
                                       + (uint32_t)(((int)w + dw + 144) % 144));
                         }
+            }
+            if (full14) {
+                /* 6 faces + 8 corners only: the owner's original 14 */
+                for (int dz = -1; dz <= 1; dz += 2)
+                    for (int dk = -1; dk <= 1; dk += 2)
+                        for (int dw = -1; dw <= 1; dw += 2)
+                            fam_add(i, (uint32_t)(((int)t + dz + 18) % 18) * 1152u
+                                      + (uint32_t)(((int)k + dk + 8) % 8) * W
+                                      + (uint32_t)(((int)w + dw + 144) % 144));
             }
             if (fam == FAM_BOX6_HJ || fam == FAM_BOX6_HJ37 || fam == FAM_BOX26_HJ37)
                 fam_add(i, t * 1152u + k * W + hj3_jump(w));                               /* HJ     */
@@ -247,7 +258,7 @@ static uint64_t tree_hash(void) {
 /* ---------------- flip (mover-weighted, lock-aware) ---------------- */
 static uint32_t flip_path[N];
 static int flip_rem[N];
-static long g_flip_ok;
+static long g_flip_ok, g_skip_nr0, g_skip_nocand;
 static int flip(uint32_t mover) {
     for (int attempt = 0; attempt < 64; attempt++) {
         uint32_t u = rng_below(N);
@@ -259,13 +270,13 @@ static int flip(uint32_t mover) {
         uint32_t cand[ND];
         int nc = 0;
         for (int k = 0; k < fdeg[u]; k++) if (!t_has(u, fnb[u][k])) cand[nc++] = fnb[u][k];
-        if (!nc) continue;
+        if (!nc) { g_skip_nocand++; continue; }
         uint32_t v = cand[rng_below((uint32_t)nc)];
         int np = tree_path(u, v, flip_path);
         if (np < 2) continue;
         int nr = 0;
         for (int i = 0; i + 1 < np; i++) if (!lock_has(flip_path[i], flip_path[i + 1])) flip_rem[nr++] = i;
-        if (!nr) continue;
+        if (!nr) { g_skip_nr0++; continue; }
         int ri = flip_rem[rng_below((uint32_t)nr)];
         t_del(flip_path[ri], flip_path[ri + 1]);
         t_add(u, v);
@@ -557,6 +568,7 @@ static void run_family(int fam, uint64_t seed, int epochs, uint32_t fixed_pairs[
     rng_seed(seed ^ 0xA5A5A5A5A5A5A5A5ull);
     uint32_t mover = rng_below(N);
     int applied = 0;
+    g_skip_nr0 = g_skip_nocand = 0;
     for (int e = 0; e < epochs; e++) {
         mover = fnb[mover][rng_below((uint32_t)fdeg[mover])];
         if (flip(mover)) applied++;
@@ -573,8 +585,8 @@ static void run_family(int fam, uint64_t seed, int epochs, uint32_t fixed_pairs[
     for (int i = 0; i < 64; i++)
         if (free_len[i] >= 0 && follow_route(free_pairs[i][0], free_codes[i], free_len[i]) != (int32_t)free_pairs[i][1]) stale++;
 
-    printf("  after %d epochs (%d flips applied): edges %ld, connected %d, locked edges intact %d\n",
-           epochs, applied, t_nedges, tree_connected(), locked_ok);
+    printf("  after %d epochs (%d flips applied, %ld skipped no-removable-edge, %ld skipped no-candidate): edges %ld, connected %d, locked edges intact %d\n",
+           epochs, applied, g_skip_nr0, g_skip_nocand, t_nedges, tree_connected(), locked_ok);
     printf("  unlocked old route keys now stale: %d/64 (the END address is still the identity)\n", stale);
 
     /* replay determinism: rebuild from scratch and compare hashes */

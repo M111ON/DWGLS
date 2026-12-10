@@ -6,7 +6,7 @@ stride check: (i*37)%20736 == v6_slot(i) on all 20736 cells
   tree: 20735 edges (need 20735) connected 1
   route (300 random pairs): mean 330.0 steps, max 720 | mean stretch 6.27x, max 36.09x
   locked: 64 routes -> 3277 distinct edges
-  after 1000 epochs (170 flips applied): edges 20735, connected 1, locked edges intact 1
+  after 1000 epochs (170 flips applied, 7 skipped no-removable-edge, 8 skipped no-candidate): edges 20735, connected 1, locked edges intact 1
   unlocked old route keys now stale: 10/64 (the END address is still the identity)
   replay hash e01d52b36f2bc30e == e01d52b36f2bc30e : yes
 
@@ -15,7 +15,7 @@ stride check: (i*37)%20736 == v6_slot(i) on all 20736 cells
   tree: 20735 edges (need 20735) connected 1
   route (300 random pairs): mean 279.9 steps, max 591 | mean stretch 6.44x, max 23.01x
   locked: 64 routes -> 2838 distinct edges
-  after 1000 epochs (209 flips applied): edges 20735, connected 1, locked edges intact 1
+  after 1000 epochs (209 flips applied, 6 skipped no-removable-edge, 0 skipped no-candidate): edges 20735, connected 1, locked edges intact 1
   unlocked old route keys now stale: 19/64 (the END address is still the identity)
   replay hash aeb6aa385e6091cf == aeb6aa385e6091cf : yes
 
@@ -24,16 +24,25 @@ stride check: (i*37)%20736 == v6_slot(i) on all 20736 cells
   tree: 20735 edges (need 20735) connected 1
   route (300 random pairs): mean 308.7 steps, max 726 | mean stretch 9.36x, max 117.77x
   locked: 64 routes -> 2320 distinct edges
-  after 1000 epochs (211 flips applied): edges 20735, connected 1, locked edges intact 1
+  after 1000 epochs (211 flips applied, 1 skipped no-removable-edge, 0 skipped no-candidate): edges 20735, connected 1, locked edges intact 1
   unlocked old route keys now stale: 21/64 (the END address is still the identity)
   replay hash 8f3a09a406e8eb6f == 8f3a09a406e8eb6f : yes
+
+[box14 (6 faces + 8 corners = 7 axes)]
+  graph: 145152 undirected edges (avg degree 14.00)
+  tree: 20735 edges (need 20735) connected 1
+  route (300 random pairs): mean 215.0 steps, max 511 | mean stretch 9.56x, max 96.74x
+  locked: 64 routes -> 1829 distinct edges
+  after 1000 epochs (210 flips applied, 1 skipped no-removable-edge, 0 skipped no-candidate): edges 20735, connected 1, locked edges intact 1
+  unlocked old route keys now stale: 24/64 (the END address is still the identity)
+  replay hash 33ed2e7123bfb543 == 33ed2e7123bfb543 : yes
 
 [box6+HJ]
   graph: 82512 undirected edges (avg degree 7.96)
   tree: 20735 edges (need 20735) connected 1
   route (300 random pairs): mean 145.1 steps, max 323 | mean stretch 62.63x, max 1685.74x
   locked: 64 routes -> 1883 distinct edges
-  after 1000 epochs (227 flips applied): edges 20735, connected 1, locked edges intact 1
+  after 1000 epochs (227 flips applied, 0 skipped no-removable-edge, 0 skipped no-candidate): edges 20735, connected 1, locked edges intact 1
   unlocked old route keys now stale: 31/64 (the END address is still the identity)
   replay hash 7c9feee285e8dfa4 == 7c9feee285e8dfa4 : yes
 
@@ -42,7 +51,7 @@ stride check: (i*37)%20736 == v6_slot(i) on all 20736 cells
   tree: 20735 edges (need 20735) connected 1
   route (300 random pairs): mean 116.3 steps, max 280 | mean stretch 51.46x, max 496.88x
   locked: 64 routes -> 1829 distinct edges
-  after 1000 epochs (211 flips applied): edges 20735, connected 1, locked edges intact 1
+  after 1000 epochs (211 flips applied, 4 skipped no-removable-edge, 0 skipped no-candidate): edges 20735, connected 1, locked edges intact 1
   unlocked old route keys now stale: 30/64 (the END address is still the identity)
   replay hash c55404921875a555 == c55404921875a555 : yes
 
@@ -51,7 +60,7 @@ stride check: (i*37)%20736 == v6_slot(i) on all 20736 cells
   tree: 20735 edges (need 20735) connected 1
   route (300 random pairs): mean 100.1 steps, max 199 | mean stretch 79.70x, max 752.64x
   locked: 64 routes -> 1633 distinct edges
-  after 1000 epochs (206 flips applied): edges 20735, connected 1, locked edges intact 1
+  after 1000 epochs (206 flips applied, 1 skipped no-removable-edge, 0 skipped no-candidate): edges 20735, connected 1, locked edges intact 1
   unlocked old route keys now stale: 46/64 (the END address is still the identity)
   replay hash c268b0e6d6fa61f7 == c268b0e6d6fa61f7 : yes
 
@@ -60,7 +69,7 @@ stride check: (i*37)%20736 == v6_slot(i) on all 20736 cells
   tree: 20735 edges (need 20735) connected 1
   route (300 random pairs): mean 204.3 steps, max 543 | mean stretch 9.01x, max 139.80x
   locked: 64 routes -> 1861 distinct edges
-  after 1000 epochs (242 flips applied): edges 20735, connected 1, locked edges intact 1
+  after 1000 epochs (242 flips applied, 2 skipped no-removable-edge, 0 skipped no-candidate): edges 20735, connected 1, locked edges intact 1
   unlocked old route keys now stale: 18/64 (the END address is still the identity)
   replay hash a9bab84572e26a68 == a9bab84572e26a68 : yes
 
@@ -69,7 +78,7 @@ stride check: (i*37)%20736 == v6_slot(i) on all 20736 cells
   tree: 20735 edges (need 20735) connected 1
   route (300 random pairs): mean 107.8 steps, max 265 | mean stretch 35.66x, max 489.41x
   locked: 64 routes -> 1658 distinct edges
-  after 1000 epochs (233 flips applied): edges 20735, connected 1, locked edges intact 1
+  after 1000 epochs (233 flips applied, 1 skipped no-removable-edge, 0 skipped no-candidate): edges 20735, connected 1, locked edges intact 1
   unlocked old route keys now stale: 34/64 (the END address is still the identity)
   replay hash 25c9578892689f6a == 25c9578892689f6a : yes
 
@@ -78,7 +87,7 @@ stride check: (i*37)%20736 == v6_slot(i) on all 20736 cells
   tree: 20735 edges (need 20735) connected 1
   route (300 random pairs): mean 70.7 steps, max 144 | mean stretch 2.53x, max 35.88x
   locked: 64 routes -> 1753 distinct edges
-  after 1000 epochs (209 flips applied): edges 20735, connected 1, locked edges intact 1
+  after 1000 epochs (209 flips applied, 13 skipped no-removable-edge, 0 skipped no-candidate): edges 20735, connected 1, locked edges intact 1
   unlocked old route keys now stale: 15/64 (the END address is still the identity)
   replay hash dbd4f79b1fb2c10d == dbd4f79b1fb2c10d : yes
 
@@ -87,7 +96,7 @@ stride check: (i*37)%20736 == v6_slot(i) on all 20736 cells
   tree: 20735 edges (need 20735) connected 1
   route (300 random pairs): mean 54.3 steps, max 133 | mean stretch 1.88x, max 21.11x
   locked: 64 routes -> 688 distinct edges
-  after 1000 epochs (151 flips applied): edges 20735, connected 1, locked edges intact 1
+  after 1000 epochs (151 flips applied, 1 skipped no-removable-edge, 0 skipped no-candidate): edges 20735, connected 1, locked edges intact 1
   unlocked old route keys now stale: 10/64 (the END address is still the identity)
   replay hash 90c08f85fdd58d3b == 90c08f85fdd58d3b : yes
 
@@ -125,7 +134,7 @@ stride check: (i*37)%20736 == v6_slot(i) on all 20736 cells
   (a pattern names a CLASS of cells, not one cell)
 
 === checkpointed replay (LSM: snapshot + log) ===
-  full replay 0..1000          : 0.04s  hash c268b0e6d6fa61f7
+  full replay 0..1000          : 0.06s  hash c268b0e6d6fa61f7
   checkpoint at 500 + resume : 0.02s + 0.02s = 0.04s  hash c268b0e6d6fa61f7
   resumed tree == full replay: yes
   checkpoint size: 2.8 MB (tree + rng + mover + epoch); packed tree alone 82940 B

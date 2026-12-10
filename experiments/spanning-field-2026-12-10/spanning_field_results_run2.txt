@@ -1,0 +1,152 @@
+=== SPANNING-FIELD PROBE: N=20736 cells (144x144), seed 20261210, 1000 epochs ===
+stride check: (i*37)%20736 == v6_slot(i) on all 20736 cells
+
+[flat4 (144x144 grid)]
+  graph: 41472 undirected edges (avg degree 4.00)
+  tree: 20735 edges (need 20735) connected 1
+  route (300 random pairs): mean 330.0 steps, max 720 | mean stretch 6.27x, max 36.09x
+  locked: 64 routes -> 3277 distinct edges
+  after 1000 epochs (170 flips applied, 7 skipped no-removable-edge, 8 skipped no-candidate): edges 20735, connected 1, locked edges intact 1
+  unlocked old route keys now stale: 10/64 (the END address is still the identity)
+  replay hash e01d52b36f2bc30e == e01d52b36f2bc30e : yes
+
+[flat8 (+diagonals)]
+  graph: 82944 undirected edges (avg degree 8.00)
+  tree: 20735 edges (need 20735) connected 1
+  route (300 random pairs): mean 279.9 steps, max 591 | mean stretch 6.44x, max 23.01x
+  locked: 64 routes -> 2838 distinct edges
+  after 1000 epochs (209 flips applied, 6 skipped no-removable-edge, 0 skipped no-candidate): edges 20735, connected 1, locked edges intact 1
+  unlocked old route keys now stale: 19/64 (the END address is still the identity)
+  replay hash aeb6aa385e6091cf == aeb6aa385e6091cf : yes
+
+[box6 (18x8x144 axes)]
+  graph: 62208 undirected edges (avg degree 6.00)
+  tree: 20735 edges (need 20735) connected 1
+  route (300 random pairs): mean 308.7 steps, max 726 | mean stretch 9.36x, max 117.77x
+  locked: 64 routes -> 2320 distinct edges
+  after 1000 epochs (211 flips applied, 1 skipped no-removable-edge, 0 skipped no-candidate): edges 20735, connected 1, locked edges intact 1
+  unlocked old route keys now stale: 21/64 (the END address is still the identity)
+  replay hash 8f3a09a406e8eb6f == 8f3a09a406e8eb6f : yes
+
+[box14 (6 faces + 8 corners = 7 axes)]
+  graph: 145152 undirected edges (avg degree 14.00)
+  tree: 20735 edges (need 20735) connected 1
+  route (300 random pairs): mean 215.0 steps, max 511 | mean stretch 9.56x, max 96.74x
+  locked: 64 routes -> 1829 distinct edges
+  after 1000 epochs (210 flips applied, 1 skipped no-removable-edge, 0 skipped no-candidate): edges 20735, connected 1, locked edges intact 1
+  unlocked old route keys now stale: 24/64 (the END address is still the identity)
+  replay hash 33ed2e7123bfb543 == 33ed2e7123bfb543 : yes
+
+[box6+HJ]
+  graph: 82512 undirected edges (avg degree 7.96)
+  tree: 20735 edges (need 20735) connected 1
+  route (300 random pairs): mean 145.1 steps, max 323 | mean stretch 62.63x, max 1685.74x
+  locked: 64 routes -> 1883 distinct edges
+  after 1000 epochs (227 flips applied, 0 skipped no-removable-edge, 0 skipped no-candidate): edges 20735, connected 1, locked edges intact 1
+  unlocked old route keys now stale: 31/64 (the END address is still the identity)
+  replay hash 7c9feee285e8dfa4 == 7c9feee285e8dfa4 : yes
+
+[box6+stride37]
+  graph: 82746 undirected edges (avg degree 7.98)
+  tree: 20735 edges (need 20735) connected 1
+  route (300 random pairs): mean 116.3 steps, max 280 | mean stretch 51.46x, max 496.88x
+  locked: 64 routes -> 1829 distinct edges
+  after 1000 epochs (211 flips applied, 4 skipped no-removable-edge, 0 skipped no-candidate): edges 20735, connected 1, locked edges intact 1
+  unlocked old route keys now stale: 30/64 (the END address is still the identity)
+  replay hash c55404921875a555 == c55404921875a555 : yes
+
+[box6+HJ+stride37]
+  graph: 103050 undirected edges (avg degree 9.94)
+  tree: 20735 edges (need 20735) connected 1
+  route (300 random pairs): mean 100.1 steps, max 199 | mean stretch 79.70x, max 752.64x
+  locked: 64 routes -> 1633 distinct edges
+  after 1000 epochs (206 flips applied, 1 skipped no-removable-edge, 0 skipped no-candidate): edges 20735, connected 1, locked edges intact 1
+  unlocked old route keys now stale: 46/64 (the END address is still the identity)
+  replay hash c268b0e6d6fa61f7 == c268b0e6d6fa61f7 : yes
+
+[box26 (6 faces + 12 edges + 8 corners = 13 axes)]
+  graph: 269568 undirected edges (avg degree 26.00)
+  tree: 20735 edges (need 20735) connected 1
+  route (300 random pairs): mean 204.3 steps, max 543 | mean stretch 9.01x, max 139.80x
+  locked: 64 routes -> 1861 distinct edges
+  after 1000 epochs (242 flips applied, 2 skipped no-removable-edge, 0 skipped no-candidate): edges 20735, connected 1, locked edges intact 1
+  unlocked old route keys now stale: 18/64 (the END address is still the identity)
+  replay hash a9bab84572e26a68 == a9bab84572e26a68 : yes
+
+[box26+HJ+stride37]
+  graph: 310266 undirected edges (avg degree 29.93)
+  tree: 20735 edges (need 20735) connected 1
+  route (300 random pairs): mean 107.8 steps, max 265 | mean stretch 35.66x, max 489.41x
+  locked: 64 routes -> 1658 distinct edges
+  after 1000 epochs (233 flips applied, 1 skipped no-removable-edge, 0 skipped no-candidate): edges 20735, connected 1, locked edges intact 1
+  unlocked old route keys now stale: 34/64 (the END address is still the identity)
+  replay hash 25c9578892689f6a == 25c9578892689f6a : yes
+
+[onion (BFS from origin, snake order)]
+  graph: 62208 undirected edges (avg degree 6.00)
+  tree: 20735 edges (need 20735) connected 1
+  route (300 random pairs): mean 70.7 steps, max 144 | mean stretch 2.53x, max 35.88x
+  locked: 64 routes -> 1753 distinct edges
+  after 1000 epochs (209 flips applied, 13 skipped no-removable-edge, 0 skipped no-candidate): edges 20735, connected 1, locked edges intact 1
+  unlocked old route keys now stale: 15/64 (the END address is still the identity)
+  replay hash dbd4f79b1fb2c10d == dbd4f79b1fb2c10d : yes
+
+[onion on box26]
+  graph: 269568 undirected edges (avg degree 26.00)
+  tree: 20735 edges (need 20735) connected 1
+  route (300 random pairs): mean 54.3 steps, max 133 | mean stretch 1.88x, max 21.11x
+  locked: 64 routes -> 688 distinct edges
+  after 1000 epochs (151 flips applied, 1 skipped no-removable-edge, 0 skipped no-candidate): edges 20735, connected 1, locked edges intact 1
+  unlocked old route keys now stale: 10/64 (the END address is still the identity)
+  replay hash 90c08f85fdd58d3b == 90c08f85fdd58d3b : yes
+
+=== stride sweep (box6+HJ+stride s, epoch 0) ===
+[s=37]  route (300 pairs): mean 100.1 steps, max 199 | mean stretch 79.70x, max 752.64x
+[s=41]  route (300 pairs): mean 91.9 steps, max 202 | mean stretch 65.77x, max 595.22x
+[s=43]  route (300 pairs): mean 99.1 steps, max 176 | mean stretch 70.49x, max 1565.20x
+[s=47]  route (300 pairs): mean 118.8 steps, max 290 | mean stretch 79.72x, max 878.94x
+[s=53]  route (300 pairs): mean 131.1 steps, max 280 | mean stretch 91.24x, max 1151.54x
+[s=97]  route (300 pairs): mean 116.1 steps, max 291 | mean stretch 77.07x, max 903.02x
+
+=== index bonds (box6 tree; each bond = 1-step shortcut) ===
+    0 bonds: mean 308.7 steps, max 726
+   16 bonds: mean 117.5 steps, max 221
+   64 bonds: mean 77.3 steps, max 141
+  256 bonds: mean 46.2 steps, max 74
+
+=== bottom-up tree (quadtree spanning) ===
+  tree: 20735 edges (need 20735), connected 1
+  route (300 pairs): mean 433.4 steps, max 1129 | mean stretch 8.19x, max 59.98x
+
+=== multi-origin onion (8 origins = the 2^3 box, box6 graph) ===
+  boundary collisions seen: 7776, merge edges added: 7
+  origins 8, merge edges 7, tree 20735 edges (need 20735), connected 1
+  route (300 pairs): mean 79.1 steps, max 144 | mean stretch 3.12x, max 35.88x
+
+=== moving gate (wait for the gate phase, deterministic colours) ===
+  gate period  4: 73 crossings, mean wait 1.4, max 3 ticks
+  gate period  6: 73 crossings, mean wait 2.2, max 5 ticks
+  gate period 12: 73 crossings, mean wait 5.2, max 11 ticks
+
+=== 27-block local signature as identity (box26 tree, epoch 0) ===
+  undirected 26-bit edge mask : 4123 distinct patterns, max multiplicity 343
+  directed 26-position trits  : 5504 distinct patterns, max multiplicity 343
+  (a pattern names a CLASS of cells, not one cell)
+
+=== checkpointed replay (LSM: snapshot + log) ===
+  full replay 0..1000          : 0.04s  hash c268b0e6d6fa61f7
+  checkpoint at 500 + resume : 0.02s + 0.02s = 0.04s  hash c268b0e6d6fa61f7
+  resumed tree == full replay: yes
+  checkpoint size: 2.8 MB (tree + rng + mover + epoch); packed tree alone 82940 B
+  with a checkpoint every X epochs, replay work is at most X epochs
+
+=== lock saturation (box6+HJ+37, 1000 epochs) ===
+    64 locked routes ->  1633 locked edges ( 7.9% of the tree) | 206 flips applied / 1000 epochs
+   256 locked routes ->  3572 locked edges (17.2% of the tree) | 225 flips applied / 1000 epochs
+  1024 locked routes ->  7343 locked edges (35.4% of the tree) | 213 flips applied / 1000 epochs
+  4096 locked routes -> 13143 locked edges (63.4% of the tree) | 171 flips applied / 1000 epochs
+
+=== stored metadata (the tree itself is never stored) ===
+  packed tree, 1 epoch snapshot : 20735 edges x 4 B (2 x uint16) = 82940 B
+  replay metadata (seed,epoch,64 pointer pairs as JSON): ~832 B
+  ratio tree-storage / metadata : ~100x

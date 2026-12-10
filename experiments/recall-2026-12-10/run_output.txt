@@ -1,0 +1,36 @@
+=== RECALL PROBE: REGISTER -> CHURN -> RECALL ===
+field 20736 cells (18 tes x 8 cube x 144), box6 graph (ring/cube/stack), seed 20261210, 1000 epochs
+graph: 62208 undirected edges (avg degree 6.00)
+epoch-0 tree: 20735 edges (need 20735), connected 1, hash 0dac86fc8f1dd95e
+
+register: 64 pairs, routes locked -> 2320 distinct edges (11.2% of the tree)
+  epoch-0 keys: mean 273 steps, max 582, encoded 64/64
+control (NOT locked): 64 pairs, epoch-0 keys mean 290 steps, max 674, encoded 64/64
+bonds registered: 64
+
+churn: 1000 epochs, 211 flips applied (789 epochs refused), hash 0dac86fc8f1dd95e -> 8f3a09a406e8eb6f
+  refusal reasons (failed attempts): distance 1/(d^2+1) 56502, no non-tree candidate 0, path<2 0, all path edges locked 1
+  tree invariant after every epoch (n-1 edges + connected): 1000 checks, 0 violations
+  locked edges still tree edges after churn: 2320/2320
+
+recall table (64 registered pairs; valid = ends at the registered END)
+method                                      valid  stale-invalid  misdirected mean steps
+(a) epoch-0 route key (locked pairs)           64              0            0      273.8
+(b) re-route start->end on current tree        64              0            0      273.8
+(c) BFS tree + 64 registered bonds             64              0            0        1.0
+
+control table (64 pairs never locked, no direct bond)
+method                                      valid  stale-invalid  misdirected mean steps
+(a') epoch-0 route key                         43             21            0      314.3
+(b') re-route start->end on current tree       64              0            0      300.6
+(c') BFS tree + 64 registered bonds            64              0            0       80.0
+
+(a) key steps walked before the walk broke (invalid keys): mean 0.0
+(a') control steps walked before the walk broke (invalid keys): mean 153.5
+(b) ends at registered END: 64/64
+(c) ends at registered END: 64/64
+(c) shortest path used a registered bond: 64/64
+(c') control shortest path used a registered bond: 56/64
+(a) epoch-0 key still equals the current shortest path: 64/64
+
+verdict: locked keys 64/64 valid; re-route 64/64 and bonded BFS 64/64 reach the registered END.

@@ -37,13 +37,14 @@ Two honest cost metrics per family, because a hop is not always a short move:
 Then: 64 locked routes, 1000 mover-weighted flip epochs (acceptance 1/(d²+1)), invariant and
 replay checks.
 
-## Receipts (2026-12-10, gcc MinGW, two independent process runs byte-identical)
+## Receipts (2026-12-10, gcc MinGW; two runs differ only in the timing line - hashes identical, see `spanning_field_results_run2.txt`)
 
 | family | graph edges | mean steps | mean stretch | flips applied | stale unlocked keys |
 |---|---|---|---|---|---|
 | flat4 | 41,472 | 330.0 | 6.27x | 170/1000 | 10/64 |
 | flat8 | 82,944 | 279.9 | 6.44x | 209/1000 | 19/64 |
 | box6 | 62,208 | 308.7 | 9.36x | 211/1000 | 21/64 |
+| box14 (6 faces + 8 corners) | 145,152 | 215.0 | 9.56x | 210/1000 | 24/64 |
 | box6+HJ | 82,512 | 145.1 | 62.63x | 227/1000 | 31/64 |
 | box6+stride37 | 82,746 | 116.3 | 51.46x | 211/1000 | 30/64 |
 | box6+HJ+37 | 103,050 | **100.1** | 79.70x | 206/1000 | 46/64 |
@@ -57,7 +58,8 @@ edges; exactly **7 merge edges** were needed (8 origins − 1) and the result is
 edges, connected, with 79.1 mean steps / 3.12x stretch.
 
 Every family, every run: tree = 20735 edges (n-1), connected, locked edges 100% intact, replay
-hash identical within a process AND across two independent process runs.
+hash identical within a process. Across two independent process runs every structural line is
+identical and only the timing line differs (clock noise).
 
 ## Findings
 
@@ -65,18 +67,20 @@ hash identical within a process AND across two independent process runs.
    count ~3x (308.7 -> 100.1) but *inflate* Euclidean stretch (9.36x -> 79.70x) because each hop
    is a long jump. The full 26 stencil keeps hops local and has the best stretch of the box
    families (9.01x). Which is "better" is decided by what a step costs, not by the graph.
-2. **26 does not beat 14 on hop count** (box26 204.3 vs box6+HJ 145.1): a random spanning tree
-   on a denser graph is less grid-aligned, so more 26 edges do not automatically mean fewer
-   hops. They do mean shorter hops.
+2. **6 < 14 < 26 on hop count, but only slightly between 14 and 26** (box6 308.7, box14 215.0,
+   box26 204.3): the 8 corners buy most of the gain, the 12 edge midpoints add little on a
+   random spanning tree. Long-range axes beat all of them on hops (box6+HJ 145.1).
 3. **Stored cost grows with pointers, not with n.** One epoch snapshot of the tree as packed
    edges is 82,940 B; the replay metadata (seed, epoch, 64 pointer pairs) is ~832 B - about
-   100x smaller - and the tree is rebuilt in seconds from it. (A 64x64 container manifest holds
-   234 pointer pairs; it scales with H*W.)
+   100x smaller - and 1000 epochs of replay cost 0.04-0.06 s measured. (A 64x64 container
+   manifest holds 234 pointer pairs, measured in `I:\OpenBot\Data\Shared\experiment\container-pack\HANDOFF-FIELD.md`;
+   it scales with H*W.)
 4. **Locks are epoch-proof, routes are not.** Locked routes survive every flip; unlocked old
    route keys go stale (10-46 of 64), yet the END address still reads the correct byte - the
    route is a way, the address is the identity.
-5. **`epoch` counts attempts, not flips**: only ~20% of epochs applied a flip (acceptance
-   1/(d²+1) is strict, many cycles are fully locked). Deterministic either way.
+5. **`epoch` counts attempts, not flips**: only ~20% of epochs applied a flip. The dominant
+   cause is the strict acceptance 1/(d²+1); a cycle with no removable edge is rare (0-8 skips
+   per 1000 epochs, measured as `skipped no-removable-edge`). Deterministic either way.
 6. **The owner's Fruit mode (Snake + Onion) wins on both metrics.** A BFS tree from the origin
    (onion = layer order, snake = visit order) on the same box6 graph gives 70.7 mean steps and
    2.53x stretch, against 308.7 / 9.36x for a random spanning tree on the same graph - 4.4x
@@ -121,9 +125,9 @@ the phase opens (deterministic, so no deadlock):
 | mean wait (ticks) | 1.4 | 2.2 | 5.2 |
 | max wait | 3 | 5 | 11 |
 
-Mean wait is (k-1)/2 and the worst case is k-1, i.e. a route of L crossings costs at most
-L(k-1) ticks and on average L(k-1)/2. Waiting is bounded; the gate only adds a constant
-factor.
+Mean wait is an expected value of (k-1)/2 (measured 1.4 / 2.2 / 5.2 against 1.5 / 2.5 / 5.5 -
+sampling noise) and the worst case is k-1, i.e. a route of L crossings costs at most L(k-1) ticks
+and on average L(k-1)/2. Waiting is bounded; the gate only adds a constant factor.
 
 **27-block view as identity** - the isometric reading of the 3x3x3 cube: a cube shows at
 most 3 faces at once, 9 squares each = 27 drawn squares. Both counts are true in different
@@ -172,16 +176,21 @@ modes, and they are exactly the two identities this probe keeps measuring:
 - **row** (`rowOf(k,p)`, line 54): every cube in the same row (axis k + the other two
   coordinates) gets the same 4 joint letters and frame letter. A cube's letters are a pure
   function of its POSITION.
-- **chain** (`gen(pos, prev, k)`, line 60): a new cube inherits only the axis it moved along from
-  the previous cube; everything else is fresh. A cube's letters depend on the PATH taken to it -
-  the HTML itself labels it "ลูปอาจไม่ตรง" (loops may not close).
+- **chain** (`gen(pos, prev, k)` defined at line 57; the inherit branch is line 60): a new cube
+  inherits only the axis it moved along from the previous cube; everything else is fresh. A
+  cube's letters depend on the PATH taken to it - the HTML itself labels it "ลูปอาจไม่ตรง"
+  (loops may not close).
 
-Counted on the 3x3x3 block (3n²(n-1) = 54 adjacent pairs, a snake fill makes 27-1 = 26 steps):
+Counted on the 3x3x3 block (3n²(n-1) = 54 adjacent pairs, a snake fill makes 27-1 = 26 steps),
+counting a PAIR as consistent when its shared face agrees:
 
-| mode | consistent joints | why |
+| mode | consistent pairs | why |
 |---|---|---|
 | row | 54/54 | every axis is position-determined |
-| chain | 26/54 | only the 26 joints along the walk inherit |
+| chain | 26/54 guaranteed | only the 26 pairs along the walk inherit; other pairs can match by chance |
+
+The HTML's own counter counts JOINTS, not pairs (5 per pair: 4 mini + 1 frame, `links()` lines
+91-93), so it displays 270/270 in row mode. Both numbers are right in their own unit.
 
 Mapping to the field: `tree_at(seed, epoch, pairs)` is row-like - a pure function of its inputs,
 proved by identical replay hashes in independent processes - while the route keys are chain-like
@@ -208,10 +217,14 @@ resumed tree == full replay: yes
 ```
 
 The resumed tree is **bit-identical** to a full replay (same hash as the family run), so a
-snapshot is a correct LSM compaction point. Cost is linear (~50 us/epoch), so at 1000 epochs the
-timing shows nothing - the win is asymptotic: with a checkpoint every X epochs any epoch can be
-answered in at most X epochs of work regardless of how far it is. The in-memory checkpoint is
-2.8 MB (full adjacency); stored packed it is the 82,940 B edge list plus 16 B of rng/mover/epoch.
+snapshot is a correct LSM compaction point. Cost is linear (40-55 us/epoch depending on the run),
+so at 1000 epochs the timing shows nothing - the win is asymptotic: with a checkpoint every X
+epochs any epoch can be answered in at most X epochs of work regardless of how far it is. The
+in-memory checkpoint is 2.8 MB (full adjacency); stored packed it is the 82,940 B edge list plus
+16 B of rng/mover/epoch. The interval tradeoff was measured separately in
+`experiments/checkpoint-2026-12-10/FINDINGS.md` (E = 10000): storage ≈ (E/X) × 81 KiB and replay
+≤ X−1 epochs, with X = 500 the point where the whole checkpoint set (~1.6 MB) is noise next to
+the 2.77 MB working adjacency while a query still answers in ~13 ms mean / 34 ms worst.
 
 ## The owner's images, read against this
 
@@ -234,6 +247,32 @@ answered in at most X epochs of work regardless of how far it is. The in-memory 
    the same object as the tree, drawn with width: node = atom, edge = tangency gate. In our field
    a cell is an atom and an edge is a gate; there is no fractional occupancy, the atom is the
    unit.
+
+## Recall after churn (delegated check, `experiments/recall-2026-12-10/`)
+
+64 registered pairs (locked at epoch 0, encoded as direction codes, also registered as bonds) and
+64 never-locked control pairs, then 1000 flip epochs:
+
+```
+method                                     valid  stale-invalid  misdirected  mean steps
+(a) epoch-0 key, locked pairs                64              0            0        273.8
+(b) re-route start->end, current tree         64              0            0        273.8
+(c) BFS tree + 64 registered bonds            64              0            0          1.0
+(a') epoch-0 key, control (never locked)      43             21            0        314.3
+(b') re-route, control                       64              0            0        300.6
+(c') BFS tree + bonds, control               64              0            0         80.0
+```
+
+Invariant checked after every epoch: 1000 checks, 0 violations; locked edges intact 2320/2320.
+Refusal reasons measured over 56,503 failed attempts: 56,502 from the distance gate
+1/(d²+1), 0 no-candidate, 0 path-too-short, **1 all-path-locked** - churn is gated by distance,
+not by locks.
+
+The structural result: **misdirected is 0 everywhere by construction** - a direction code
+indexes a node's fixed neighbour list, so a key always replays the same node sequence; churn can
+only break a step (INVALID), never deliver the walk to a different node. A route key is
+self-verifying. And for locked pairs (a) == (b) exactly, because every edge of the path is locked,
+so the unique tree path can never change.
 
 ## Honest reading against the goal
 
