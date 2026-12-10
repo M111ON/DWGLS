@@ -104,6 +104,7 @@ typedef struct {
     uint64_t formula_id;
 } TESS_CapoHeader;
 #pragma pack(pop)
+_Static_assert(sizeof(TESS_CapoHeader) == 64, "TESS_CapoHeader must stay 64 bytes (mirror of TESS_Header)");
 
 #define TESS_MAGIC_U32     0x54455353u  /* "TESS" */
 #define TESS_HEADER_SZ     64u
@@ -386,9 +387,12 @@ int main(int argc, char **argv) {
             }
             const uint8_t *capo_ptr = (const uint8_t *)tpk_mm + co;
             TESS_CapoHeader *chdr = (TESS_CapoHeader *)capo_ptr;
-            if (chdr->magic != TESS_MAGIC_U32 || chdr->total_slots != 20736) {
-                printf("[FAIL-CAPOHDR] %s capo%d: bad magic/slots (0x%x, %u)\n",
-                       name, idx[j].capo_id, chdr->magic, chdr->total_slots);
+            if (chdr->magic != TESS_MAGIC_U32 || chdr->total_slots != 20736 ||
+                chdr->x_slots + chdr->y_slots + chdr->z_slots != 20736 ||
+                chdr->cell_size == 0) {
+                printf("[FAIL-CAPOHDR] %s capo%d: bad magic/axes/slots (0x%x, %u+%u+%u, slots %u, cell %u)\n",
+                       name, idx[j].capo_id, chdr->magic, chdr->x_slots, chdr->y_slots,
+                       chdr->z_slots, chdr->total_slots, chdr->cell_size);
                 fail++;
                 first_fail = 1;
                 break;

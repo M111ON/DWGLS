@@ -242,7 +242,9 @@ GEO_FAST :=   geo_cube_in_dodeca_test   test_cell_classify   test_cube_addr   te
 	test_wang_latch \
 	test_branch_isolation \
 	test_ring_compat \
-	test_serve_window
+	test_serve_window \
+	test_beam_addressing \
+	test_deterministic
 # GEO_SLOW: >1s each — run before commit only
 GEO_SLOW :=   test_geo_bfs_hub   test_geo_fs_mdim   test_goldberg_mmap
 # GEO: full set
