@@ -24,6 +24,7 @@
 #include <stdint.h>
 #include <string.h>
 #include <stdlib.h>
+#include <math.h>
 
 #include "geo_hyper_jump.h"
 #include "kis_codec_v6.h"
@@ -55,6 +56,7 @@ static const char *fam_name[NFAM] = {
 
 static int fdeg[N];
 static uint32_t fnb[N][ND];
+static uint32_t g_stride = 37; /* long-range stride for the box stride families */
 
 static void fam_add(uint32_t u, uint32_t v) {
     for (int k = 0; k < fdeg[u]; k++) if (fnb[u][k] == v) return;
@@ -94,7 +96,7 @@ static void build_family(int fam) {
             if (fam == FAM_BOX6_HJ || fam == FAM_BOX6_HJ37 || fam == FAM_BOX26_HJ37)
                 fam_add(i, t * 1152u + k * W + hj3_jump(w));                               /* HJ     */
             if (fam == FAM_BOX6_37 || fam == FAM_BOX6_HJ37 || fam == FAM_BOX26_HJ37)
-                fam_add(i, v6_slot(i));                                                       /* stride37 */
+                fam_add(i, (uint32_t)(((uint64_t)i * g_stride) % N));                         /* stride */
         }
     }
 }
@@ -286,7 +288,126 @@ static int tree_connected(void) {
     return count == N;
 }
 
-/* ---------------- one family receipt ---------------- */
+/* ---------------- route metrics on the current tree ---------------- */
+static void print_route_metrics(int fam) {
+    rng_seed(5);
+    long steps = 0, mx = 0, nsamp = 0;
+    double stretch_sum = 0, stretch_max = 0;
+    static uint32_t path[N];
+    for (int i = 0; i < 300; i++) {
+        uint32_t a = rng_below(N), b = rng_below(N);
+        if (a == b) continue;
+        int np = tree_path(a, b, path);
+        if (np > 0) {
+            steps += np - 1; if (np - 1 > mx) mx = (long)(np - 1);
+            double plen = 0;
+            for (int k = 0; k + 1 < np; k++) plen += coord_dist(fam, path[k], path[k + 1]);
+            double direct = coord_dist(fam, a, b);
+            if (direct > 0) {
+                double st = plen / direct;
+                stretch_sum += st; if (st > stretch_max) stretch_max = st;
+            }
+            nsamp++;
+        }
+    }
+    printf("  route (%ld pairs): mean %.1f steps, max %ld | mean stretch %.2fx, max %.2fx\n",
+           nsamp, (double)steps / (double)nsamp, mx, stretch_sum / (double)nsamp, stretch_max);
+}
+
+/* ---------------- bottom-up: quadtree spanning tree ---------------- */
+/* 8x8 block: recurse 1 < 4 < 16 < 64 (each parent spans its 4 children),
+ * 18x18 block grid above it.  Built small-to-big, fully deterministic. */
+static void bu_span_children(uint32_t x0, uint32_t y0, uint32_t size, uint64_t *rs) {
+    if (size <= 1) return;
+    uint32_t h = size / 2;
+    /* children: 0 = (x0,y0) 1 = (x0+h,y0) 2 = (x0,y0+h) 3 = (x0+h,y0+h) */
+    int pairs[4][2] = { {0, 1}, {0, 2}, {1, 3}, {2, 3} };
+    for (int i = 3; i > 0; i--) { int j = (int)(rng_below((uint32_t)i + 1)); int t = pairs[i][0]; pairs[i][0] = pairs[j][0]; pairs[j][0] = t; t = pairs[i][1]; pairs[i][1] = pairs[j][1]; pairs[j][1] = t; }
+    (void)rs;
+    for (int i = 0; i < 3; i++) { /* a spanning tree of the 2x2 child graph: 3 of the 4 sides */
+        int a = pairs[i][0], b = pairs[i][1];
+        uint32_t ax = x0 + (a & 1) * h, ay = y0 + (a >> 1) * h;
+        uint32_t bx = x0 + (b & 1) * h, by = y0 + (b >> 1) * h;
+        if (ax == bx) { /* same row, differ in column: shared vertical boundary */
+            uint32_t xx = ax + rng_below(h);
+            t_add(xx * W + (ay + h - 1), xx * W + by);
+        } else {       /* same column, differ in row: shared horizontal boundary */
+            uint32_t yy = ay + rng_below(h);
+            t_add((ax + h - 1) * W + yy, bx * W + yy);
+        }
+    }
+    bu_span_children(x0, y0, h, rs);
+    bu_span_children(x0 + h, y0, h, rs);
+    bu_span_children(x0, y0 + h, h, rs);
+    bu_span_children(x0 + h, y0 + h, h, rs);
+}
+
+static void tree_bottomup(uint64_t seed) {
+    rng_seed(seed);
+    t_clear();
+    /* inner quadtree spanning inside each 8x8 block */
+    for (uint32_t br = 0; br < 18; br++)
+        for (uint32_t bc = 0; bc < 18; bc++)
+            bu_span_children(br * 8, bc * 8, 8, NULL);
+    /* block graph 18x18, Kruskal 4-neighbour, one boundary edge per block edge */
+    uint32_t bp[324];
+    for (int i = 0; i < 324; i++) bp[i] = (uint32_t)i;
+    uint32_t bu[1024], bv[1024];
+    int nb = 0;
+    for (uint32_t r = 0; r < 18; r++)
+        for (uint32_t c = 0; c < 18; c++) {
+            uint32_t id = r * 18 + c;
+            if (r + 1 < 18) { bu[nb] = id; bv[nb] = (r + 1) * 18 + c; nb++; }
+            if (c + 1 < 18) { bu[nb] = id; bv[nb] = r * 18 + (c + 1); nb++; }
+        }
+    for (int i = nb - 1; i > 0; i--) {
+        int j = (int)rng_below((uint32_t)i + 1);
+        uint32_t t = bu[i]; bu[i] = bu[j]; bu[j] = t;
+        t = bv[i]; bv[i] = bv[j]; bv[j] = t;
+    }
+    for (int e = 0; e < nb; e++) {
+        uint32_t a = bp[bu[e]], b = bp[bv[e]];
+        while (bp[a] != a) { bp[a] = bp[bp[a]]; a = bp[a]; }
+        while (bp[b] != b) { bp[b] = bp[bp[b]]; b = bp[b]; }
+        if (a == b) continue;
+        bp[a] = b;
+        uint32_t ra = bu[e] / 18, ca = bu[e] % 18, rb = bv[e] / 18, cb = bv[e] % 18;
+        if (ra == rb) { /* horizontal block neighbours share a vertical boundary */
+            uint32_t xx = ra * 8 + rng_below(8);
+            t_add(xx * W + (ca * 8 + 7), xx * W + (cb * 8));
+        } else {
+            uint32_t yy = ca * 8 + rng_below(8);
+            t_add((ra * 8 + 7) * W + yy, (rb * 8) * W + yy);
+        }
+    }
+}
+
+/* ---------------- bond registration ---------------- */
+static int bond_head[N];
+static int bond_to[2 * 1024], bond_next[2 * 1024];
+static int bond_n;
+
+static void bonds_clear(void) { for (uint32_t i = 0; i < N; i++) bond_head[i] = -1; bond_n = 0; }
+static void bond_add(uint32_t u, uint32_t v) {
+    bond_to[bond_n] = (int)v; bond_next[bond_n] = bond_head[u]; bond_head[u] = bond_n++;
+    bond_to[bond_n] = (int)u; bond_next[bond_n] = bond_head[v]; bond_head[v] = bond_n++;
+}
+static int bond_route(uint32_t s, uint32_t e) {
+    static int32_t bp[N];
+    uint32_t qh = 0, qt = 0;
+    for (uint32_t i = 0; i < N; i++) bp[i] = -2;
+    qbuf[qt++] = s; bp[s] = -1;
+    while (qh < qt) {
+        uint32_t u = qbuf[qh++];
+        if (u == e) break;
+        for (int k = 0; k < tdeg[u]; k++) { uint32_t v = tadj[u][k]; if (bp[v] == -2) { bp[v] = (int32_t)u; qbuf[qt++] = v; } }
+        for (int b = bond_head[u]; b >= 0; b = bond_next[b]) { uint32_t v = (uint32_t)bond_to[b]; if (bp[v] == -2) { bp[v] = (int32_t)u; qbuf[qt++] = v; } }
+    }
+    if (bp[e] == -2) return -1;
+    int n = 0;
+    for (uint32_t x = e; x != s; x = (uint32_t)bp[x]) n++;
+    return n;
+}
 static void run_family(int fam, uint64_t seed, int epochs, uint32_t fixed_pairs[64][2]) {
     printf("\n[%s]\n", fam_name[fam]);
     build_family(fam);
@@ -394,7 +515,82 @@ int main(void) {
 
     printf("=== SPANNING-FIELD PROBE: N=%u cells (144x144), seed %llu, %d epochs ===\n",
            N, (unsigned long long)SEED, EPOCHS);
+
+    /* the stride used by the box families must be the real codec map at 37 */
+    for (uint32_t i = 0; i < N; i++)
+        if ((uint32_t)(((uint64_t)i * 37u) % N) != v6_slot(i)) { printf("stride check FAILED at %u\n", i); return 1; }
+    printf("stride check: (i*37)%%20736 == v6_slot(i) on all %u cells\n", N);
+
     for (int fam = 0; fam < NFAM; fam++) run_family(fam, SEED, EPOCHS, fixed_pairs);
+
+    /* --- adaptive stride: how much does the long-range stride matter? --- */
+    printf("\n=== stride sweep (box6+HJ+stride s, epoch 0) ===\n");
+    {
+        const uint32_t strides[] = { 37, 41, 43, 47, 53, 97 };
+        for (int si = 0; si < (int)(sizeof strides / sizeof strides[0]); si++) {
+            g_stride = strides[si];
+            build_family(FAM_BOX6_HJ37);
+            kruskal_tree(SEED);
+            printf("[s=%u]", strides[si]);
+            print_route_metrics(FAM_BOX6_HJ37);
+        }
+        g_stride = 37;
+    }
+
+    /* --- index bonds: registered bonds are 1-step shortcuts --- */
+    printf("\n=== index bonds (box6 tree; each bond = 1-step shortcut) ===\n");
+    build_family(FAM_BOX6);
+    kruskal_tree(SEED);
+    {
+        const int bcounts[] = { 0, 16, 64, 256 };
+        uint32_t pairs[300][2];
+        rng_seed(5);
+        for (int i = 0; i < 300; i++) { pairs[i][0] = rng_below(N); pairs[i][1] = rng_below(N); }
+        rng_seed(99);
+        uint32_t bu[256], bv[256];
+        for (int i = 0; i < 256; i++) { bu[i] = rng_below(N); bv[i] = rng_below(N); }
+        for (int bi = 0; bi < 4; bi++) {
+            bonds_clear();
+            for (int i = 0; i < bcounts[bi]; i++) bond_add(bu[i], bv[i]);
+            long sum = 0, mx = 0;
+            for (int i = 0; i < 300; i++) {
+                if (pairs[i][0] == pairs[i][1]) continue;
+                int d = bond_route(pairs[i][0], pairs[i][1]);
+                if (d > 0) { sum += d; if (d > mx) mx = d; }
+            }
+            printf("  %3d bonds: mean %.1f steps, max %ld\n", bcounts[bi], (double)sum / 300.0, mx);
+        }
+    }
+
+    /* --- bottom-up: quadtree spanning (1<4<16<64 in 8x8 blocks, 18x18 above) --- */
+    printf("\n=== bottom-up tree (quadtree spanning) ===\n");
+    tree_bottomup(SEED);
+    printf("  tree: %ld edges (need %u), connected %d\n", t_nedges, N - 1, tree_connected());
+    print_route_metrics(FAM_FLAT4);
+
+    /* --- moving gate: the walker loops until the gate phase opens --- */
+    printf("\n=== moving gate (wait for the gate phase, deterministic colours) ===\n");
+    {
+        static uint32_t path[N];
+        kruskal_tree(SEED);
+        int np = tree_path(0, N / 2, path);
+        for (int k = 4; k <= 12; k += (k == 4 ? 2 : 6)) {
+            uint32_t slide = 0;
+            long wait_total = 0;
+            long max_wait = 0;
+            for (int i = 0; i + 1 < np; i++) {
+                uint64_t key = lk(path[i], path[i + 1]);
+                uint32_t colour = (uint32_t)((key * 0x9E3779B97F4A7C15ull) >> 59) % (uint32_t)k;
+                long waited = 0;
+                while ((colour + slide) % (uint32_t)k != 0) { slide++; waited++; }
+                slide++; /* crossing consumes one tick */
+                wait_total += waited;
+                if (waited > max_wait) max_wait = waited;
+            }
+            printf("  gate period %2d: %d crossings, mean wait %.1f, max %ld ticks\n",
+                   k, np - 1, (double)wait_total / (double)(np - 1), max_wait);
+        }
+    }
 
     /* metadata accounting: what is actually STORED */
     printf("\n=== stored metadata (the tree itself is never stored) ===\n");

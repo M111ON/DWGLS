@@ -1,4 +1,5 @@
 === SPANNING-FIELD PROBE: N=20736 cells (144x144), seed 20261210, 1000 epochs ===
+stride check: (i*37)%20736 == v6_slot(i) on all 20736 cells
 
 [flat4 (144x144 grid)]
   graph: 41472 undirected edges (avg degree 4.00)
@@ -71,6 +72,29 @@
   after 1000 epochs (233 flips applied): edges 20735, connected 1, locked edges intact 1
   unlocked old route keys now stale: 34/64 (the END address is still the identity)
   replay hash 25c9578892689f6a == 25c9578892689f6a : yes
+
+=== stride sweep (box6+HJ+stride s, epoch 0) ===
+[s=37]  route (300 pairs): mean 100.1 steps, max 199 | mean stretch 79.70x, max 752.64x
+[s=41]  route (300 pairs): mean 91.9 steps, max 202 | mean stretch 65.77x, max 595.22x
+[s=43]  route (300 pairs): mean 99.1 steps, max 176 | mean stretch 70.49x, max 1565.20x
+[s=47]  route (300 pairs): mean 118.8 steps, max 290 | mean stretch 79.72x, max 878.94x
+[s=53]  route (300 pairs): mean 131.1 steps, max 280 | mean stretch 91.24x, max 1151.54x
+[s=97]  route (300 pairs): mean 116.1 steps, max 291 | mean stretch 77.07x, max 903.02x
+
+=== index bonds (box6 tree; each bond = 1-step shortcut) ===
+    0 bonds: mean 308.7 steps, max 726
+   16 bonds: mean 117.5 steps, max 221
+   64 bonds: mean 77.3 steps, max 141
+  256 bonds: mean 46.2 steps, max 74
+
+=== bottom-up tree (quadtree spanning) ===
+  tree: 20735 edges (need 20735), connected 1
+  route (300 pairs): mean 433.4 steps, max 1129 | mean stretch 8.19x, max 59.98x
+
+=== moving gate (wait for the gate phase, deterministic colours) ===
+  gate period  4: 73 crossings, mean wait 1.4, max 3 ticks
+  gate period  6: 73 crossings, mean wait 2.2, max 5 ticks
+  gate period 12: 73 crossings, mean wait 5.2, max 11 ticks
 
 === stored metadata (the tree itself is never stored) ===
   packed tree, 1 epoch snapshot : 20735 edges x 4 B (2 x uint16) = 82940 B

@@ -72,6 +72,45 @@ hash identical within a process AND across two independent process runs.
 5. **`epoch` counts attempts, not flips**: only ~20% of epochs applied a flip (acceptance
    1/(d²+1) is strict, many cycles are fully locked). Deterministic either way.
 
+## Variants the owner asked for (second batch, same run)
+
+**Adaptive stride** - sweep the long-range stride `s` (coprime with 20736, so the map stays a
+bijection) on box6+HJ:
+
+| s | 37 | 41 | 43 | 47 | 53 | 97 |
+|---|---|---|---|---|---|---|
+| mean steps | 100.1 | **91.9** | 99.1 | 118.8 | 131.1 | 116.1 |
+
+The stride is a real knob (~1.43x spread) but no cliff: adaptive stride is worth tuning, not the
+main lever. (At s=37 the code asserts `(i*37) % 20736 == v6_slot(i)` on all 20736 cells.)
+
+**Index bonds** - registered pointer pairs become extra edges, so a route may use any of them:
+
+| bonds | 0 | 16 | 64 | 256 |
+|---|---|---|---|---|
+| mean steps | 308.7 | 117.5 | 77.3 | **46.2** |
+
+6.7x with 256 bonds = 1.2% of the cells. This is the strongest lever measured: one step no
+matter how far, exactly as the owner predicted. Cost: the bond list must be stored and kept
+consistent (it is the pointer registry).
+
+**Bottom-up (quadtree spanning tree)** - recurse 1 < 4 < 16 < 64 inside each 8x8 block, then span
+the 18x18 block grid: 20735 edges, connected. Mean 433.4 steps / 8.19x stretch vs random Kruskal
+on flat4 330.0 / 6.27x. Bottom-up is possible and deterministic but does **not** win on either
+metric here.
+
+**Moving gate** - walker crosses edges whose colour must align with the slide; it loops until
+the phase opens (deterministic, so no deadlock):
+
+| gate period k | 4 | 6 | 12 |
+|---|---|---|---|
+| mean wait (ticks) | 1.4 | 2.2 | 5.2 |
+| max wait | 3 | 5 | 11 |
+
+Mean wait is (k-1)/2 and the worst case is k-1, i.e. a route of L crossings costs at most
+L(k-1) ticks and on average L(k-1)/2. Waiting is bounded; the gate only adds a constant
+factor.
+
 ## The owner's images, read against this
 
 1. **Attractor-field grid** (Grasshopper): circles on a fixed grid sized by distance to
@@ -86,6 +125,12 @@ hash identical within a process AND across two independent process runs.
 3. **Grammar of Ornament interlace**: two square grids overlaid, one rotated 45°, plus its
    mirror variant. This is the axis-union picture in 2D: 4 directions + their rotated copy =
    8. Lift it to 3D and the same interlay produces 6 + 12 + 8 = 26 - the owner's "6+7".
+4. **Circle-in-square lattice with black blobs**: every cell holds one inscribed circle (the
+   atom); circles touch only across the midpoints of square sides (the gates); the black region
+   is the union of tangent circles - a connected set of atoms, i.e. a *thickened subtree*. It is
+   the same object as the tree, drawn with width: node = atom, edge = tangency gate. In our field
+   a cell is an atom and an edge is a gate; there is no fractional occupancy, the atom is the
+   unit.
 
 ## Honest reading against the goal
 
