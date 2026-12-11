@@ -44,6 +44,27 @@ can force the set by containment alone; for k = 6 (one free point left) the area
 draws the clue triangles as letters on the board with their exact areas and prints the solver
 trace, e.g. seed 7: 4368 candidate 5-point sets -> 78 after clue A -> 1 after clue B.
 
+## Round 3 - anonymous clues, anchors, labeled clues, full symmetry
+Scripts: `puzzle/sankaku_anon.py`, `puzzle/sankaku_anchor.py`, `puzzle/sankaku_label.py`.
+
+- Anonymous clue ("some 3 points of H span area S", vertices hidden) is the correct measure - with
+  vertices shown, the area is redundant. Caveats on the anon run: 24^3 has fewer points than
+  144^2, so cross-board bit counts are not comparable; the Monte Carlo floor is 1/200,000 hits
+  (17.6 bits) so the "best clue" tail values are noisy and biased up. Only 144^2 vs 12^4 is
+  apples-to-apples: 11.9 vs 12.6 bits, a tie within noise.
+- Anchor re-run (reproduced here): survivors anchors 0/1/2 - 4^2: 1436.8/471.6/137.6;
+  5^2: 1198.4/254.8/38.6; 3^3: 883.2/173.6/52.0. Shape orbits at 3^3 do not drop (7.6 at every
+  anchor count).
+- Symmetry correction (2D): the area-preserving integer group is all of GL(2,Z) with det +/-1
+  (shears included), 360 matrices for a 4-board, not just the 8 of perm x sign. On 4^2 k=5 the
+  orbit count drops from 84 -> 48 and 185 -> 98. In d >= 3 only orthogonal maps preserve
+  |u x v|, and the integer orthogonal group is just signed permutations - so 2D is the special,
+  soft case and higher dimensions are naturally stiffer. (In 2D the cross product is a scalar
+  times det, so any unimodular map preserves it.)
+- Labeled clues ("triangle P1 P2 P3 has area S", labels and incidence shown, coordinates hidden):
+  4^2 k=5 -> 64 survivors, 1.2 distinct shapes on average; 3^3 k=4 -> 720 survivors, 6.0 shapes.
+  Labeling pins the shape in 2D but not in 3D (non-congruent tetrahedra can share face areas).
+
 ## Honest scope
 - Boards are small and H is random, not adversarial.
 - The clue shows the triangle's positions; a variant where only the area is shown was not tested.
