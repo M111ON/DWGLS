@@ -39,6 +39,11 @@ For k = 5 a shared point makes the two triangles cover exactly the five hidden p
 can force the set by containment alone; for k = 6 (one free point left) the area still collapses
 286 candidates to 1, so the area condition does real work there.
 
+## Demo (2D concept, text only)
+`experiments/sankaku-2026-12-11/demo/sankaku_demo.py [--n 4] [--k 5] [--seed 7] [--reveal]`
+draws the clue triangles as letters on the board with their exact areas and prints the solver
+trace, e.g. seed 7: 4368 candidate 5-point sets -> 78 after clue A -> 1 after clue B.
+
 ## Honest scope
 - Boards are small and H is random, not adversarial.
 - The clue shows the triangle's positions; a variant where only the area is shown was not tested.
