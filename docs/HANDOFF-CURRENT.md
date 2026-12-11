@@ -3,12 +3,55 @@
 > Fixed entry point for any session / any platform. Overwrite at the end of each session.
 > Do NOT search the repo to find state — this file IS the state. Read only the links you need.
 
-updated: 2026-12-10  ·  repo: I:\DWGLS-native-fs  ·  branch: feat/geo-native-fs  ·  HEAD: e887af1 (pushed)
+updated: 2026-12-11  ·  repo: I:\DWGLS-native-fs  ·  branch: feat/geo-native-fs  ·  HEAD: f3c7ed1 (pushed)
 <!-- claims:start -->
 ## Session claims (parallel agents) — a claim only blocks its own task
 | agent | claimed (UTC) | ttl h | task |
 |---|---|---|---|
 <!-- claims:end -->
+
+## Session 2026-12-11 (Colab T4 · delegated experiments · wiring)
+
+**State in one line:** the REPO line is drained by measurement (REPO-1 no-op, REPO-2 superseded,
+REPO-3 done, REPO-4 parked); the Linux/Colab drift is fixed and pushed; three delegated probes
+landed with receipts.
+
+Done (all pushed, HEAD f3c7ed1):
+- **Colab T4 full suite** (`docs/COLAB-RUN-2026-12-11.md`): TIER1 169/173 + TIER2 4/4. The 4 fails
+  were: saturn_ring (only missing CUDA flags - passes on T4 with `-I/usr/local/cuda/include
+  -L/usr/local/cuda/lib64 -lcudart`), concurrent_mdim (needs `fieldA.bin`, its writers are
+  Windows-only), pair_table + window_ladder (fixes existed but were **uncommitted**). After the
+  push, a Colab re-check gave pair_table 20/20 and window_ladder 38/38.
+- **Linux portability** committed (`2932634` 4 files, `ed08cea` tesspack_assemble POSIX stubs).
+- **REPO-1 windowed residency = measured no-op** (`docs/REPO1-RESIDENCY-2026-12-11.md`): qwen2.5-0.5b pack, peak WS 106 MB, private 35 MB over a 64-token gen. Do NOT implement
+  `TESS_WinMap` in tesspack_server for this lever; reopen only on a GPU/committed path receipt.
+- **REPO audit** (`docs/REPO-LINE-AUDIT-2026-12-11.md`): REPO-2 superseded by the demand-fill path,
+  REPO-3 already consumed by `tools/moe_expert_route.c:430`, REPO-4 parked (#8250).
+- **beam** (`c2ef667`): `test_beam_addressing` + `test_deterministic` added to GEO_FAST (was 0 in any
+  group); `tesspack_verify_pure_c` header checks hardened. GEO_FAST now 72/0.
+- **Experiments** (each with a doc): spectral magnitude signature (exact shift invariant
+  256/256 phase recovery, but no routing gain: 0.879 vs random-proj 0.887 / prefix 0.924) ·
+  Matryoshka gear (256-d shortlist B=100 reaches the 768-d ceiling at 35.3% MA) ·
+  KV light-first (132 B token log rebuilds a 357 KB base bit-exact) · checkpoint ladder
+  (2,207x-3,067x, bit-exact at 10/30/120/360/1440) · anchor gear (routing MA saved but recall at
+  equal budget drops - a gear must not make a hard partition) · climate slide as phase
+  (magnitude invariant <=1.1e-12, phase 144/144, but synthetic records only).
+- **Primitive alphabet** (`docs/PRIMITIVE-ALPHABET-2026-12-11.md`, copy in `I:\keep\intel\`):
+  P1-P11 with invariants + receipts, preserving vs breaking composition rules.
+
+Next actions:
+1. **WIRE-A `geo_bub`** - parked for a KV-zone use (owner 2026-12-11); no honest serve consumer (card rev 3).
+2. **saturn_ring in the suite** - needs CUDA include/lib in the group flags on Linux (Makefile is shared; today the override works).
+3. **concurrent_mdim** - bake `build/fieldA.bin` on Windows and copy it in; the serve tool that writes it is Windows-only.
+4. **MoE selective scatter** - decide: streaming-only (commit charge + cold IO, #6353) or a custom MoE op for resident RSS.
+5. **BAKE-2** - still BLOCKED on owner order-1.
+6. Optional policy: adopt light-first at fine ring checkpoints (ladder probe proves it).
+
+Gotchas:
+- `make` is not on the pwsh PATH: use `C:\msys64\usr\bin\make.exe`.
+- The Linux group runner hides compile errors (`2>/dev/null || true`); a 0/N run means "did not compile", not "all failed".
+- `llama-build` from Drive has no public headers and its binaries are `-march=native` -> Illegal instruction on Colab.
+- Colab MCP sessions are not persistent; a closed notebook session is gone.
 
 ## Session 2026-12-08..10 (spanning field + geometry records) - do not redo
 - **molab Linux run** (`docs/MOLAB-LINUX-TEST-2026-12-08.md`): full suite on the RTX PRO 6000 box - 210 pass / 4 fail (all box limitations) · userfaultfd lazy fill landed for POSIX (`core/breathe_commit.h`, verified 5/0 on WSL2 kernel 6.18, eager fallback in the gVisor sandbox) · GPU llama stack built and benched (7B dense, 30B-A3B MoE 271 t/s tg).
@@ -20,7 +63,12 @@ updated: 2026-12-10  ·  repo: I:\DWGLS-native-fs  ·  branch: feat/geo-native-f
 - **Second time** (`docs/SECOND-TIME-2026-12-10.md`, `experiments/second-time-2026-12-10/`): the fibo_spine barrier mechanism holds (18/0), but the effective bridge period is 11 calls not 12, and `PIPE_FLAG_BRIDGED` is never cleared in global mode.
 - **OpenBot field_pack** (`I:\OpenBot\Data\Shared\experiment\container-pack\`): the pasted `field_pack.py` was completed and run (reader replays the tree from the manifest, locked routes survive, END is the address); `HANDOFF-FIELD.md` written there with its own next steps.
 
+- **molab run 2026-12-10** (`docs/MOLAB-RUN-2026-12-10.md`): full suite on the Linux RTX PRO 6000 sandbox after 4 portability fixes (`core/infra/dramtile_store.h` sys/stat.h · `tests/test_pair_table.c` __rdtsc · `tests/test_window_ladder.c` uint64_t · `core/kv_cold_base.h` hold/resume behind `LLAMA_H`) - first run **170/177** (7 box-limited), then with two real GGUFs fetched from HF and symlinked at a literal `I:/model/` **175 pass / 2 fail**; the 2 left are `test_saturn_ring` (no CUDA toolkit) and `test_concurrent_mdim_read` (needs a `build/fieldA.bin` baked by the llama-linked serve tool). On Linux the Makefile needs `CFLAGS`/`LDFLAGS` overrides (`-no-pie` and `-lws2_32` are Windows-only) or the group runner hides the compile error and reports every test as RUN FAIL. Spanning-semantic probe receipts are identical across MinGW gcc 8.1 and Linux gcc 14.2 (tree hash `2804894daba652ed`).
+
+- **ANN vs spanning field on SciFact (fresh nomic embeddings)** (`experiments/ann-vs-spanning-2026-12-10/FINDINGS.md`): 5183 docs, 300 qrels queries, 768-d, one vector set for every method; the exact ceiling is identical in two independent implementations (.7933 recall@10). Flat anchor pruning beats the spanning tree at matched bucket counts up to b=16; tree best-first edges ahead only at large b (K=64 b=32: .7936 vs .7836 · K=8 b=4: .7786 vs .7686). The live ANN at its defaults scores .4797 at 62.5% budget vs flat .7686 at 52.1% scan - a CONFIG observation (auto K=8, default walk pruning, row-based budget), not a verdict; a tuned ANN run is the next step. ANN repo state: `I:\tools` (git, branch main, HEAD 1429db3, dirty tree), live binary `I:\tools\ann\build\ann_search.exe` sha 214F0FB085FA (2026-12-05 04:41) = `ann_search_next3.exe`, `ann_search_batch.exe` absent so ann_keepalive falls back to it.
+
 ### Next actions added 2026-12-10
+0. **Spanning field, semantic side - probe DONE 2026-12-10** (`docs/SPANNING-SEMANTIC-2026-12-10.md`, `experiments/spanning-semantic-2026-12-10/`): real anchor table `I:\tools\ann\data\memcore\kv_anchors.bin` (K=64, dim=768, ntr=65699, checksum-verified); step-cost model decided (hop = one O(dim) bucket lookup -> `steps` operative, `stretch` diagnostic); onion tree wins (2.88 steps kNN6, 1.97 complete, vs 6.61 Kruskal); bucket-id ring order is 7.5x worse (numeric order is not similarity); 64 locked routes: 0 stale / 0 misdirected vs 10/64 stale unlocked; totem registry: all 32 retired keys went stale but re-route from the registry gave the correct END 32/32; bonds 8.87 -> 4.06 steps; lock saturation 42.9% -> 90.5% (8 -> 64 routes) cuts churn 404 -> 88 flips; replay hash identical. Remaining from item 2: wire recall end-to-end with a real state card + KV base (next form 1 in the doc). **Update 2026-12-10 (second slice): the file-level chain is wired and green** - LIXEntry card (CRC-32) -> totem route (22 valid / 10 stale, 10/10 re-routed) -> KVCB base + KVD suffix -> live state byte-exact 32/32; tampered base byte and tampered suffix token are both refused (KVCB/KVD carry no payload checksum). Also measured: edge locks must be refcounted (plain set: 1/32 keys replay after retiring half; refcount: 22/32). Remaining: the live llama `kvcb_hold`/`kvcb_resume` resume and a labelled query->answer set.
 1. **fibo_spine convention decision**: re-enter at 0 or 1, and clear `PIPE_FLAG_BRIDGED` on wrap (`docs/SECOND-TIME-2026-12-10.md`). Changes `tests/test_fibo_checkpoint.c:91-92`.
 2. **Spanning field, semantic side**: tree over the semantic bucket graph (anchor centroids as nodes) needs a real anchor file; tombstone registry to retire locks; decide the step-cost model (O(1) hop vs distance) before re-ranking families; wire recall end-to-end with a real state card + KV base.
 3. **Ring ladder implementation**: decisions 1-4 in `docs/RING-CHECKPOINT-LADDER-2026-12-08.md`.
