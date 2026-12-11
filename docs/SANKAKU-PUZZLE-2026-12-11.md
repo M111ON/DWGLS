@@ -65,6 +65,20 @@ Scripts: `puzzle/sankaku_anon.py`, `puzzle/sankaku_anchor.py`, `puzzle/sankaku_l
   4^2 k=5 -> 64 survivors, 1.2 distinct shapes on average; 3^3 k=4 -> 720 survivors, 6.0 shapes.
   Labeling pins the shape in 2D but not in 3D (non-congruent tetrahedra can share face areas).
 
+## Round 4 - 144^2, merged with the Claude thread
+Script: `puzzle/sankaku_144.py`.
+
+- Exact: every doubled area 1..20449 is achievable on 144^2 - `d = 143k - r = det [[143, r], [1, k]]`
+  with 0 <= r <= 142, verified for all 20449 values (0 exceptions).
+- Monte Carlo for the anonymous clue with the split-sample fix (best clue chosen on half the
+  sample, scored on the held-out half; 400,000 Q sets, 40 hidden sets, k=5):
+  144^2 best 11.4 +/- 1.4 bits, typical 9.7 +/- 0.6; 12^4 best 12.3 +/- 1.9, typical 9.8 +/- 0.8.
+  At equal point count (20,736) the 4D board is a TIE with the 2D board within noise - dimension
+  does not make the anonymous clue sharper.
+- Identifying 5 points out of 20,736 costs ~65 bits, so ~7 clues at 9.8 typical bits (not 5-6).
+- Claude's last run before its usage limit: 3^3 k=5 anchors 153.6 -> 39.2 -> 11.0 survivors with
+  shape orbits constant at 3.20 - anchors remove translated copies, not genuinely different shapes.
+
 ## Honest scope
 - Boards are small and H is random, not adversarial.
 - The clue shows the triangle's positions; a variant where only the area is shown was not tested.
