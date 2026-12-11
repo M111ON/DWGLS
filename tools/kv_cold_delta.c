@@ -21,6 +21,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 /* Same turn texts as tools/kv_dump_turns.c (comparable with card #7). */
 static const char *T_BASE =
@@ -97,10 +98,11 @@ int main(int argc, char **argv) {
     if (!model) { fprintf(stderr, "FAIL: model load\n"); return 1; }
     const struct llama_vocab *vocab = llama_model_get_vocab(model);
 
-    char p_base[512], p_d1[512], p_d2[512];
+    char p_base[512], p_d1[512], p_d2[512], p_bt[512];
     snprintf(p_base, sizeof(p_base), "%s\\cold_base.kvcb", outdir);
     snprintf(p_d1, sizeof(p_d1), "%s\\cold_d1.kvd", outdir);
     snprintf(p_d2, sizeof(p_d2), "%s\\cold_d2.kvd", outdir);
+    snprintf(p_bt, sizeof(p_bt), "%s\\cold_base_tokens.kvd", outdir);
 
     llama_token toks[4096];
     int32_t n0 = tokenize(vocab, T_BASE, 1, toks, 4096);
@@ -116,6 +118,31 @@ int main(int argc, char **argv) {
     if (kvcb_hold(live, 0, &base, n0) != 0) { fprintf(stderr, "FAIL: hold\n"); return 1; }
     if (kvcb_save(&base, p_base) != 0) { fprintf(stderr, "FAIL: save base\n"); return 1; }
     printf("HOLD: base %d tok %llu B -> %s\n", n0, (unsigned long long)base.size, p_base);
+
+    /* ── light-first: keep the base as a TOKEN log and rebuild the heavy KV on
+     * demand (owner idea 2026-12-11: store light first, pay compute later).
+     * The token log is exact input, so on the same kernel the rebuilt state
+     * must equal the held one bit for bit - binary truth, not similarity. */
+    int base_same = 0;
+    double rebuild_ms = 0.0;
+    uint32_t btn = 0;
+    {
+        if (kvcb_spill(toks, (uint32_t)n0, 0, p_bt) != 0) { fprintf(stderr, "FAIL: spill base tokens\n"); return 1; }
+        struct llama_context *lb = mk_ctx(model);
+        clock_t tb = clock();   /* prefill cost only: ctx creation is a server's fixed cost */
+        int32_t *bt = NULL; int32_t bsb = -1;
+        KVColdBase rbase; kvcb_init(&rbase);
+        int lok = lb && kvcb_unspill(&bt, &btn, &bsb, p_bt) == 0 && bsb == 0;
+        if (lok) decode_at(lb, bt, (int32_t)btn, bsb);
+        if (lok) lok = kvcb_hold(lb, 0, &rbase, n0) == 0;
+        rebuild_ms = (double)(clock() - tb) * 1000.0 / CLOCKS_PER_SEC;
+        if (lok) base_same = (rbase.size == base.size &&
+                              memcmp(rbase.blob, base.blob, base.size) == 0);
+        printf("LIGHT: base as %u tokens -> rebuilt %s (%llu B, %.0f ms) vs stored KV %llu B\n",
+               btn, base_same ? "BIT-EXACT" : "MISMATCH",
+               (unsigned long long)rbase.size, rebuild_ms, (unsigned long long)base.size);
+        free(bt); kvcb_clear(&rbase); if (lb) llama_free(lb);
+    }
 
     if (kvcb_spill(toks + n0, (uint32_t)n1, n0, p_d1) != 0) { fprintf(stderr, "FAIL: spill d1\n"); return 1; }
     decode_at(live, toks + n0, n1, n0);
@@ -206,8 +233,12 @@ int main(int argc, char **argv) {
     printf("SIZES: base=%ld B d1=%ld B d2=%ld B | cold-stored=%ld B vs live-full=%llu B (%.1fx)\n",
            sb, s1, s2, sb + s1 + s2, (unsigned long long)l2_sz,
            (double)l2_sz / (double)(sb + s1 + s2));
+    f = fopen(p_bt, "rb"); fseek(f, 0, SEEK_END);
+    long sbt = ftell(f); fclose(f);
+    printf("LIGHT-SIZES: base-KV=%ld B vs base-token-log=%ld B (%.0fx smaller) | rebuild %.0f ms\n",
+           sb, sbt, (double)sb / (double)sbt, rebuild_ms);
 
-    int ok = chain1 && chain2;
+    int ok = chain1 && chain2 && base_same;
     printf("%s: spill→reconstruct %s\n", ok ? "PASS" : "FAIL",
            ok ? "bit-exact, chained" : "MISMATCH — see above");
     llama_model_free(model);
