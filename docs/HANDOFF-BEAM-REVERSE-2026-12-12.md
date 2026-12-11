@@ -1,0 +1,44 @@
+# HANDOFF 2026-12-12 - Beam addressing: the reverse path (3 projections -> 3D)
+
+Status: parked. No consumer yet - this is an experiment, not a wired primitive.
+
+## Background (owner's earlier work, 2026-09)
+- Beam addressing field: tensor points live in a container sphere; an angular map unrolls
+  the 3 axes into 3 sawtooth lines. Record: `_recovery/gap_2026-09-04_to_09-15/01_sessions_json.md`
+  (search "36 cube", "sort permutation cost").
+- A 10x10x10 cube is stacked 36 times: 6 face origins x 6 face-aligned rotated copies,
+  overlapping but physically non-colliding.
+- Encoding: digits 0-9 sorted into 10 piles; 0 is dropped; each of 1-9 is flattened in 3
+  directions and projected to 3 binary planes (10 sets of 3 rows, 0/1 = on/off). The saving
+  comes mostly from removing the zeros.
+- It was abandoned because the reverse path cost a sort/permutation.
+
+## What was established 2026-12-12
+- Three orthogonal projections determine a 3D set only up to switching components.
+  Verified explicit pair in a 2x2x2 box: A = {000,011,101,110} vs B = {111,100,010,001} -
+  A != B but the xy, xz, yz projections are identical (`experiments/beam-revival-2026-09-30/
+  projection_ambiguity.py`).
+- On random sets the ambiguity was never observed (2000 samples, k = 3, 10, 30, 100) - so the
+  reverse is easy for generic data.
+- On real model weights the owner reports the opposite: almost everything collides. This is
+  the compression trap - a scheme that works on random data does not transfer to skewed data.
+- A redundant 4th view (x+y, z) separates the demonstrated switching pair. The 36 overlapping
+  cube copies are already redundant views and could serve this role for free.
+- Key observation: a switching swap between two positions holding EQUAL values does not change
+  the reconstructed weights. Quotient by equal values first, then store the resolution of the
+  remaining switching components as a small index instead of sorting.
+
+## Next experiments (not started)
+1. On a real GGUF Q8_0 tensor: fill 10^3 cubes (see `collection/beam_addressing/
+   beam_field_measure.c`) and count ambiguous switching components before vs after the
+   equal-value quotient.
+2. Compare bit cost: full sort permutation vs switching-resolution index.
+3. Use the 36 overlapping copies as redundant views to resolve switching with no extra storage.
+4. Measure how much of the zero-removal saving survives once the reverse cost is paid.
+
+## Files
+- Probe: `experiments/beam-revival-2026-09-30/projection_ambiguity.py`
+- Original beam code: `collection/beam_addressing/` (beam_field_measure.c, beam_position_codec.c, ...)
+- Current beam primitive: `core/tess_beam.h` (12^4 = tick x cluster x pipe x field)
+- Digit-nilpotence note: on Z/1000, x10 is nilpotent of index 3 (10^3 = 1000 = 0); the dropped 0s
+  are the kernel part.
