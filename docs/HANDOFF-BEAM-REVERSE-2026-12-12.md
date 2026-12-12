@@ -88,6 +88,21 @@ identically at every step. So 96% needs 14 views, not 48, and the last 3.2% is n
 adding views - it needs a stored index. Ambient dimension is irrelevant: every extra "face"
 (tesseract, dodeca twist, unfolded cylinder) is just another 2D linear form of (x, y, z).
 
+## Temporal frames on real KV (kv_frames_probe.py, 2026-12-12)
+Owner recalled the missing piece: the cube is ONE frame of a sequence, packed dense so the
+few empty slots are the lock that multiplies back with f_time across frames. Tested on real
+per-token KV (Qwen2.5-0.5B, kv_dump_turns snapshots, turn4 = 136 tokens, 12,288 B/frame,
+layer-major llama state layout):
+- equal bytes between consecutive frames 4.31% (random 0.39% - 11x structure, F16 exponent
+  bytes) but 95.69% of bytes change;
+- zero-byte share 0.21%, zero-set Jaccard 0.003, zero-nibble lock stability over 64 frames
+  0.000 (3 of 18,059 ever-zero nibbles persist);
+- naive base+delta is 2.14x worse than storing frames whole.
+So the lock x f_time hypothesis does NOT hold on real KV frames. What does hold is
+append-only growth: old frames are never rewritten, so the KV win comes from storing the
+base once plus the new-token log (KV-light-base, 2,707x), i.e. computation-over-storage,
+not frame similarity.
+
 ## Next experiments (not started)
 1. On a real GGUF Q8_0 tensor: fill 10^3 cubes (see `collection/beam_addressing/
    beam_field_measure.c`) and count ambiguous switching components before vs after the
