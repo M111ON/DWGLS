@@ -166,7 +166,7 @@ print(f"bits/weight: beam {total_bits / len(codes):.2f}  raw {raw_bits / len(cod
 # control: when does the scheme win? synthetic cubes with a given nonzero density
 import random
 rng = random.Random(20736)
-for density in (0.02, 0.05, 0.1, 0.3, 1.0):
+for density in (0.005, 0.01, 0.02, 0.05, 0.1, 0.3, 1.0):
     tb = 0
     te = 0
     for _ in range(10):
@@ -174,4 +174,27 @@ for density in (0.02, 0.05, 0.1, 0.3, 1.0):
         b, e = measure_cube(chunk)
         tb += b
         te += e
-    print(f"  density {density:4.2f}: beam/raw = {tb / 80000:.3f}  mismatches {te}")
+    print(f"  uniform {density:5.3f}: beam/raw = {tb / 80000:.3f}  mismatches {te}")
+
+# structured sparse: same density, but concentrated (the shape real sparse data has)
+for shape in ("clustered (one octant)", "planar (x band)", "diagonal line"):
+    density = 0.02
+    tb = te = 0
+    for _ in range(10):
+        chunk = [0] * 1000
+        n = int(density * 1000)
+        if shape.startswith("clustered"):
+            ox, oy, oz = rng.randrange(5), rng.randrange(5), rng.randrange(5)
+            pool = [x * 100 + y * 10 + z for x in range(ox, ox + 5) for y in range(oy, oy + 5)
+                    for z in range(oz, oz + 5)]
+        elif shape.startswith("planar"):
+            pool = [x * 100 + y * 10 + z for x in range(10) for y in range(10) for z in range(10)
+                    if 3 <= x <= 4]
+        else:
+            pool = [(i * 100 + i * 10 + i) for i in range(10)] + [(i * 100 + (i + 5) % 10 * 10 + i) for i in range(10)]
+        for c in rng.sample(pool, min(n, len(pool))):
+            chunk[c] = rng.randrange(1, 256)
+        b, e = measure_cube(chunk)
+        tb += b
+        te += e
+    print(f"  {shape:24s} @2%: beam/raw = {tb / 80000:.3f}  mismatches {te}")
