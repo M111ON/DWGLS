@@ -110,7 +110,7 @@ Next actions:
    gone - `BUB_POPS_FULL` (0x1E) makes popcount 4 valid and a non-one-hot nibble stays decodable.
    What is still missing is only a consumer that needs the ancestor path (the KV-zone return path).
 2. **saturn_ring in the suite** - needs CUDA include/lib in the group flags on Linux (Makefile is shared; today the override works).
-3. **concurrent_mdim** - bake `build/fieldA.bin` on Windows and copy it in; the serve tool that writes it is Windows-only.
+3. **concurrent_mdim** - FIXED 2026-12-12: the test now builds its own minimal GGUF field (`make_fixture` in `tests/test_concurrent_mdim_read.c`, 8 tensors + `kis.layout.body_off/fpos`) when `build/fieldA.bin` is absent, so it runs on any platform and the 1.87 GB `build/field*.bin` are no longer needed (they were deleted).
 4. **MoE selective scatter** - decide: streaming-only (commit charge + cold IO, #6353) or a custom MoE op for resident RSS.
 5. **BAKE-2** - still BLOCKED on owner order-1.
 6. Optional policy: adopt light-first at fine ring checkpoints (ladder probe proves it).

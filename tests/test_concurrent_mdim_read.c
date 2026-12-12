@@ -44,6 +44,67 @@ static void *worker(void *arg) {
     return NULL;
 }
 
+/* ── self-contained fixture ──────────────────────────────────────────────
+ * ไม่ง้อ build/fieldA.bin (676 MB ที่ bake จากโมเดล): เทสต์ต้องการแค่ GGUF ที่
+ * tensor i อยู่ที่ body_off + fpos[i] และมี kis.layout.body_off / kis.layout.fpos
+ * ใน KV section. เขียนไฟล์เล็กๆ เองด้วยเลขคณิตเดียวกับ gguf_open (align 32).
+ */
+#define FIX_NT 8
+static const uint32_t fix_elems[FIX_NT] = {64, 128, 256, 512, 1024, 2048, 4096, 8192};
+
+static void put_u32(uint8_t **p, uint32_t v) { memcpy(*p, &v, 4); *p += 4; }
+static void put_u64(uint8_t **p, uint64_t v) { memcpy(*p, &v, 8); *p += 8; }
+static void put_str(uint8_t **p, const char *s) {
+    uint64_t n = strlen(s);
+    put_u64(p, n);
+    memcpy(*p, s, (size_t)n);
+    *p += n;
+}
+
+static int make_fixture(const char *path) {
+    uint64_t fpos[FIX_NT], tot = 0;
+    for (int i = 0; i < FIX_NT; i++) { fpos[i] = tot; tot += (uint64_t)fix_elems[i] * 4u; }
+    size_t hdr = 4 + 4 + 8 + 8;
+    hdr += 8 + strlen("kis.layout.body_off") + 4 + 8;
+    hdr += 8 + strlen("kis.layout.fpos") + 4 + 4 + 8 + 8 * FIX_NT;
+    char nm[32];
+    for (int i = 0; i < FIX_NT; i++) {
+        snprintf(nm, sizeof nm, "t%d", i);
+        hdr += 8 + strlen(nm) + 4 + 8 + 4 + 8;
+    }
+    uint64_t body = (hdr + GGUF_ALIGN - 1u) / GGUF_ALIGN * GGUF_ALIGN;
+    uint8_t *buf = (uint8_t *)calloc(1, (size_t)(body + tot));
+    if (!buf) return -1;
+    uint8_t *p = buf;
+    put_u32(&p, GGUF_MAGIC);
+    put_u32(&p, 3);
+    put_u64(&p, FIX_NT);
+    put_u64(&p, 2);
+    put_str(&p, "kis.layout.body_off");
+    put_u32(&p, 10);                       /* GGUF_TYPE_UINT64 */
+    put_u64(&p, body);
+    put_str(&p, "kis.layout.fpos");
+    put_u32(&p, 9);                        /* GGUF_TYPE_ARRAY */
+    put_u32(&p, 10);
+    put_u64(&p, FIX_NT);
+    for (int i = 0; i < FIX_NT; i++) put_u64(&p, fpos[i]);
+    for (int i = 0; i < FIX_NT; i++) {
+        snprintf(nm, sizeof nm, "t%d", i);
+        put_str(&p, nm);
+        put_u32(&p, 1);                    /* n_dims */
+        put_u64(&p, fix_elems[i]);
+        put_u32(&p, 0);                    /* GGML_TYPE_F32 */
+        put_u64(&p, fpos[i]);
+    }
+    for (uint64_t b = 0; b < tot; b++) buf[body + b] = (uint8_t)(b * 7u + 3u);
+    FILE *f = fopen(path, "wb");
+    if (!f) { free(buf); return -1; }
+    size_t wrote = fwrite(buf, 1, (size_t)(body + tot), f);
+    fclose(f);
+    free(buf);
+    return wrote == (size_t)(body + tot) ? 0 : -1;
+}
+
 static uint64_t find_body_off(const uint8_t *base) {
     uint64_t n_kv; memcpy(&n_kv, base + 16, 8);
     const uint8_t *p = base + 24;
@@ -91,6 +152,16 @@ static void load_fpos(const uint8_t *base, uint64_t *fpos, int n) {
 
 int main(int argc, char **argv) {
     const char *path = (argc > 1) ? argv[1] : "build/fieldA.bin";
+    int made_fixture = 0;
+    FILE *probe = fopen(path, "rb");
+    if (probe) {
+        fclose(probe);
+    } else if (argc <= 1) {
+        path = "build/_mdim_read_fixture.gguf";
+        if (make_fixture(path) != 0) { printf("(cannot write fixture %s)\n", path); return 1; }
+        made_fixture = 1;
+        printf("(no build/fieldA.bin: using the self-contained fixture)\n");
+    }
     GGUFBox fld;
     if (gguf_box_open(&fld, path) != 0) { printf("(cannot open %s)\n", path); return 1; }
 
@@ -120,6 +191,7 @@ int main(int argc, char **argv) {
 
     free(fpos);
     gguf_box_close(&fld);
+    if (made_fixture) remove(path);
 
     printf("concurrent_mdim_read: %s (total fails=%d)\n", total_fails == 0 ? "PASS" : "FAIL", total_fails);
     return total_fails ? 1 : 0;
