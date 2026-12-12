@@ -50,6 +50,12 @@ Done (commits on this branch):
   solver: one monotone solution, but the transcription from the image fails its own
   14-times-each checksum, so it is reported as contingent. Two-lane (meet in the middle)
   costs 6.6M nodes vs 2.24M one-way, because the bottom has 27 entry points and the top has 1.
+- **DWGLS launcher** (`tools/dwgls_launcher.py` + `dwgls_launcher.html`): the owner's own
+  `I:/FGLS_new/fgls_launcher.py` pattern (one HTML page + a stdlib control plane) pointed at
+  `tesspack_server.exe` instead of llama-server. End to end verified: 18 packs scanned,
+  qwen2.5-0.5b pack on :8080 (ngl=0, ctx=2048), chat proxy answered (7 prompt tok, 24 gen,
+  prompt eval 9536 ms, gen 2496 ms), stop closed the port. This is the first UI that is
+  actually wired to the engine.
 - **bottom-up x hyper_jump** (owner direction 2026-12-12): the way back needs no reverse index at
   all - `hj3_jump` is a 6-cycle (24 orbits) and `hj4_jump` a 4-cycle (36 orbits), so the inverse of
   one step is just 5 (resp. 3) more applications of the same jump. Verified in
@@ -65,8 +71,11 @@ Next actions:
 2. Beam sparse codec: wire only where density is low (KV sparse frames, slot sets); never on
    dense weights.
 3. Elias-Fano: use for sparse slot sets below ~12% density; bitmap above.
-4. Local commits afa28c8 (spanning/ANN/nomic experiments) + b4c236c (magic square/puzzle) are
-   not pushed yet.
+4. **Engine as one artifact (parked by owner 2026-12-12, do after the mural)**: the launcher
+   exists (`tools/dwgls_launcher.py`), next is embedding the `.tesspack` at the end of the exe
+   (magic + `TPAK_OFF64` already support finding it) and folding the other verbs (`query`, `pack`)
+   into the same binary - the llamafile shape.
+5. All local commits are pushed as of 2026-12-12 (afa28c8/b4c236c and this session's).
 
 Gotchas:
 - `experiments/ann-vs-spanning-2026-12-10/build/` + `data/` are git-ignored (74 MB, regenerable);
