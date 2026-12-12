@@ -80,6 +80,14 @@ Ghost nearly vanishes with the full rotation group: the identity is structural, 
 index finishes it, no sort needed. Map cost grows 3x (9 projections instead of 3) but kills the
 permutation cost.
 
+## View-count scaling (beam_view_scaling.py, 2026-12-12)
+15 linear views on the same Q8_0 data (32,639 zones; views 10-15 are mixed planes of the kind a
+tesseract slice or a twisted dodeca face would add). Exactness: 3 views 3.5%, 9 views 72.7%,
+12 views 93.2%, 13 views 95.4%, 14 views 96.8%, 15 views 96.8% (saturated). Random sets track
+identically at every step. So 96% needs 14 views, not 48, and the last 3.2% is not reachable by
+adding views - it needs a stored index. Ambient dimension is irrelevant: every extra "face"
+(tesseract, dodeca twist, unfolded cylinder) is just another 2D linear form of (x, y, z).
+
 ## Next experiments (not started)
 1. On a real GGUF Q8_0 tensor: fill 10^3 cubes (see `collection/beam_addressing/
    beam_field_measure.c`) and count ambiguous switching components before vs after the
