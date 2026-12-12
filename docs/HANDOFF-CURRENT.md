@@ -50,6 +50,11 @@ Done (commits on this branch):
   solver: one monotone solution, but the transcription from the image fails its own
   14-times-each checksum, so it is reported as contingent. Two-lane (meet in the middle)
   costs 6.6M nodes vs 2.24M one-way, because the bottom has 27 entry points and the top has 1.
+- **bottom-up x hyper_jump** (owner direction 2026-12-12): the way back needs no reverse index at
+  all - `hj3_jump` is a 6-cycle (24 orbits) and `hj4_jump` a 4-cycle (36 orbits), so the inverse of
+  one step is just 5 (resp. 3) more applications of the same jump. Verified in
+  `tests/test_hyper_jump.c` (50/0). Consequence: `geo_bub` is NOT needed for the return path; it is
+  only needed if the KV zone ever asks "what is resident under this branch".
 
 Next actions:
 1. **NEXT (return point): Fourier/epicycle embedding mural** - draw embeddings as epicycle
