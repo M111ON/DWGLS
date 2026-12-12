@@ -1,0 +1,77 @@
+=== SEMANTIC SPANNING PROBE: anchor table as the bucket graph ===
+file I:/tools/ann/data/memcore/kv_anchors.bin
+anchors K=64 dim=768 ntrained=65699  (anch_load verified magic+FNV checksum)
+centroid L2: min 0.2236  mean 0.4862  max 0.8278  (ratio 3.70x, 2016 pairs)
+
+=== step-cost model: hop = one bucket lookup (O(dim), distance-independent)
+    -> steps is the operative cost; stretch is diagnostic only ===
+
+[family 0 knn6+MST] graph 384 edges, max degree 32
+  tree kruskal: 63 edges (need 63), connected 1
+  kruskal            mean   6.61 steps  max   15  mean stretch   3.73x  (pairs 2016)
+  tree onion(root 32): 63 edges, connected 1
+  onion (BFS)        mean   2.88 steps  max    5  mean stretch   2.10x  (pairs 2016)
+  tree snake(DFS): 63 edges, connected 1
+  snake (DFS)        mean   5.32 steps  max   13  mean stretch   4.41x  (pairs 2016)
+
+[family 1 knn16+MST] graph 1024 edges, max degree 61
+  tree kruskal: 63 edges (need 63), connected 1
+  kruskal            mean   6.61 steps  max   15  mean stretch   3.73x  (pairs 2016)
+  tree onion(root 32): 63 edges, connected 1
+  onion (BFS)        mean   2.03 steps  max    4  mean stretch   1.63x  (pairs 2016)
+  tree snake(DFS): 63 edges, connected 1
+  snake (DFS)        mean   2.03 steps  max    4  mean stretch   1.63x  (pairs 2016)
+
+[family 2 complete] graph 2016 edges, max degree 63
+  tree kruskal: 63 edges (need 63), connected 1
+  kruskal            mean   6.61 steps  max   15  mean stretch   3.73x  (pairs 2016)
+  tree onion(root 32): 63 edges, connected 1
+  onion (BFS)        mean   1.97 steps  max    2  mean stretch   1.60x  (pairs 2016)
+  tree snake(DFS): 63 edges, connected 1
+  snake (DFS)        mean   1.97 steps  max    2  mean stretch   1.60x  (pairs 2016)
+
+[family 3 bucket ring+MST] graph 64 edges, max degree 2
+  tree kruskal: 63 edges (need 63), connected 1
+  kruskal            mean  21.67 steps  max   63  mean stretch  19.45x  (pairs 2016)
+  tree onion(root 32): 63 edges, connected 1
+  onion (BFS)        mean  21.67 steps  max   63  mean stretch  20.90x  (pairs 2016)
+  tree snake(DFS): 63 edges, connected 1
+  snake (DFS)        mean  21.67 steps  max   63  mean stretch  19.38x  (pairs 2016)
+
+=== RECALL: register -> lock -> churn -> recall (family knn6+MST, 2000 epochs) ===
+epoch-0 tree: 63 edges (need 63), connected 1, hash 7cb1e26f027a0f54
+register: 64 pairs, 64 keys, mean 6 steps max 12; locked edges 57 (90.5% of tree)
+control (NOT locked): 64 pairs, 64 keys, mean 6 steps
+churn: 179 flips applied / 2000 epochs; tree 63 edges, connected 1, hash 669c4a3028107a86
+recall locked  : valid 64  stale-invalid 0  misdirected 0  (of 64)
+recall control : valid 54  stale-invalid 10  (of 64)
+locked edges intact after churn: 57 / 57 (bad 0)
+
+registry: 32 totems written, locks now 48 (retired half)
+churn after retire: 89 flips; tree 63 edges, connected 1
+registry replay: old key valid 20 / stale 12 ; re-route from registry valid 32, END correct 32 (of 32)
+
+bonds (pointer pairs as extra route edges, tree from the churned state):
+   0 bonds: mean 6.80 steps over 2016 pairs
+   8 bonds: mean 4.99 steps over 2016 pairs
+  16 bonds: mean 4.55 steps over 2016 pairs
+  32 bonds: mean 3.81 steps over 2016 pairs
+
+lock saturation (knn6 tree, 1000 epochs each):
+  routes   locked   share    flips/1000
+  8        27       42.9    % 404
+  16       38       60.3    % 296
+  32       50       79.4    % 186
+  64       57       90.5    % 88
+
+invariants: tree 63 edges (need 63) OK · connected OK · locked intact OK · misdirected OK(0 by construction)
+replay determinism: hash 2804894daba652ed == 2804894daba652ed IDENTICAL (flips 1016 / 1016)
+
+=== WIRE: state card (LIXEntry) -> totem route -> KV base (KVCB/KVD) -> recall ===
+register: 32 routes locked, 32 cards, 194071 payload bytes; totems saved OK
+churn: 502 flips; 16 locks retired; tree 63 edges, connected 1
+recall from files: 32 totems loaded, 32 cards replayed (CRC-32 checked)
+  route replay : valid 22 (END ok 22) · stale 10 · re-routed from registry 10
+  state chain  : card 32 · base verified 32 · suffix reapplied 32 · live byte-exact 32 (of 32)
+tamper base byte: kvcb_load ACCEPTS (no internal checksum) · base hash MISMATCH · verdict REFUSED by card layer (correct)
+tamper suffix token: live hash MISMATCH · verdict REFUSED by live hash (correct)
