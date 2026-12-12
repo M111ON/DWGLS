@@ -3,7 +3,7 @@
 > Fixed entry point for any session / any platform. Overwrite at the end of each session.
 > Do NOT search the repo to find state — this file IS the state. Read only the links you need.
 
-updated: 2026-12-12  ·  repo: I:\DWGLS-native-fs  ·  branch: feat/geo-native-fs  ·  HEAD: b4c236c (local, not pushed)
+updated: 2026-12-12  ·  repo: I:\DWGLS-native-fs  ·  branch: feat/geo-native-fs  ·  HEAD: 7a7f065 (+ the commit of this session, local, not pushed)
 <!-- claims:start -->
 ## Session claims (parallel agents) — a claim only blocks its own task
 | agent | claimed (UTC) | ttl h | task |
@@ -41,6 +41,15 @@ Done (commits on this branch):
   frame LOCKED as index (2-faces are the level 2D and 4D share; the rotate view is the frustum
   2x2 > 4x4 > 16x16 = exponents 2,4,8, i.e. 256 = 16x16 is the grid config that needs no twin);
   Fan24 = CRT (24 = 8x3); the pent spiral lives on a sphere, where 5-fold is allowed.
+- **Sankaku + pyramid** (`docs/SANKAKU-PYRAMID-2026-12-12.md`, `experiments/sankaku-2026-12-11/puzzle/`
+  + `experiments/pyramid-path-2026-12-12/`): the 27^3 vs 144^2 clue gap is the S support,
+  not the dimension (H(S) = 12.98 / 13.01 / 15.89 / 16.70 for 144^2 / 12^4 / 20^4 / 27^3; in
+  2D S = cross^2 is a perfect square 100% of the time, which caps the support at n^2). A
+  labelled clue beats an unlabelled one by log2(multiplicity) (E[m] 586 -> 41,735 from 6^2
+  to 8^3), and at k=5 three labelled clues solve the puzzle exactly. Pyramid Path 1-27
+  solver: one monotone solution, but the transcription from the image fails its own
+  14-times-each checksum, so it is reported as contingent. Two-lane (meet in the middle)
+  costs 6.6M nodes vs 2.24M one-way, because the bottom has 27 entry points and the top has 1.
 
 Next actions:
 1. **NEXT (return point): Fourier/epicycle embedding mural** - draw embeddings as epicycle
@@ -92,6 +101,9 @@ Done (all pushed, HEAD f3c7ed1):
 
 Next actions:
 1. **WIRE-A `geo_bub`** - parked for a KV-zone use (owner 2026-12-11); no honest serve consumer (card rev 3).
+   Update 2026-12-12: the old blocker (internal node with all 4 children cannot be represented) is
+   gone - `BUB_POPS_FULL` (0x1E) makes popcount 4 valid and a non-one-hot nibble stays decodable.
+   What is still missing is only a consumer that needs the ancestor path (the KV-zone return path).
 2. **saturn_ring in the suite** - needs CUDA include/lib in the group flags on Linux (Makefile is shared; today the override works).
 3. **concurrent_mdim** - bake `build/fieldA.bin` on Windows and copy it in; the serve tool that writes it is Windows-only.
 4. **MoE selective scatter** - decide: streaming-only (commit charge + cold IO, #6353) or a custom MoE op for resident RSS.
