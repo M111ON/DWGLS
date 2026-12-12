@@ -56,3 +56,9 @@ totem detectable instead of silently wrong.
 
 - Re-run with a large anchor set (K >= 512) so hop distance has resolution.
 - Try re-anchor on an explicit epoch bump and measure hops after it.
+
+## Parked (owner, 2026-12-12)
+
+Owner verdict after the first run: not worth continuing - the expectation was that
+everything moves, and the retrain result (54.8%) confirms it. Reopen only on request
+(large-K setup or an explicit anchor-epoch design).
