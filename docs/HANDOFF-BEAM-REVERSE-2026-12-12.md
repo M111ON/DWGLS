@@ -35,15 +35,21 @@ zones. E = cells passing all projections (E == S proves unique recovery; ghost =
 
 | views | exact zones | ghost/active |
 |---|---|---|
-| weights, 3 views | 1.2% | 1.636 |
-| weights + diagonal (x+y, z) | 15.6% | 0.684 |
-| random sets, 3 views | 1.1% | 1.638 |
-| random sets + diagonal | 16.1% | 0.684 |
+| weights, 3 views | 12.7% | 1.721 |
+| weights + diagonal (x+y, z) | 34.2% | 0.929 |
+| random sets, 3 views | 13.0% | 1.762 |
+| random sets + diagonal | 34.0% | 0.956 |
 
-Findings: weights recover exactly as badly as random sets (the cube layout carries no
-structure to exploit); 3 views recover almost nothing; one diagonal view cuts ghost by 58%
-and lifts exactness to ~16% - better, still not enough alone. Note E==S is sufficient, not
+(21,206 zones over all 13 Q8_0 tensors of Qwen2.5-0.5B-Instruct-Q8_0-Q4_K_M-bake; the single-tensor
+output.weight run gave 1.2%/15.6% - smaller tensors recover better because zones are smaller.)
+
+Findings: weights recover exactly as badly as random sets of the same size (recoverability is
+set by zone size alone, not by weight structure); 3 views recover little; one diagonal view cuts
+ghost ~46% and doubles exactness - better, still not enough alone. Note E==S is sufficient, not
 necessary, so true exactness is somewhat higher than the table.
+
+MoE models on disk (huihui-moe-1b, LFM2.5-8B-A1B) are Q4_K/Q6_K only - no Q8_0 tensor, so the
+probe cannot read them without a K-quant dequantizer (not written from memory; needs a reference).
 
 ## Next experiments (not started)
 1. On a real GGUF Q8_0 tensor: fill 10^3 cubes (see `collection/beam_addressing/

@@ -110,37 +110,36 @@ def measure(S, views):
 # ---- main ---------------------------------------------------------------
 f, tensors, data_start = open_gguf(PATH)
 q8 = [(n, d, o) for (n, d, t, o) in tensors if t == 8 and len(d) == 2]
-name, dims, off = max(q8, key=lambda t: t[1][0] * t[1][1])
-print(f"tensor: {name} {dims}")
 
 BLOCK = 34  # f16 d + 32 int8
-f.seek(data_start + off)
-n_blocks = min(MAX_BLOCKS, dims[0] * dims[1] // 32)
-
-cells = []
-for _ in range(n_blocks):
-    raw = f.read(BLOCK)
-    w = struct.unpack("<32b", raw[2:])
-    cells.extend((v + 128) >> 4 for v in w)
-
 stats = {"w3": [], "w4": [], "rand3": [], "rand4": []}
-cubes = len(cells) // N_CELLS
 rng = random.Random(20736)
-for c in range(cubes):
-    chunk = cells[c * N_CELLS:(c + 1) * N_CELLS]
-    zones = [set() for _ in range(16)]
-    for pos, zone in enumerate(chunk):
-        zones[zone].add(pos)  # pos is already a 10^3 cell index
-    for S in zones:
-        if not S:
-            continue
-        stats["w3"].append((len(S), measure(S, 3)))
-        stats["w4"].append((len(S), measure(S, 4)))
-        R = set(rng.sample(range(N_CELLS), len(S)))
-        stats["rand3"].append((len(S), measure(R, 3)))
-        stats["rand4"].append((len(S), measure(R, 4)))
+for name, dims, off in q8:
+    f.seek(data_start + off)
+    n_blocks = min(MAX_BLOCKS, dims[0] * dims[1] // 32)
+    cells = []
+    for _ in range(n_blocks):
+        raw = f.read(BLOCK)
+        w = struct.unpack("<32b", raw[2:])
+        cells.extend((v + 128) >> 4 for v in w)
 
-print(f"cubes: {cubes}, zones measured: {len(stats['w3'])}")
+    cubes = len(cells) // N_CELLS
+    for c in range(cubes):
+        chunk = cells[c * N_CELLS:(c + 1) * N_CELLS]
+        zones = [set() for _ in range(16)]
+        for pos, zone in enumerate(chunk):
+            zones[zone].add(pos)  # pos is already a 10^3 cell index
+        for S in zones:
+            if not S:
+                continue
+            stats["w3"].append((len(S), measure(S, 3)))
+            stats["w4"].append((len(S), measure(S, 4)))
+            R = set(rng.sample(range(N_CELLS), len(S)))
+            stats["rand3"].append((len(S), measure(R, 3)))
+            stats["rand4"].append((len(S), measure(R, 4)))
+    print(f"tensor: {name} {dims} cubes so far: {cubes}")
+
+print(f"zones measured: {len(stats['w3'])}")
 for key, label in (("w3", "weights 3 views"), ("w4", "weights +diag"),
                    ("rand3", "random 3 views"), ("rand4", "random +diag")):
     v = stats[key]
