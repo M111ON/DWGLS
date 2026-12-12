@@ -1,30 +1,31 @@
 """beam_reverse_probe.py - how well can the 3 projections recover a real cube?
 
 Reuses the original scheme from collection/beam_addressing/beam_field_measure.c:
-every 1000 Q8_0 weights fill one 10x10x10 cube; zone = (w+128)>>4 (16 zones);
-each zone is a binary set S in the cube. Measure per zone:
+every 1000 weights fill one 10x10x10 cube; zone = (code+128)>>4 (16 zones) where
+code is the int8 weight code; each zone is a binary set S in the cube. Measure per zone:
   |S|                     active cells
   |E3|                    cells passing all 3 projections (xy, xz, yz)
   |E4|                    same with the 4th diagonal view (x+y, z)
-  ghost3 = |E3|-|S|       over-reconstruction (E3 == S proves unique recovery)
-  ghost4 = |E4|-|S|
-Aggregate: share of zones with ghost==0, mean ghost per active cell.
+  ghost = |E|-|S|        over-reconstruction (E == S proves unique recovery)
+Aggregate by tensor family: share of zones with ghost==0, ghost per active cell.
 Compression-trap check: same numbers on uniform random sets of equal size.
+
+Reads Q8_0 (int8 codes as stored) and F16 (quantized per 32 like Q8_0 first).
 """
 import struct
 import sys
 import random
+from collections import defaultdict
 
 DIM = 10
 N_CELLS = DIM * DIM * DIM
 PATH = sys.argv[1] if len(sys.argv) > 1 else r"I:\model\Qwen2.5-0.5B-Instruct-Q8_0.gguf"
-MAX_BLOCKS = 3200  # 100 cubes
+MAX_BLOCKS = 3200  # per tensor
 
 
 # ---- minimal GGUF reader -------------------------------------------------
 def _rd(f, fmt):
-    sz = struct.calcsize(fmt)
-    return struct.unpack(fmt, f.read(sz))
+    return struct.unpack(fmt, f.read(struct.calcsize(fmt)))
 
 
 def _string(f):
@@ -81,9 +82,8 @@ def coords(c):
 
 
 def extended(S, views):
-    """cells passing every projection of S (2 or 3 pair views; 4th = diagonal)."""
-    Pxy, Pxz, Pyz = set(), set(), set()
-    Pd = set()
+    """cells passing every projection of S (3 pair views; 4th = diagonal)."""
+    Pxy, Pxz, Pyz, Pd = set(), set(), set(), set()
     for c in S:
         x, y, z = coords(c)
         Pxy.add((x, y))
@@ -103,47 +103,92 @@ def extended(S, views):
 
 
 def measure(S, views):
-    E = extended(S, views)
-    return len(E) - len(S)
+    return len(extended(S, views)) - len(S)
+
+
+# ---- tensor -> zone codes ------------------------------------------------
+def _q8_codes(f, n_weights):
+    out = []
+    for _ in range(min(n_weights, MAX_BLOCKS * 32) // 32):
+        raw = f.read(34)  # f16 d + 32 int8
+        out.extend(struct.unpack("<32b", raw[2:]))
+    return out
+
+
+def _f16_codes(f, n_weights):
+    """quantize F16 to int8 per 32 like llama's Q8_0 (d = amax/127)."""
+    out = []
+    n = min(n_weights, MAX_BLOCKS * 32)
+    vals = struct.unpack(f"<{n}h", f.read(2 * n))
+    for b in range(0, n, 32):
+        block = vals[b:b + 32]
+        amax = max(abs(v) for v in block) or 1
+        d = amax / 127.0
+        for v in block:
+            q = round(v / d)
+            out.append(max(-127, min(127, q)))
+    return out
+
+
+def family(name):
+    if "token_embd" in name:
+        return "token_embd"
+    if "output" in name:
+        return "output"
+    if "_exps" in name or "expert" in name and "shexp" not in name:
+        return "expert"
+    if "shexp" in name:
+        return "shared_expert"
+    if "attn" in name:
+        return "attn"
+    if "ffn" in name:
+        return "ffn_other"
+    return "other"
 
 
 # ---- main ---------------------------------------------------------------
 f, tensors, data_start = open_gguf(PATH)
-q8 = [(n, d, o) for (n, d, t, o) in tensors if t == 8 and len(d) == 2]
-
-BLOCK = 34  # f16 d + 32 int8
-stats = {"w3": [], "w4": [], "rand3": [], "rand4": []}
 rng = random.Random(20736)
-for name, dims, off in q8:
-    f.seek(data_start + off)
-    n_blocks = min(MAX_BLOCKS, dims[0] * dims[1] // 32)
-    cells = []
-    for _ in range(n_blocks):
-        raw = f.read(BLOCK)
-        w = struct.unpack("<32b", raw[2:])
-        cells.extend((v + 128) >> 4 for v in w)
+agg = defaultdict(lambda: {"w3": [], "w4": [], "r3": [], "r4": []})
 
-    cubes = len(cells) // N_CELLS
-    for c in range(cubes):
-        chunk = cells[c * N_CELLS:(c + 1) * N_CELLS]
+for name, dims, tt, off in tensors:
+    if tt not in (8, 1) or len(dims) < 2:
+        continue
+    n_weights = 1
+    for d in dims:
+        n_weights *= d
+    f.seek(data_start + off)
+    codes = _q8_codes(f, n_weights) if tt == 8 else _f16_codes(f, n_weights)
+    fam = agg[family(name)]
+    for c in range(len(codes) // N_CELLS):
+        chunk = codes[c * N_CELLS:(c + 1) * N_CELLS]
         zones = [set() for _ in range(16)]
-        for pos, zone in enumerate(chunk):
-            zones[zone].add(pos)  # pos is already a 10^3 cell index
+        for pos, code in enumerate(chunk):
+            zones[(code + 128) >> 4].add(pos)
         for S in zones:
             if not S:
                 continue
-            stats["w3"].append((len(S), measure(S, 3)))
-            stats["w4"].append((len(S), measure(S, 4)))
+            fam["w3"].append((len(S), measure(S, 3)))
+            fam["w4"].append((len(S), measure(S, 4)))
             R = set(rng.sample(range(N_CELLS), len(S)))
-            stats["rand3"].append((len(S), measure(R, 3)))
-            stats["rand4"].append((len(S), measure(R, 4)))
-    print(f"tensor: {name} {dims} cubes so far: {cubes}")
+            fam["r3"].append((len(S), measure(R, 3)))
+            fam["r4"].append((len(S), measure(R, 4)))
 
-print(f"zones measured: {len(stats['w3'])}")
-for key, label in (("w3", "weights 3 views"), ("w4", "weights +diag"),
-                   ("rand3", "random 3 views"), ("rand4", "random +diag")):
-    v = stats[key]
-    exact = sum(1 for _, g in v if g == 0)
-    tot_s = sum(s for s, _ in v)
-    tot_g = sum(g for _, g in v)
-    print(f"  {label:16s}: exact {exact / len(v):6.1%}  ghost/active {tot_g / tot_s:6.3f}")
+print(f"{'family':14s} {'zones':>6s} | {'w3 exact':>8s} {'ghost':>6s} | {'w4 exact':>8s} {'ghost':>6s} | "
+      f"{'rand3 exact':>11s} {'ghost':>6s} | {'rand4 exact':>11s} {'ghost':>6s}")
+for fam, st in sorted(agg.items()):
+    v3, v4, r3, r4 = st["w3"], st["w4"], st["r3"], st["r4"]
+    if not v3:
+        continue
+
+    def stats(v):
+        exact = sum(1 for _, g in v if g == 0) / len(v)
+        ghost = sum(g for _, g in v) / max(1, sum(s for s, _ in v))
+        return exact, ghost
+
+    e3, g3 = stats(v3)
+    e4, g4 = stats(v4)
+    f3, h3 = stats(r3)
+    f4, h4 = stats(r4)
+    print(f"{fam:14s} {len(v3):6d} | {e3:8.1%} {g3:6.2f} | {e4:8.1%} {g4:6.2f} | "
+          f"{f3:11.1%} {h3:6.2f} | {f4:11.1%} {h4:6.2f}")

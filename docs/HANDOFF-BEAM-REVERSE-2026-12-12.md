@@ -51,6 +51,17 @@ necessary, so true exactness is somewhat higher than the table.
 MoE models on disk (huihui-moe-1b, LFM2.5-8B-A1B) are Q4_K/Q6_K only - no Q8_0 tensor, so the
 probe cannot read them without a K-quant dequantizer (not written from memory; needs a reference).
 
+nomic-embed-text-v2-moe.f16.gguf (I:\models-test, F16 quantized per 32 like Q8_0, expert tensors are
+3D [3072,768,8]) - per family, weights vs random baseline:
+  attn    9797 zones: 21.8/33.7% exact vs 22.1/32.7% random (3/4 views)
+  expert  9582 zones: 20.5/31.3% vs 20.6/29.8%
+  ffn     9627 zones: 21.0/31.0% vs 21.0/30.4%
+  output  9094 zones: 17.8/24.4% vs 17.5/23.4%
+  embd     864 zones: 26.7/36.6% vs 26.0/35.5%
+Expert weights recover no better than random sets either: MoE is no different from dense here.
+CONCLUSION: recoverability is governed by set size alone; weight structure buys nothing on the
+reverse path. Only extra views (or a stored switching index) reduce ambiguity.
+
 ## Next experiments (not started)
 1. On a real GGUF Q8_0 tensor: fill 10^3 cubes (see `collection/beam_addressing/
    beam_field_measure.c`) and count ambiguous switching components before vs after the
