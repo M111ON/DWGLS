@@ -3,12 +3,63 @@
 > Fixed entry point for any session / any platform. Overwrite at the end of each session.
 > Do NOT search the repo to find state — this file IS the state. Read only the links you need.
 
-updated: 2026-12-11  ·  repo: I:\DWGLS-native-fs  ·  branch: feat/geo-native-fs  ·  HEAD: f3c7ed1 (pushed)
+updated: 2026-12-12  ·  repo: I:\DWGLS-native-fs  ·  branch: feat/geo-native-fs  ·  HEAD: b4c236c (local, not pushed)
 <!-- claims:start -->
 ## Session claims (parallel agents) — a claim only blocks its own task
 | agent | claimed (UTC) | ttl h | task |
 |---|---|---|---|
 <!-- claims:end -->
+
+## Session 2026-12-12 (beam reverse · sparse codec · structure talks)
+
+**State in one line:** beam multi-view reverse work closed as a sparse codec (not a dense
+compressor); a long structure session produced verified arithmetic links; the next piece of
+work is the **Fourier/epicycle embedding mural**.
+
+Done (commits on this branch):
+- **Beam reverse** (`experiments/beam-revival-2026-09-30/projection_ambiguity.py`,
+  `beam_reverse_probe.py`, `beam_views_probe.py`, `beam_view_scaling.py`, `beam_roundtrip.py`,
+  `kv_frames_probe.py`; handoff `docs/HANDOFF-BEAM-REVERSE-2026-12-12.md`):
+  3 projections are ambiguous by parity (A={000,011,101,110} and B={111,100,010,001} project
+  identically); real Q8_0 weights restore only 1.2% exactly with 3 views (random data 1.1%);
+  the 4th diagonal view lifts it to 15.6% and cuts ghost cells 58%; 36 cubes give only **9
+  distinct views** (72.8% exact, ghosts 0.03); 14 views reach 96.8%; a full roundtrip codec is
+  lossless (0 mismatches) but 1.85x on dense weights -> it is a **sparse** codec: 5.7x at 0.5%,
+  4x at 1%, 2.3x at 10%, break-even ~28-30% density; spatial structure adds nothing. Temporal KV
+  zero-pattern does not lock across tokens (Jaccard 0.003) -> append-only, not frame similarity.
+- **Succinct probe** (`experiments/succinct-field-2026-12-12/`, `docs/SUCCINCT-FIELD-2026-12-12.md`):
+  Elias-Fano over stride-37 slot sets is lossless and 76x under a bitmap at 0.1%, 0 bits for
+  full-capo holes; bitmap wins above ~12%.
+- **Most-perfect 144**: parked (`docs/HANDOFF-MP144-2026-12-12.md`); the n=4 example passes
+  most-perfect but fails point-reflection antipodal sums -> the two properties are independent.
+- **Structure talks** (verified arithmetic, no new code): 162-128=34=2x17, 162-144=18,
+  144-128=16 (x2=32 -> the 8:9 dual-lane ratio); cell 144 = 4x4 x 3x3 = 2^4 x 3^2 and
+  20736 = 2^8 x 3^4 (the reason a base-3 tower carries the digital-sum-9 invariant that base 2
+  cannot); 1..11 paired k<->12-k (with 0/12 and the fixed point 6) sums to 24 = a mod-13
+  involution, 13 levels -> 625 = 5^4 cells; 2D->4D tesseract reshape: hexagram+6 rhombus
+  subdivided = 24 triangles, two sets = 48 = the 24 square faces triangulated, with the 3D
+  frame LOCKED as index (2-faces are the level 2D and 4D share; the rotate view is the frustum
+  2x2 > 4x4 > 16x16 = exponents 2,4,8, i.e. 256 = 16x16 is the grid config that needs no twin);
+  Fan24 = CRT (24 = 8x3); the pent spiral lives on a sphere, where 5-fold is allowed.
+
+Next actions:
+1. **NEXT (return point): Fourier/epicycle embedding mural** - draw embeddings as epicycle
+   chains (DFT radii + phases) into a magic-context-style mural PNG. See the note
+   "Embedding mural via Fourier/epicycle descriptors" and `docs/SPECTRAL-SIGNATURE-2026-12-11`.
+   Magnitude is an observer only (it did not beat random projections for routing), so the
+   mural is a display/observability layer, not a routing gain.
+2. Beam sparse codec: wire only where density is low (KV sparse frames, slot sets); never on
+   dense weights.
+3. Elias-Fano: use for sparse slot sets below ~12% density; bitmap above.
+4. Local commits afa28c8 (spanning/ANN/nomic experiments) + b4c236c (magic square/puzzle) are
+   not pushed yet.
+
+Gotchas:
+- `experiments/ann-vs-spanning-2026-12-10/build/` + `data/` are git-ignored (74 MB, regenerable);
+  only FINDINGS.md + scripts are committed.
+- Another workstream has uncommitted edits in `.agents/rules.md`, `AGENTS.md`,
+  `tools/handoff.py` (claims feature) - do not stage them as yours.
+- PowerShell here: `head` is not a command; use `Select-Object -First N`.
 
 ## Session 2026-12-11 (Colab T4 · delegated experiments · wiring)
 
