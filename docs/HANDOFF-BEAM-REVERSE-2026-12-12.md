@@ -28,6 +28,23 @@ Status: parked. No consumer yet - this is an experiment, not a wired primitive.
   the reconstructed weights. Quotient by equal values first, then store the resolution of the
   remaining switching components as a small index instead of sorting.
 
+## Measured 2026-12-12 - real weights (`beam_reverse_probe.py`)
+Ran the original zone scheme (beam_field_measure.c: 1000 weights per cube, zone =
+high nibble of w+128) on `output.weight` of Qwen2.5-0.5B-Instruct-Q8_0: 102 cubes, 1632
+zones. E = cells passing all projections (E == S proves unique recovery; ghost = |E| - |S|).
+
+| views | exact zones | ghost/active |
+|---|---|---|
+| weights, 3 views | 1.2% | 1.636 |
+| weights + diagonal (x+y, z) | 15.6% | 0.684 |
+| random sets, 3 views | 1.1% | 1.638 |
+| random sets + diagonal | 16.1% | 0.684 |
+
+Findings: weights recover exactly as badly as random sets (the cube layout carries no
+structure to exploit); 3 views recover almost nothing; one diagonal view cuts ghost by 58%
+and lifts exactness to ~16% - better, still not enough alone. Note E==S is sufficient, not
+necessary, so true exactness is somewhat higher than the table.
+
 ## Next experiments (not started)
 1. On a real GGUF Q8_0 tensor: fill 10^3 cubes (see `collection/beam_addressing/
    beam_field_measure.c`) and count ambiguous switching components before vs after the
