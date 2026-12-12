@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DWGLS Launcher</title>
+<style>
+:root{--bg:#0a0a0f;--sf:#12121a;--card:#1a1a24;--bd:#2a2a3a;--tx:#e8e8f0;--mu:#8888a0;--ac:#4a9eff;--ok:#3ddc84;--er:#ff5252;--wn:#ffb74d}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:system-ui,sans-serif;background:var(--bg);color:var(--tx);min-height:100vh}
+.app{max-width:1100px;margin:0 auto;padding:20px;display:flex;flex-direction:column;gap:16px}
+.hd{display:flex;align-items:center;justify-content:space-between;padding-bottom:12px;border-bottom:1px solid var(--bd)}
+.hd h1{font-size:18px}.hd h1 span{color:var(--ac)}
+.pill{font-size:12px;padding:4px 12px;border-radius:20px;border:1px solid var(--bd);color:var(--mu)}
+.pill.on{color:var(--ok);border-color:var(--ok)}.pill.off{color:var(--mu)}
+.grid{display:grid;grid-template-columns:340px 1fr;gap:16px}
+@media(max-width:900px){.grid{grid-template-columns:1fr}}
+.card{background:var(--sf);border:1px solid var(--bd);border-radius:10px;padding:16px}
+.t{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:1px;color:var(--mu);margin-bottom:10px}
+label{font-size:11px;color:var(--mu);display:block;margin:8px 0 4px}
+select,input[type=text],input[type=number]{width:100%;padding:8px 10px;background:#0e0e16;border:1px solid var(--bd);border-radius:6px;color:var(--tx);font-size:13px}
+select:focus,input:focus{outline:none;border-color:var(--ac)}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.btn{padding:10px 14px;border:1px solid var(--bd);border-radius:6px;background:var(--card);color:var(--tx);font-size:13px;cursor:pointer}
+.btn:hover{border-color:var(--ac)}
+.btn.pri{background:var(--ac);border-color:var(--ac);color:#fff;font-weight:600;width:100%;margin-top:12px}
+.btn.pri:hover{background:#5aa8ff}
+.btn.dan{color:var(--er);width:100%;margin-top:8px}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.links{margin-top:10px;font-size:12px;display:flex;gap:12px;flex-wrap:wrap}
+.links a{color:var(--ac);text-decoration:none}.links a:hover{text-decoration:underline}
+#chat{height:380px;overflow-y:auto;background:#0e0e16;border-radius:6px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:85%;padding:8px 12px;border-radius:8px;font-size:13px;line-height:1.5;white-space:pre-wrap}
+.msg.u{align-self:flex-end;background:#1c3a5e}
+.msg.a{align-self:flex-start;background:var(--card);border:1px solid var(--bd)}
+.msg.sys{align-self:center;color:var(--mu);font-size:11px}
+.cin{display:flex;gap:8px;margin-top:10px}
+.cin input{flex:1}
+.log{background:#0e0e16;border-radius:6px;padding:10px;font-family:monospace;font-size:11px;max-height:150px;overflow-y:auto;color:var(--mu);margin-top:10px;white-space:pre-wrap}
+.st{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:10px}
+.st div{background:var(--card);border-radius:6px;padding:8px;text-align:center}
+.st b{display:block;font-size:15px;font-family:monospace}.st span{font-size:9px;color:var(--mu);text-transform:uppercase}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="hd"><h1><span>DWGLS</span> Launcher</h1><div class="pill off" id="pill">● stopped</div></div>
+  <div class="grid">
+    <div class="card">
+      <div class="t">Pack + Options</div>
+      <label>Pack (.tesspack)</label><select id="model"><option>loading…</option></select>
+      <div class="row">
+        <div><label>GPU layers (TESS_NGPU)</label><input type="number" id="ngl" value="99"></div>
+        <div><label>Context (TESS_CTX)</label><input type="number" id="ctx" value="4096"></div>
+      </div>
+      <div class="row">
+        <div><label>Port</label><input type="number" id="port" value="8080"></div>
+        <div><label>Batch (TESS_BATCH)</label><input type="number" id="threads" value="512"></div>
+      </div>
+      <button class="btn pri" id="btnStart" onclick="start()">▶ Start</button>
+      <button class="btn dan" id="btnStop" onclick="stop()" disabled>■ Stop</button>
+      <div class="st">
+        <div><b id="sModel">—</b><span>pack</span></div>
+        <div><b id="sPort">—</b><span>port</span></div>
+        <div><b id="sUp">—</b><span>uptime</span></div>
+        <div><b id="sHp">—</b><span>ready</span></div>
+      </div>
+      <div class="links"><a id="lnkUI" href="#" target="_blank">engine endpoint ↗</a><a href="#" onclick="showLog();return false">server log</a></div>
+      <div class="log" id="log" style="display:none"></div>
+    </div>
+    <div class="card">
+      <div class="t">Chat — test the running pack</div>
+      <div class="cin" style="margin-bottom:8px"><input type="text" id="sys" value="Always reply in English. Be concise."></div>
+      <div id="chat"><div class="msg sys">Press Start, then chat here. The engine is tesspack_server (OpenAI-compatible).</div></div>
+      <div class="cin"><input type="text" id="qin" placeholder="Type a message… (Enter to send)"><button class="btn" onclick="send()">Send</button></div>
+    </div>
+  </div>
+</div>
+<script>
+const $=s=>document.querySelector(s);
+let hist=[];
+async function api(m,p,d){const r=await fetch('/api/'+p,{method:m,headers:{'Content-Type':'application/json'},body:d?JSON.stringify(d):undefined});return r.json()}
+async function loadModels(){const r=await api('GET','packs');if(!r.ok)return;const s=$('#model');s.innerHTML='';r.packs.forEach(m=>{const o=document.createElement('option');o.value=m.path;o.textContent=`${m.name} (${m.mb}MB)`;s.appendChild(o)})}
+async function refresh(){const r=await api('GET','status');const p=$('#pill');if(r.running){p.textContent='● running';p.className='pill on';$('#btnStart').disabled=true;$('#btnStop').disabled=false;$('#sModel').textContent=(r.pack||'').split(/[\\/]/).pop().slice(0,14);$('#sPort').textContent=r.port;$('#sUp').textContent=Math.round(r.uptime_s||0)+'s';$('#sHp').textContent=r.ready?'✓':'…';$('#lnkUI').href=r.ui}else{p.textContent='● stopped';p.className='pill off';$('#btnStart').disabled=false;$('#btnStop').disabled=true;$('#sModel').textContent='—';$('#sPort').textContent='—';$('#sUp').textContent='—';$('#sHp').textContent='—'}}
+async function start(){const d={pack:$('#model').value,ngl:+$('#ngl').value,ctx:+$('#ctx').value,batch:+$('#threads').value,port:+$('#port').value};sys('Starting '+d.pack.split(/[\\/]/).pop()+' …');const r=await api('POST','start',d);sys(r.ok?('✓ up at '+r.ui):('✗ '+(r.error||'failed')+(r.log?'\n'+r.log:'')));refresh()}
+async function stop(){await api('POST','stop');sys('Stopped.');refresh()}
+function sys(t){const d=document.createElement('div');d.className='msg sys';d.textContent=t;$('#chat').appendChild(d);$('#chat').scrollTop=1e6}
+function bubble(who,t,cls){const d=document.createElement('div');d.className='msg '+cls;d.textContent=(who?who+': ':'')+t;$('#chat').appendChild(d);$('#chat').scrollTop=1e6;return d}
+async function send(){const inp=$('#qin'),q=inp.value.trim();if(!q)return;inp.value='';bubble('you',q,'u');hist.push({role:'user',content:q});const w=bubble('','…','a');try{
+  const sys=$('#sys').value.trim();
+  const msgs=(sys?[{role:'system',content:sys}]:[]).concat(hist);
+  const r=await api('POST','chat',{messages:msgs,max_tokens:500});
+  if(r.ok){const m=r.data.choices[0].message;const t=(m.content||'').trim()||'(empty)';w.textContent=t;hist.push({role:'assistant',content:t})}else w.textContent='✗ '+(r.error||'failed')}catch(e){w.textContent='✗ '+e.message}$('#chat').scrollTop=1e6}
+async function showLog(){const el=$('#log');el.style.display=el.style.display=='none'?'':'none';if(el.style.display!='none'){const r=await (await fetch('/api/log?n=60')).json();el.textContent=(r.lines||[]).join('\n')}}
+$('#qin').addEventListener('keydown',e=>{if(e.key=='Enter')send()});
+loadModels();refresh();setInterval(refresh,5000);
+</script>
+</body>
+</html>
