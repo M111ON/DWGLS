@@ -62,6 +62,24 @@ Expert weights recover no better than random sets either: MoE is no different fr
 CONCLUSION: recoverability is governed by set size alone; weight structure buys nothing on the
 reverse path. Only extra views (or a stored switching index) reduce ambiguity.
 
+## 36-cube rotation group pins the reverse identity (2026-12-12)
+Owner's framing: base does not matter - the piles are just labels so everything overlays; the
+who-is-who identity on the reverse should be carried by the 36 cubes (6 face origins x 6
+face-aligned rotations), not by a sort. Up to symmetry the 36 cubes give exactly 9 distinct
+projections: 3 axis pairs + 6 signed diagonals (x±y,z), (x±z,y), (y±z,x). Measured with
+beam_views_probe.py on the Q8_0 tensors of Qwen2.5-0.5B (1000 blocks each), weights vs random:
+
+| views | exact | ghost/active |
+|---|---|---|
+| 3 pairs | 3.7% | 1.67 |
+| 3 + 1 diagonal | 20.3% | 0.75 |
+| all 9 (36 cubes) | 72.8% | 0.03 |
+
+Ghost nearly vanishes with the full rotation group: the identity is structural, data-independent
+(random rows are identical), and the residual ambiguity is a few cells per zone - a small stored
+index finishes it, no sort needed. Map cost grows 3x (9 projections instead of 3) but kills the
+permutation cost.
+
 ## Next experiments (not started)
 1. On a real GGUF Q8_0 tensor: fill 10^3 cubes (see `collection/beam_addressing/
    beam_field_measure.c`) and count ambiguous switching components before vs after the
