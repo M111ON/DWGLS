@@ -118,30 +118,32 @@ for _ in range(N_CUBES * 1000 // 32):
 codes = [c + 128 for c in codes]  # 0..255
 
 def measure_cube(chunk):
-    """encode+decode one cube, return (bits, mismatches)."""
+    """encode+decode one cube, return (bits, mismatches).
+
+    Per digit position: the 9 nonzero piles are disjoint, so store ONE union
+    map (9 views) plus a per-cell digit label instead of one map per pile.
+    """
     bits = 0
     fails = 0
     digits = [[(c // 100) % 10 for c in chunk],
               [(c // 10) % 10 for c in chunk],
               [c % 10 for c in chunk]]
     for pos in range(3):
-        piles = defaultdict(set)
-        for cell, d in enumerate(digits[pos]):
-            piles[d].add(cell)
-        stored = {}
-        for k, S in piles.items():
-            if k == 0:
-                continue
-            projs, residual = encode_pile(S)
-            stored[k] = (len(S), projs, residual)
-            bits += bits_for(residual, projs)
+        U = {cell for cell, d in enumerate(digits[pos]) if d}
+        labels = {cell: digits[pos][cell] for cell in U}
+        projs, residual = encode_pile(U)
+        # label cost: 1 bit for the hundreds digit (only 1 or 2), 4 bits otherwise
+        label_bits = sum(1 if pos == 0 else 4 for _ in labels)
+        bits += bits_for(residual, projs) + label_bits
+        # decode
+        U2 = decode_pile(projs, residual)
+        if len(U2) != len(U):
+            fails += 1
         dec = [0] * 1000
-        for k, (n, projs, residual) in stored.items():
-            S2 = decode_pile(projs, residual)
-            if len(S2) != n:
+        for cell in U2:
+            dec[cell] = labels.get(cell, 0)
+            if cell not in labels:
                 fails += 1
-            for cell in S2:
-                dec[cell] += k
         for cell in range(1000):
             if dec[cell] != digits[pos][cell]:
                 fails += 1
