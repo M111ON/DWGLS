@@ -99,7 +99,7 @@ def selftest():
     b3, _, _, _ = stats(s)
     r3 = rot_stats(s, rng)
     print(f"  clustered (true)    chi2/df {b3:7.3f}  rot-mean {r3:7.3f}  -> {verdict(b3, r3)}")
-    ok3 = verdict(b3, r3) == "structured (rotation invariant)"
+    ok3 = verdict(b3, r3) == "clumped (rotation invariant)"
 
     print(f"  selftest {'PASS' if ok1 and ok2 and ok3 else 'FAIL'} "
           f"(uniform {ok1}, axis-aligned {ok2}, clustered {ok3})")
