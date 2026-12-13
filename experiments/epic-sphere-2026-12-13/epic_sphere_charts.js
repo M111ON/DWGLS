@@ -136,23 +136,41 @@
     }
     /* no cells, so no per-cell radius: sample the covering radius instead.
        consecutive spiral points are NOT neighbours (the order jumps by the
-       golden angle), so k+-1 would be wrong. */
-    var worst = 0, rng = 12345;
-    for (var q = 0; q < 3000; q++) {
+       golden angle), so k+-1 would be wrong. Points are sorted by z so each
+       query only scans the z-window that could hold a closer point. */
+    var order = new Int32Array(n), zs = new Float32Array(n);
+    for (k = 0; k < n; k++) order[k] = k;
+    order.sort(function (a, b) { return pos[3 * a + 2] - pos[3 * b + 2]; });
+    for (k = 0; k < n; k++) zs[k] = pos[3 * order[k] + 2];
+    function lower(z) {
+      var lo = 0, hi = n;
+      while (lo < hi) { var mid = (lo + hi) >> 1; if (zs[mid] < z) lo = mid + 1; else hi = mid; }
+      return lo;
+    }
+    var worst = 0, rng = 12345, DEG = 180 / Math.PI;
+    for (var q = 0; q < 8192; q++) {
       rng = (rng * 1103515245 + 12345) & 0x7fffffff;
       var u = rng / 0x7fffffff * 2 - 1;
       rng = (rng * 1103515245 + 12345) & 0x7fffffff;
       var a = rng / 0x7fffffff * TAU, rr = Math.sqrt(Math.max(0, 1 - u * u));
-      var d = [rr * Math.cos(a), rr * Math.sin(a), u], best = 180;
-      for (k = 0; k < n; k++) {
-        var dot = d[0] * pos[3 * k] + d[1] * pos[3 * k + 1] + d[2] * pos[3 * k + 2];
-        var ang = Math.acos(Math.max(-1, Math.min(1, dot))) * 180 / Math.PI;
-        if (ang < best) best = ang;
+      var dx = rr * Math.cos(a), dy = rr * Math.sin(a), dz = u;
+      var best = 180, win = 0.02;
+      for (;;) {
+        var lo = lower(dz - win), hi = lower(dz + win);
+        best = 180;
+        for (var t = lo; t < hi; t++) {
+          var kk = order[t];
+          var dot = dx * pos[3 * kk] + dy * pos[3 * kk + 1] + dz * pos[3 * kk + 2];
+          var av = Math.acos(Math.max(-1, Math.min(1, dot))) * DEG;
+          if (av < best) best = av;
+        }
+        if (best < Math.asin(Math.min(1, win)) * DEG || win > 1.5) break;
+        win *= 2;
       }
       if (best > worst) worst = best;
     }
     for (k = 0; k < n; k++) rad[k] = worst;
-    return { name: 'golden-angle ' + n + ' · covering ' + worst.toFixed(3) + ' deg',
+    return { name: 'golden-angle ' + n + ' · covering ' + worst.toFixed(3) + ' deg (sampled)',
              count: n, pos: pos, rad: rad };
   }
 
