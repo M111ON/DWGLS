@@ -294,13 +294,16 @@ The one use with a real consumer today: any tensor tool can call it. For each
 tensor it samples directions, bins on `144x144`, and reports `chi2/df` in the
 index frame, the mean over 8 random rotations (the rotation-invariant part), the
 entropy, the max cell and the cells hit. Verdict: uniform if both are near 1,
-frame-dependent if the base is over 2x the rotation mean, else structured.
+frame-dependent if the base is over 2x the rotation mean, else clumped.
 
-On Qwen3-Embedding-0.6B (200k directions per tensor): every tensor is uniform
-(`H = 14.25` of 14.34 bits) with a mild frame-dependent excess (`chi2/df`
-1.17-1.24 vs 1.01-1.06 rotated) and max cell 45-60 vs ~23 expected for a
-uniform hash. Self-test: uniform 0.99, great circle 493 (structured), point
-clusters 7.6 (structured).
+On Qwen3-Embedding-0.6B (Q8_0, 200k directions per tensor): every tensor is
+uniform (`H = 14.25` of 14.34 bits) with a mild frame-dependent excess
+(`chi2/df` 1.17-1.24 vs 1.01-1.06 rotated) and max cell 45-60 vs ~23 expected
+for a uniform hash. Self-test: uniform 0.99, great circle 493 (clumped), point
+clusters 7.6 (clumped).
+
+Across 5 GGUF models `chi2/df` follows the quant type (Q8_0 1.2, Q6_K 4-5,
+Q4_K 20), and the null test below shows that is quantization, not the weights.
 
 ## Rotated principal frame (`epic_sphere_pca.py`)
 
@@ -378,6 +381,28 @@ the same 20736 points (area 4pi, spacing `a` = 0.026453 rad = 1.5157 deg):
 
 Verdict: hex is the better lattice for a flat index and the worse chart for
 directions; it does not replace the square direction address.
+
+## Quantization null (`epic_sphere_quant_null.py`)
+
+The chi2/df ordering by quant type could be the quantizer lattice: L values per
+weight give ~`L^3` directions, and `16^3 = 4096` is below the 20736 cells. Tested
+on `qwen3-06b-base-q4km`:
+
+| type | L^3 | L^3/20736 | real | gauss null | global perm | sub-block perm | real rotated |
+|---|---|---|---|---|---|---|---|
+| Q6_K | 262144 | 12.6 | 4.145 | 10.561 | 2.844 | **4.080** | 2.664 |
+| Q4_K | 4096 | 0.20 | 20.046 | 607.9 | 1.062 | **19.069** | 17.041 |
+
+- A Gaussian rounded to L levels is the wrong null (608 vs 20): it ignores the
+  per-sub-block min offset and over-produces exact repeats.
+- Permuting all values (same marginal, same lattice) gives ~1: the marginal
+  distribution alone is innocent.
+- Permuting inside each scale-sharing sub-block (32 values for Q4_K, 16 for
+  Q6_K) reproduces the real value: 19.07 vs 20.05, 4.08 vs 4.15.
+
+So the clumping is the shared scale and min of a sub-block, i.e. quantization,
+not weight structure. No excess is claimed until a null that models the
+K-quant exactly is compared.
 
 ## Bugs found on the way (fences)
 

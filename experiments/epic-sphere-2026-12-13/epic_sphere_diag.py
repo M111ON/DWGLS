@@ -66,7 +66,7 @@ def verdict(base, rot):
         return "uniform"
     if base > 1.5 and rot < 0.6 * base:
         return "axis-aligned (frame-dependent)"
-    return "structured (rotation invariant)"
+    return "clumped (rotation invariant)"
 
 
 def selftest():
