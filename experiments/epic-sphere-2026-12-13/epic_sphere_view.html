@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>epic-sphere chart viewer</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0e13; color: #cfd6e4;
+               font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden }
+  canvas { display: block; width: 100%; height: 100%; cursor: grab }
+  canvas.drag { cursor: grabbing }
+  #ui { position: fixed; top: 0; left: 0; padding: 12px; display: flex; gap: 8px;
+        flex-wrap: wrap; align-items: center }
+  button { background: #161c28; color: #cfd6e4; border: 1px solid #2c3648;
+           border-radius: 6px; padding: 5px 11px; cursor: pointer; font: inherit }
+  button:hover { border-color: #46536b }
+  button.on { background: #2b6cb0; border-color: #4a90d9; color: #fff }
+  #info { position: fixed; bottom: 0; left: 0; padding: 12px;
+          font-variant-numeric: tabular-nums; opacity: .9 }
+  #info b { color: #fff; font-weight: 600 }
+  #legend { position: fixed; right: 12px; bottom: 12px; width: 190px; padding: 8px 10px;
+            background: #0f141dcc; border: 1px solid #222c3c; border-radius: 8px }
+  .bar { height: 10px; border-radius: 3px;
+         background: linear-gradient(90deg, #2b4b8f, #2ba8c0, #e8d44d, #e0483b) }
+  .lab { display: flex; justify-content: space-between; font-size: 11px; opacity: .7;
+         margin-top: 3px }
+  .hint { font-size: 11px; opacity: .55; margin-top: 4px }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="ui"></div>
+<div id="info"></div>
+<div id="legend">
+  <div class="bar"></div>
+  <div class="lab"><span>0.3&deg;</span><span>1&deg;</span><span>12&deg;</span></div>
+  <div class="hint">covering radius ของแต่ละเซลล์<br>สีร้อน = worst case แย่</div>
+</div>
+<script src="epic_sphere_charts.js"></script>
+<script>
+(function () {
+  'use strict';
+  var canvas = document.getElementById('c');
+  var gl = canvas.getContext('webgl2') || canvas.getContext('webgl')
+        || canvas.getContext('experimental-webgl');
+  var info = document.getElementById('info');
+  if (!gl) { info.textContent = 'WebGL ไม่พร้อมในเบราว์เซอร์นี้'; return; }
+
+  var VS = [
+    'attribute vec3 a_pos;',
+    'attribute vec3 a_col;',
+    'uniform mat4 u_mvp;',
+    'uniform float u_size;',
+    'varying vec3 v_col;',
+    'void main() {',
+    '  gl_Position = u_mvp * vec4(a_pos, 1.0);',
+    '  gl_PointSize = u_size;',
+    '  v_col = a_col;',
+    '}'
+  ].join('\n');
+  var FS = [
+    'precision mediump float;',
+    'varying vec3 v_col;',
+    'void main() { gl_FragColor = vec4(v_col, 1.0); }'
+  ].join('\n');
+
+  function compile(type, src) {
+    var s = gl.createShader(type);
+    gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS))
+      throw new Error(gl.getShaderInfoLog(s));
+    return s;
+  }
+  var prog = gl.createProgram();
+  gl.attachShader(prog, compile(gl.VERTEX_SHADER, VS));
+  gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FS));
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS))
+    throw new Error(gl.getProgramInfoLog(prog));
+  gl.useProgram(prog);
+
+  var aPos = gl.getAttribLocation(prog, 'a_pos');
+  var aCol = gl.getAttribLocation(prog, 'a_col');
+  var uMvp = gl.getUniformLocation(prog, 'u_mvp');
+  var uSize = gl.getUniformLocation(prog, 'u_size');
+
+  var bufPos = gl.createBuffer(), bufCol = gl.createBuffer();
+  var count = 0;
+
+  /* ---- 4x4 column-major ---- */
+  function mul(a, b) {
+    var o = new Float32Array(16);
+    for (var c = 0; c < 4; c++) for (var r = 0; r < 4; r++) {
+      var s = 0;
+      for (var k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k];
+      o[c * 4 + r] = s;
+    }
+    return o;
+  }
+  function perspective(fovy, aspect, near, far) {
+    var f = 1 / Math.tan(fovy / 2), nf = 1 / (near - far);
+    return new Float32Array([
+      f / aspect, 0, 0, 0,
+      0, f, 0, 0,
+      0, 0, (far + near) * nf, -1,
+      0, 0, 2 * far * near * nf, 0
+    ]);
+  }
+  function translate(x, y, z) {
+    return new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1]);
+  }
+  function rotX(a) {
+    var c = Math.cos(a), s = Math.sin(a);
+    return new Float32Array([1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, 0, 0, 1]);
+  }
+  function rotY(a) {
+    var c = Math.cos(a), s = Math.sin(a);
+    return new Float32Array([c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, 0, 1]);
+  }
+
+  /* ---- colour by covering radius, one shared scale across charts ---- */
+  var LO = Math.log(0.3), HI = Math.log(12);
+  var STOPS = [[0.17, 0.29, 0.56], [0.17, 0.66, 0.75], [0.91, 0.83, 0.30], [0.88, 0.28, 0.23]];
+  function colorFor(deg) {
+    var t = (Math.log(Math.max(deg, 0.3)) - LO) / (HI - LO);
+    t = Math.max(0, Math.min(1, t)) * (STOPS.length - 1);
+    var i = Math.min(STOPS.length - 2, Math.floor(t)), f = t - i;
+    var a = STOPS[i], b = STOPS[i + 1];
+    return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
+  }
+
+  var charts = {
+    'lat-long 144x144': function () { return EpicCharts.latlong(144, 144); },
+    'cube-sphere k=64': function () { return EpicCharts.cube(64); },
+    'icosphere L5': function () { return EpicCharts.ico(5); },
+    'golden-angle': function () { return EpicCharts.golden(20736); }
+  };
+  var current = null;
+
+  function show(name) {
+    var t0 = performance.now();
+    var ch = charts[name]();
+    var col = new Float32Array(ch.count * 3);
+    var mx = 0;
+    for (var i = 0; i < ch.count; i++) {
+      if (ch.rad[i] > mx) mx = ch.rad[i];
+      var c = colorFor(ch.rad[i]);
+      col[3 * i] = c[0]; col[3 * i + 1] = c[1]; col[3 * i + 2] = c[2];
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, bufPos);
+    gl.bufferData(gl.ARRAY_BUFFER, ch.pos, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, bufCol);
+    gl.bufferData(gl.ARRAY_BUFFER, col, gl.STATIC_DRAW);
+    count = ch.count;
+    info.innerHTML = '<b>' + ch.name + '</b> &middot; ' + ch.count +
+      ' เซลล์ &middot; covering สูงสุด <b>' + mx.toFixed(3) + '&deg;</b>' +
+      ' &middot; ' + Math.round(performance.now() - t0) + ' ms';
+    current = name;
+    var bs = document.querySelectorAll('#ui button');
+    for (var b = 0; b < bs.length; b++) bs[b].classList.toggle('on', bs[b].textContent === name);
+  }
+
+  var ui = document.getElementById('ui');
+  Object.keys(charts).forEach(function (name) {
+    var b = document.createElement('button');
+    b.textContent = name;
+    b.onclick = function () { show(name); };
+    ui.appendChild(b);
+  });
+
+  /* ---- drag to rotate ---- */
+  var rx = 0.35, ry = 0.0, down = false, lx = 0, ly = 0;
+  canvas.addEventListener('pointerdown', function (e) {
+    down = true; lx = e.clientX; ly = e.clientY; canvas.classList.add('drag');
+  });
+  window.addEventListener('pointerup', function () {
+    down = false; canvas.classList.remove('drag');
+  });
+  window.addEventListener('pointermove', function (e) {
+    if (!down) return;
+    ry += (e.clientX - lx) * 0.008;
+    rx += (e.clientY - ly) * 0.008;
+    rx = Math.max(-1.55, Math.min(1.55, rx));
+    lx = e.clientX; ly = e.clientY;
+  });
+
+  function resize() {
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(canvas.clientWidth * dpr);
+    canvas.height = Math.round(canvas.clientHeight * dpr);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  function frame() {
+    gl.clearColor(0.043, 0.055, 0.075, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+
+    var aspect = canvas.width / canvas.height;
+    var mvp = mul(perspective(0.8, aspect, 0.1, 20), translate(0, 0, -3.2));
+    mvp = mul(mvp, rotY(ry));
+    mvp = mul(mvp, rotX(rx));
+
+    gl.useProgram(prog);
+    gl.uniformMatrix4fv(uMvp, false, mvp);
+    gl.uniform1f(uSize, 2.0);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, bufPos);
+    gl.enableVertexAttribArray(aPos);
+    gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, bufCol);
+    gl.enableVertexAttribArray(aCol);
+    gl.vertexAttribPointer(aCol, 3, gl.FLOAT, false, 0, 0);
+
+    gl.drawArrays(gl.POINTS, 0, count);
+    requestAnimationFrame(frame);
+  }
+
+  show('lat-long 144x144');
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

@@ -429,6 +429,17 @@ through `.npy`, `.safetensors`, `.pt` and `.onnx` (read by both `onnx` and
 PyTorch and ONNX work unchanged. The only per-format work is getting the tensor
 out, and dequantizing a QDQ ONNX first.
 
+## WebGL viewer (`epic_sphere_view.html`, `epic_sphere_charts.js`)
+
+Self-contained page: the cell centres of each chart coloured by that cell's
+covering radius on one shared scale, drag to rotate, one button per chart. The
+data path is checked against the Python probes in node (lat-long 6.7563,
+cube k=64 1.1389, icosphere L5 1.3676 - identical), and `epic_sphere_view_test.js`
+stubs the DOM and WebGL to check the page's data path (62208 floats uploaded,
+4 buttons). Rendering itself needs a real browser, so it is unverified here.
+Only direction binning is WebGL1-safe; tree descent and Morton need WebGL2
+(`uint` + bit ops).
+
 ## Bugs found on the way (fences)
 
 - quaternion at 180° has `w = 0`: canonicalising by `w` alone counts `(0,1)` and
