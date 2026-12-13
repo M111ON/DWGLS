@@ -58,6 +58,14 @@ Trade-off is exact: `aspect = 20736/(pi*n_lat^2)`, `pole cap ~ 1/sqrt(n_lat)`.
 - **D. Codec** - not planned. 2 dof cannot hold an element losslessly; keep the
   layered `(cell, layer)` idea only as an index chain.
 
+## Rule for more than 2 dof (measured 2026-12-13)
+
+Extra dof is allowed only as **finer resolution** (worst case; the mean saturates at
+weight precision) or as a **second property of the same object keyed separately**.
+It is not allowed as:
+- extra bucket bits hoping to beat a flat index (`k*14.34 >= log2 N` always),
+- concatenated member cells as one block address (locality 1.15 -> 60-76 deg).
+
 ## Rule for "many forms"
 
 Multiple forms are fine **only if they differ in the split or the scale**. A form

@@ -100,6 +100,24 @@ The trade-off is exact: `aspect = 20736/(pi n_lat^2)` and `pole cap ~ 1/sqrt(n_l
 Square cells need `n_lat ~ 81` (= 3^4), worst-case error wants large `n_lat`
 (= 2^8 at 256). Both are 2,3-smooth towers. `144x144` is a compromise.
 
+## More than 2 dof (`epic_sphere_more_dof.py`)
+
+Three different meanings, three different answers:
+
+- **(a) more address space.** `k` cells cost `k*14.34` bits. For 50k..1e9 items the
+  excess over `log2 N` is 2.1..13.1 bits: **never beats a flat index**. More cells
+  buys structure, not bits.
+- **(b) refinement.** Subdividing the cell: max error 9.01 -> 1.00 -> 0.111 ->
+  0.030 deg over 4 levels. Mean error 0.667 -> 0.0086 -> 0.0061 -> 0.0061, i.e. it
+  **saturates** at ~0.006 deg, likely the float32 weight precision (needs a
+  float64 check before trusting deep levels). Only the worst case keeps improving.
+- **(c) concatenating the member cells as one block address destroys locality**:
+  mean step 1.15 deg (k=1) -> 59.8 / 70.5 / 75.7 deg (k=2,3,4), even when sorting
+  by the coarse key only. The block address must be computed from the block's
+  **own mean direction**: locality stays 1.15-2.27 deg.
+- Chain depth is set by `N/cells`, not by dof: max chain 18 at 50k blocks over
+  20736 cells, 8 at 25k blocks.
+
 ## Bugs found on the way (fences)
 
 - quaternion at 180° has `w = 0`: canonicalising by `w` alone counts `(0,1)` and
