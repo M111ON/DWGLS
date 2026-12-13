@@ -47,9 +47,39 @@ Trade-off is exact: `aspect = 20736/(pi*n_lat^2)`, `pole cap ~ 1/sqrt(n_lat)`.
   need roughly 3-6x more capacity than the uniform estimate suggests, because of
   the axis-aligned hot cells.
 
+## Deploy as an LOD pointer (measured, `epic_sphere_lod.py`)
+
+- **Two layouts, two jobs**: Morton (parent digit first) is the only one where a
+  cell's subtree is a contiguous range (1.000 at every level; row-major 0.007).
+  Use Morton for the hierarchy / prefix queries, row-major for locality walks.
+- **Breathing**: reserve the level grid, commit only the seeker window. A
+  fixed-cell window commits 1.6-2.2 pages at every level while reserved space
+  grows 20736x per level.
+- **Magnifier**: descend sparsely. The dense window inside a fixed angular radius
+  grows 20736x per level, but occupied cells and pages saturate at the number of
+  points in the ball (~60 at theta=2 deg with 200k directions).
+- **Margin**: widen the query by one cell radius, otherwise points inside theta
+  are missed (10-16 out of 200k). Keep LOD deep levels on `atan2`, never `acos`.
+
+## Icosphere as an option (measured 2026-12-13, `epic_sphere_ico.py`)
+
+- **Not a chart of 20736.** `20*4^n` and `20k^2` always carry a factor 5; the
+  nearest count is `20480 = 2^12*5`. Use it only when a factor 5 is acceptable,
+  or as a reference mesh.
+- **Worst case is 4.9x better** than lat-long at equal cell count (covering
+  radius 1.368 deg vs 6.756 deg) and the cell-size balance is 18x better
+  (2.56 vs 45.9). Locality is unchanged (1.072 vs 0.996 deg mean step).
+- **No holonomy bookkeeping.** Parallel transport returns the enclosed solid
+  angle exactly; there is no fixed defect to correct at the 12 valence-5
+  vertices.
+- **Topology is a config, not a replacement.** One triangle-mesh engine may
+  serve sphere and torus, but `S^2` and `T^2` are not homeomorphic: the torus is
+  a separate option, never a substitute for the sphere address.
+
 ## Stages
 
 - **A. Index probe (done)** - address, tests, real GGUF, scale law, chart choice.
+- **A2. LOD probe (done)** - nesting, prefix layout, page cost, query margin.
 - **B. Diagnostic** - expose `chi2` of a tensor's directions vs uniform as a
   health check (a tensor that deviates is sparse / structured). This is the one
   use with a real consumer today: any tensor tool can call it.
@@ -60,8 +90,10 @@ Trade-off is exact: `aspect = 20736/(pi*n_lat^2)`, `pole cap ~ 1/sqrt(n_lat)`.
 
 ## Rule for more than 2 dof (measured 2026-12-13)
 
-Extra dof is allowed only as **finer resolution** (worst case; the mean saturates at
-weight precision) or as a **second property of the same object keyed separately**.
+Extra dof is allowed only as **finer resolution** (worst case improves 10x per
+level; the mean keeps improving too once measured with `atan2`, see
+`epic_sphere_lod.py`) or as a **second property of the same object keyed
+separately**.
 It is not allowed as:
 - extra bucket bits hoping to beat a flat index (`k*14.34 >= log2 N` always),
 - concatenated member cells as one block address (locality 1.15 -> 60-76 deg).
@@ -78,4 +110,5 @@ and lat/long-squeezed, while the Hopf form with `z` is degree 1 and equal-area.
 `epic_sphere_addr.py` (coordinate) · `epic_sphere_probe.py` · `epic_sphere_test.py`
 (mutation) · `epic_sphere_tensor.py` · `epic_sphere_scale.py` ·
 `epic_sphere_tensor_scale.py` · `epic_sphere_structure.py` · `epic_sphere_frame.py`
-· `epic_sphere_chart.py` · `epic_sphere_block.py` · `FINDINGS.md`
+· `epic_sphere_chart.py` · `epic_sphere_block.py` · `epic_sphere_lod.py` ·
+`FINDINGS.md`

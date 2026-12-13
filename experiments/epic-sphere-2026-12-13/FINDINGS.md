@@ -108,15 +108,185 @@ Three different meanings, three different answers:
   excess over `log2 N` is 2.1..13.1 bits: **never beats a flat index**. More cells
   buys structure, not bits.
 - **(b) refinement.** Subdividing the cell: max error 9.01 -> 1.00 -> 0.111 ->
-  0.030 deg over 4 levels. Mean error 0.667 -> 0.0086 -> 0.0061 -> 0.0061, i.e. it
-  **saturates** at ~0.006 deg, likely the float32 weight precision (needs a
-  float64 check before trusting deep levels). Only the worst case keeps improving.
+  0.030 deg over 4 levels. The mean error 0.667 -> 0.0086 -> 0.0061 -> 0.0061
+  looked saturated, but that was the `acos` measurement losing precision near 1.
+  Re-measured with `atan2` (`epic_sphere_lod.py` section 5) the mean keeps falling
+  0.651 -> 0.0046 -> 4e-5 -> 0 and **float32 matches float64**: deep levels are
+  limited by neither the map nor the data grid.
+
+## LOD composition with a breathing / magnifier pointer (`epic_sphere_lod.py`)
+
+The pointer has two behaviours: breathing (reserve address space, commit pages on
+demand) and magnifier (zoom at the seeker, bounded by the Voronoi mask). Measured:
+
+- **Nesting.** Each level subdivides the cell by 144 x 144, so every level is
+  exactly equal-area (solid angle `4pi/20736^(k+1)`). The level-3 spread of
+  1.6e-8 is float64 precision, not geometry.
+- **Prefix.** A cell's LOD subtree is one contiguous address range only in
+  **Morton order** (parent digit most significant): 1.000 at every level.
+  Row-major raster order fails it (0.007), because a parent is a 2D window, not a
+  range. So: **Morton for hierarchical queries, row-major for locality**, and they
+  are different layouts of the same cells.
+- **Page cost.** Reserved space grows 20736x per level (40 -> 8.4e5 -> 1.7e10 ->
+  3.6e14 pages at 512 cells/page), but a fixed-cell seeker window commits only
+  1.6-2.2 pages at every level, because neighbouring cells share high digits.
+  Committed fraction: 3.8e-2 -> 1.9e-6 -> 9.1e-11 -> 4.6e-15.
+- **Query margin.** A point inside angular radius theta can sit one cell radius
+  outside its cell centre, so the window must be widened by the cell radius: at
+  r-1 points inside theta are missed (10-16 out of 200k). The dense window grows
+  20736x per level, but **occupied cells and pages stop growing once the ball
+  holds all the data** (~60 cells / ~60 pages at theta=2 deg), i.e. sparse descent
+  costs O(points), not O(grid).
+
+Verdict: LOD composes with the pointer, provided the address layout is Morton for
+the hierarchy and the descent is sparse. Dense windows at deep LOD are not viable.
 - **(c) concatenating the member cells as one block address destroys locality**:
   mean step 1.15 deg (k=1) -> 59.8 / 70.5 / 75.7 deg (k=2,3,4), even when sorting
   by the coarse key only. The block address must be computed from the block's
   **own mean direction**: locality stays 1.15-2.27 deg.
 - Chain depth is set by `N/cells`, not by dof: max chain 18 at 50k blocks over
   20736 cells, 8 at 25k blocks.
+
+## Icosphere check (`epic_sphere_ico.py`)
+
+Another session proposed a unified triangle-mesh engine (icosphere + torus under
+one 1->4 subdivision) and an "untwist" view with holonomy tracking. Only the
+parts that survive a measurement:
+
+- **Arithmetic: an icosphere can never hit 20736.** `faces = 20*4^n = 5*2^(2n+2)`
+  and `20k^2` always carry exactly one factor 5, while `20736 = 2^8*3^4`.
+  Nearest is `k=32` -> `20480 = 2^12*5` (-1.23%). So an icosphere is a different
+  prime basis, not another chart of the same address space.
+- **Geometry: icosphere wins the worst case decisively.** Exact covering radius
+  (farthest point of a cell from its centre) vs packing radius (nearest edge):
+
+| chart | cells | covering | packing | covering/packing |
+|---|---|---|---|---|
+| ico L4 | 5120 | 2.734 | 1.070 | 2.55 |
+| ico L5 | 20480 | 1.368 | 0.535 | 2.56 |
+| ico L6 | 81920 | 0.684 | 0.267 | 2.56 |
+| latlong 144x144 | 20736 | 6.756 | 0.147 | 45.9 |
+| latlong 128x160 | 20480 | 7.167 | 0.140 | 51.1 |
+
+Lat-long is 4.9x worse in the worst case and 18x worse in balance. Its tight
+packing radius exists only near the poles, which is exactly the imbalance.
+- **Locality: no penalty.** 200k real directions sorted by icosphere face id
+  (subdivision order is already Morton): mean step 1.072 deg; lat-long row order
+  0.996 deg; shuffled 89.7 deg. Both are ~90x better than random.
+- **Holonomy: the fixed pi/3 claim is wrong.** Parallel transport around a
+  spherical triangle returns exactly the enclosed solid angle (0.048216 vs
+  0.048216 at 0.05 rad; 19.607 vs 19.607 at 1 rad), i.e. Gauss-Bonnet `A/R^2`,
+  not a constant defect at the 12 valence-5 vertices. Consequence: in a local
+  read window the correction is ~0, so "minimal state" is even more true than
+  claimed and no vertex bookkeeping is needed.
+- **Topology (keep).** `S^2` and `T^2` are not homeomorphic (`chi` 2 vs 0,
+  `pi_1` = 0 vs `Z^2`). Adopt the useful part: one triangle-mesh engine with the
+  gluing rule as config, and torus as a **separate topology option**, never a
+  replacement of the sphere address. Correction to the paste: the great
+  dodecahedron is `chi = -6` (genus 4), not `chi = 0`.
+
+Verdict: icosphere is the better **geometry** and the wrong **arithmetic** for
+the locked 20736 coordinate. Keep it as an option only when a factor 5 is
+acceptable, or as the reference mesh for measuring a chart.
+
+## Golden ratio and pi (measured 2026-12-13)
+
+- **phi is a placement tool, not a count.** The golden-angle (Vogel) sphere with
+  exactly 20736 points keeps the count 2,3-smooth and beats every chart on
+  geometry: covering radius 1.005 deg (ico L5 1.368, latlong 6.756) and balance
+  1.63 (ico 2.56, latlong 45.9). What it loses is structure: no 1->4 hierarchy,
+  and consecutive points jump 99.3 deg (the golden angle), so index order has no
+  locality unless a 2D band+azimuth order is imposed.
+- **pi cannot be a basis.** pi is transcendental, so `Z[pi]` is dense in R: no
+  discrete lattice, no finite address. It stays a metric constant (the `4pi`).
+- **phi can be a basis but buys nothing for counting.** `Z[phi] = {a + b phi}`
+  is a real discrete rank-2 lattice and icosahedron coordinates live in it, but
+  a cell count is an integer: the prime factorization is what the address
+  algebra sees, and `144 = 2^4*3^2` regardless of `144 = F(12)`.
+- `144 = F(12) = 12^2`, and it is the only non-trivial Fibonacci number that is
+  a perfect square (proved). A nice coincidence, not an address property.
+
+## 324-root hierarchy (`epic_sphere_324.py`)
+
+Proposal: `20736 = 324 * 4^3` with `324 = 2^2*3^4`, a 324-face base mesh from a
+golden-angle seed (`F = 2V - 4`, so 164 points) refined three times 1->4.
+
+- **Arithmetic and hierarchy: yes.** Exactly 20736 leaves at L3, `leaf = root*64
+  + path`, 324 contiguous blocks of 64, prefix query and LOD descent work, and
+  no factor 5 enters.
+- **Equal-area: no, and subdivision cannot fix it.** Geodesic 1->4 subdivision
+  preserves the area ratio almost exactly (1.588 -> 1.632), so the base mesh is
+  the final quality:
+
+| variant | base area max/min | L3 area max/min | covering | ratio | min angle |
+|---|---|---|---|---|---|
+| A golden 164 | 1.588 | 1.632 | 1.829 | 4.49 | 39.1 |
+| B compound 82+82 | 67.9 | 70.3 | 2.369 | 9.40 | 1.87 |
+| C A + 40 relax | 1.907 | 1.944 | 1.471 | 3.21 | 47.5 |
+| ico L5 (reference) | exact | exact | 1.368 | 2.56 | 60 |
+| latlong 144x144 | exact | exact | 6.756 | 45.9 | - |
+| golden points only | - | - | 1.005 | 1.63 | - |
+
+- **Locality is fine**: mean step 1.028 (A) / 1.048 (B) / 1.050 (C) deg vs 89.7
+  shuffled, comparable to icosphere (1.072) and lat-long (0.996).
+- **The "compound = two identical halves" construction is arithmetically
+  incompatible with a clean seam.** A hemisphere with `V = 82 + b` vertices and
+  `b` boundary vertices has `F = 2V - 2 - b = 162 + b`. `F = 162` needs `b = 0`,
+  i.e. no equator vertices, so the only way to get 324 faces from a mirror pair
+  is to triangulate straight across the equator: that is exactly where the
+  slivers come from (min angle 1.87 deg, area ratio 68).
+
+Verdict: the 324-root hierarchy is a legitimate 20736-preserving hierarchy, but
+it does not reach equal-area and does not beat an icosphere on the worst case.
+For the best geometry alone, the plain golden-angle point set (1.005 deg) wins
+and has no hierarchy at all.
+
+## Cube-sphere and HEALPix (`epic_sphere_cube.py`)
+
+Proposal: the 5 comes from the icosahedron's 5-fold symmetry, so use a cube-sphere
+(6 faces, equiangular mapping, no pole) or HEALPix (`12*Nside^2`, exact equal area).
+
+- **The 5-source argument is right.** Tetrahedron, cube and octahedron are
+  `{2,3}`-smooth; only icosahedron and dodecahedron carry 5.
+- **But neither reaches 20736.** `6k^2 = 20736 -> k^2 = 3456 = 2^7*3^3` (not a
+  square, `k = 58.788`), and `12*Nside^2 = 20736 -> Nside^2 = 1728`
+  (`Nside = 41.569`). Nearest cube-sphere: `k=59 -> 20886 = 2*3*59^2` (carries
+  59), `k=64 -> 24576 = 2^13*3` (2,3-smooth).
+- **A rectangular face p x q cannot be glued for any p != q.** At a cube vertex
+  three faces meet, each contributing one edge of length p and one of q, so
+  every incident edge is counted twice: `2(e1+e2+e3) = 3(p+q)`, and each e is p
+  or q, i.e. `e1+e2+e3 = 3p + k(q-p)` for k = 0..3. Matching gives
+  `k = 3/2`, impossible. So 48x72, 64x54 and every other rectangle fail, and a
+  square grid leaves only `6k^2`.
+- **Geometry: the best structured chart measured so far.**
+
+| chart | cells | covering | ratio | area max/min | locality |
+|---|---|---|---|---|---|
+| cube k=59 | 20886 | 1.235 | 2.26 | 1.40 | 0.916 |
+| cube k=64 | 24576 | 1.139 | 2.26 | 1.40 | 0.878 |
+| cube 48x72 | 20736 | 1.276 | 2.84 | 1.40 | - (not gluable) |
+| ico L5 | 20480 | 1.368 | 2.56 | exact | 1.072 |
+| latlong 144x144 | 20736 | 6.756 | 45.9 | exact | 0.996 |
+| golden points | 20736 | 1.005 | 1.63 | - | none |
+| flat torus 144² (analytic) | 20736 | 0.997 | 1.414 | exact | best |
+
+The flat torus row is exact, not measured: with the total area fixed at `4pi`,
+the side is `2*sqrt(pi)`, the cell `2*sqrt(pi)/144`, so covering =
+`sqrt(2*pi)/144` = 0.997 deg, packing = `sqrt(pi)/144` = 0.705 deg, ratio =
+`sqrt(2)`. On a flat torus every split `n_lat*n_lon = 20736` is equally uniform
+(the pole cap 6.756 deg is 100% curvature), so the chart choice collapses to a
+choice of aspect. The one caveat: the seam is glued, so a neighbour query near
+an edge returns points from the opposite side - correct only if the space is
+genuinely periodic (phase, angle, FFT bin) or the query never crosses it.
+Measured on real directions (`epic_sphere_torus.py`): the azimuth seam is
+genuine (mean angle 2.07 deg across the seam vs 2.08 inside) but the z seam is
+not (166.6 vs 1.46 deg), because the pole does not touch its antipode.
+
+So the cube-sphere beats the icosphere on every measure at a comparable count,
+and its cell area spread is 1.40 (the "1.x" claim holds). It still loses to the
+plain golden-angle point set, which has no structure at all.
+- **HEALPix** is exactly equal-area but has the same count problem, plus 12
+  special base pixels; not measured here beyond the arithmetic.
 
 ## Bugs found on the way (fences)
 
@@ -133,6 +303,7 @@ Three different meanings, three different answers:
 - `epic_sphere_tensor.py` — real GGUF tensor measurement
 - `epic_sphere_scale.py`, `epic_sphere_tensor_scale.py` — the scale law
 - `epic_sphere_structure.py`, `epic_sphere_frame.py` — where the clustering sits
+- `epic_sphere_lod.py` — LOD: nesting, Morton prefix, page cost, query margin
 
 Run: `python epic_sphere_probe.py` · `python epic_sphere_test.py` ·
 `python epic_sphere_tensor.py F:\model\Qwen3-Embedding-0.6B-Q8_0.gguf`
