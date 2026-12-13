@@ -302,6 +302,83 @@ On Qwen3-Embedding-0.6B (200k directions per tensor): every tensor is uniform
 uniform hash. Self-test: uniform 0.99, great circle 493 (structured), point
 clusters 7.6 (structured).
 
+## Rotated principal frame (`epic_sphere_pca.py`)
+
+Open question: does rotating to the principal axes remove the axis-aligned
+heat, and what is left that no rotation removes? One model per quant, 200k
+directions, `chi2/df` never compared across quant types.
+
+Q8_0 (Qwen3-Embedding-0.6B):
+
+| tensor | base | rot-mean | pca (best z) | anisotropy | matched-cov |
+|---|---|---|---|---|---|
+| token_embd | 1.184 | 1.047 | 1.037 | 1.005 | 1.006 |
+| blk.0.attn_v | 1.190 | 1.024 | 1.016 | 1.007 | 1.009 |
+| blk.0.ffn_up | 1.203 | 1.024 | 1.034 | 1.006 | 0.998 |
+
+- **The principal frame is not special.** `pca(best z)` ~ `rot-mean` (within
+  noise): any rotation removes the heat, so there is no frame to lock.
+- **Nothing rotation-invariant is left**: the residue is 1.02-1.05, i.e.
+  uniform. The direction covariance is isotropic (anisotropy 1.005-1.007) and a
+  cloud with the same covariance gives `chi2` ~1.0, so the heat is not the
+  second moment (an ellipse) but higher-order discreteness.
+- **It is the quantization codebook, not the weights.** On attn_v: real 1.190,
+  re-quantize(real) 1.196, Gaussian cloud 1.020, Gaussian+quantize 1.178, real
+  dithered by one Q8 step 1.007. Near-zero component share: real 2.28%,
+  Gaussian+quant 2.25%, Gaussian 0.31%. The axis-aligned "sparsity" is what
+  Q8_0 does to a smooth distribution.
+
+Q6_K (Qwen3-4B-Q4_K_M, blk.0.attn_v, 2560x1024): base 210.3, rot-mean 213.4,
+pca 211.1-211.9, anisotropy 1.009, matched-cov 0.989, unique directions 27.4%
+(73% of triples are exact repeats), near-zero 35.2%, dithered one 6-bit step
+22.3. Here the heat is **rotation invariant** - not axis alignment at all - and
+it is still the codebook: a 6-bit block has few distinct values, so directions
+repeat and cluster on a discrete set. The dither step for K-quants is
+approximate ((max-min)/63 per 32 values while Q6_K scales per 16), so the
+residual 22 is not claimed as real structure.
+
+Verdict: the "axis-aligned heat" is a quant artifact in both quants, with two
+signatures (frame-dependent at Q8_0, rotation-invariant at Q6_K). Do not lock a
+PCA frame and do not read the heat as weight structure.
+
+## Hexagonal lattice on the torus (`epic_sphere_hex.py`)
+
+Question: a hex lattice gives covering/packing `2/sqrt3` = 1.155 instead of
+`sqrt2` = 1.414, but the address would stop being a product grid. Measured on
+the same 20736 points (area 4pi, spacing `a` = 0.026453 rad = 1.5157 deg):
+
+| chart | covering | packing | ratio |
+|---|---|---|---|
+| square 144x144 | 0.997 | 0.705 | 1.414 |
+| hex nearest (Voronoi) | 0.875 | 0.758 | **1.155** |
+| hex rhombus cell (floor) | 1.313 | 0.758 | 1.732 |
+
+- **20736 closes exactly and stays 2,3-smooth**: periods `144 e1` and `144 e2`
+  (det 20736), roundtrip 20736/20736, 6 neighbours all at `a`. In fact a hex
+  lattice on a torus exists for any `N` (the periods are an integer sublattice,
+  det `N`), so the count stops being tied to a square. Smoothness only matters
+  for refinement: `144 = 12^2`.
+- **The address is still a product grid.** With periods `144 e1`, `144 e2` the
+  index is `(i mod 144, j mod 144)` - the "non-product address" worry is false.
+  What changes is the metric: 6 neighbours at `a` instead of 4 at `c`, so
+  Morton, row-major and the LOD results carry over unchanged.
+- **Hex wins the flat torus, loses on S^2.** Covering is 0.875 vs 0.997 (the
+  measured max matches: 0.8749). But on 200k real directions the angular error
+  is mean 0.684 / max 7.72 vs square 0.649 / 6.756: the hex Voronoi cell reaches
+  2/3 in an axial coordinate while a square cell stops at 1/2, and the pole
+  turns a z error into a large angle. Hex for a flat index (phase, FFT bin,
+  index-only), square for a direction chart.
+- **The rhombus cell is not the Voronoi cell.** If the index must name a region
+  (decode = cell centre), floor binning gives covering 1.313, worse than the
+  square torus; hex only pays off with nearest-point decode.
+- **The z seam becomes structural.** Nearest encode crosses it for 1.38% of
+  directions and a naive decode is then up to 180 deg off (mean 1.21 vs 0.68
+  seam-aware); row-major locality is 1.556 deg with 635 steps >90 deg vs 1.004
+  with 10 for the cell order. The z seam was already known to be a lie.
+
+Verdict: hex is the better lattice for a flat index and the worse chart for
+directions; it does not replace the square direction address.
+
 ## Bugs found on the way (fences)
 
 - quaternion at 180° has `w = 0`: canonicalising by `w` alone counts `(0,1)` and
@@ -318,6 +395,10 @@ clusters 7.6 (structured).
 - `epic_sphere_scale.py`, `epic_sphere_tensor_scale.py` — the scale law
 - `epic_sphere_structure.py`, `epic_sphere_frame.py` — where the clustering sits
 - `epic_sphere_lod.py` — LOD: nesting, Morton prefix, page cost, query margin
+- `epic_sphere_pca.py` — principal frame vs random rotation, matched covariance,
+  codebook (re-quantize, dither)
+- `epic_sphere_hex.py` — hex lattice on the torus: address, covering/packing,
+  real-direction error and locality
 
 Run: `python epic_sphere_probe.py` · `python epic_sphere_test.py` ·
 `python epic_sphere_tensor.py F:\model\Qwen3-Embedding-0.6B-Q8_0.gguf`
@@ -334,5 +415,6 @@ experiments.
 ## Next
 
 - If a consumer appears (DRamTile seek path, KV zone, tensor routing), wire it there.
-- Otherwise the open question is whether a rotated frame (principal axes of the
-  tensor) removes the axis-aligned heat and leaves any rotation-invariant structure.
+- The rotated-frame question is closed: no frame removes the heat because the
+  heat is the quantization codebook, not weight structure (see the PCA section).
+  The hex lattice is settled too: better flat index, worse direction chart.

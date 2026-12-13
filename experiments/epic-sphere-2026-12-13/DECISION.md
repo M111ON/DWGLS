@@ -69,9 +69,14 @@ dropping the sphere is the only way to satisfy them all.
 - Which consumer first: diagnostic (chi2 of a tensor's directions), DRamTile
   seek, KV zone, or tensor routing? Until one is named this stays in
   `experiments/`.
-- Does a rotated frame (principal axes) remove the axis-aligned sparsity heat?
-- Is a hexagonal lattice on the torus worth it (ratio `2/sqrt3 = 1.155` vs
-  `sqrt2`), at the cost of a non-product address?
+- ~~Does a rotated frame (principal axes) remove the axis-aligned sparsity
+  heat?~~ **No**: any rotation removes it, and the heat is the quantization
+  codebook, not weight structure. No frame to lock. (`epic_sphere_pca.py`)
+- ~~Is a hexagonal lattice on the torus worth it (ratio `2/sqrt3` vs `sqrt2`),
+  at the cost of a non-product address?~~ **The address stays a product
+  grid.** Hex wins the flat torus (`1.155`) but loses on S^2 angular error
+  (max 7.72 vs 6.756), so it is only for flat-index consumers.
+  (`epic_sphere_hex.py`)
 
 ## Files
 
