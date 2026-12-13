@@ -404,6 +404,22 @@ So the clumping is the shared scale and min of a sub-block, i.e. quantization,
 not weight structure. No excess is claimed until a null that models the
 K-quant exactly is compared.
 
+## geo_bub consumer (`epic_bub_test.c`, C)
+
+`20736 = 81 * 256 = 3^4 * 4^4` fits `core/geo_bub.h` exactly: sector = 81
+equal-area latitude bands (the `3^4` half), path = 256 azimuth cells = `4^4` =
+depth 4 of the fan-4 presence tree. All checks pass:
+
+- T1 roundtrip 0/20736 bad
+- T2 every prefix of a leaf is present, and only the path is materialized:
+  5 non-zero nodes out of 341 reserved
+- T3 the path digits recovered from the leaf index equal the base-4 digits
+- T4 two distant leaves share only the root (`nz` 9 = 5 + 5 - 1)
+- T5 `bub_valid_L` accepts the single-leaf tree
+
+The whole field reserves `81 * 341 = 27621` cells while one seeker commits 5.
+Build: `gcc -O2 -std=gnu11 -I../../core -o epic_bub_test.exe epic_bub_test.c`.
+
 ## Bugs found on the way (fences)
 
 - quaternion at 180° has `w = 0`: canonicalising by `w` alone counts `(0,1)` and
