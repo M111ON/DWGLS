@@ -1,0 +1,73 @@
+# epic-sphere — development plan (how to use it well)
+
+date: 2026-12-13 · rule: **lock the coordinate, vary the size.**
+
+Everything shares one coordinate definition. What changes between use cases is
+only the chart split and the scale, and both are chosen from a measurement, not
+a taste.
+
+## What to LOCK (invariants, changing them is a bug)
+
+1. **Coordinate** = `z = cos 2a` (height) + azimuth `d`. Never the raw gear angle:
+   the angle is not equal-area (angle-uniform loses to z-uniform by 108x in cell
+   balance, `epic_sphere_test.py` T5/T6).
+2. **Prime basis {2,3}.** Every factor and every scale. `s = 10 = 2*5` is out.
+3. **Quaternion canonical form** = flip by the first non-zero component, not by
+   `w`: at 180 deg `w = 0` and `(0,1)` / `(0,-1)` are the same rotation.
+4. **Bin at cell centres, never on the pole edge**: exact poles give `atan2(±0,±0)`.
+5. **Equal-area is exact for any split**: `area = 4pi / 20736` per cell, so area is
+   never a reason to prefer one chart.
+
+## What to keep as PARAMETER (adapt to the situation)
+
+- `(n_lat, n_lon)` with `n_lat * n_lon = 20736`.
+- scale `s` (cells `20736 s^2`), 2,3-smooth.
+- bucket chain bound (how deep an index layer may go).
+
+## Chart decision table (measured, `epic_sphere_chart.py`)
+
+| use case | chart | why |
+|---|---|---|
+| need a worst-case error bound | `256x81` | pole cap 5.066 deg (best) |
+| need square cells / spatial locality | `81x256` | aspect 1.006 |
+| align with icosphere F4 | `162x128` | 162 = V(2), 128 = cells per vertex |
+| balanced default | `144x144` | 6.756 deg, aspect 0.318 |
+
+Trade-off is exact: `aspect = 20736/(pi*n_lat^2)`, `pole cap ~ 1/sqrt(n_lat)`.
+
+## Deploy as an index (measured, `epic_sphere_block.py`)
+
+- **Locality works**: sorting 200k real directions by address gives a mean step
+  of **0.948 deg** between neighbours vs **89.957 deg** shuffled, **94.9x** better.
+  That is a space-filling order over S^2, useful for cache-friendly traversal and
+  clustering.
+- **Bucket chains are heavier than a uniform hash**: at s=1 mean load 9.65, max
+  chain 62 (uniform random 23); at s=4 max 38 (uniform 6); at s=10 max 23 (4).
+  So pick `s` from the measured chain depth, not from the mean load. Real weights
+  need roughly 3-6x more capacity than the uniform estimate suggests, because of
+  the axis-aligned hot cells.
+
+## Stages
+
+- **A. Index probe (done)** - address, tests, real GGUF, scale law, chart choice.
+- **B. Diagnostic** - expose `chi2` of a tensor's directions vs uniform as a
+  health check (a tensor that deviates is sparse / structured). This is the one
+  use with a real consumer today: any tensor tool can call it.
+- **C. Wire** - only when a serve path needs a locality key (DRamTile seek, KV
+  zone, tensor routing). Name the caller first; until then stay in experiments.
+- **D. Codec** - not planned. 2 dof cannot hold an element losslessly; keep the
+  layered `(cell, layer)` idea only as an index chain.
+
+## Rule for "many forms"
+
+Multiple forms are fine **only if they differ in the split or the scale**. A form
+that changes the coordinate (raw angle, lat/long double cover, `asin(z)`) is a
+different map and must not share the name: `R_x*R_y` is a double cover (degree 2)
+and lat/long-squeezed, while the Hopf form with `z` is degree 1 and equal-area.
+
+## Files
+
+`epic_sphere_addr.py` (coordinate) · `epic_sphere_probe.py` · `epic_sphere_test.py`
+(mutation) · `epic_sphere_tensor.py` · `epic_sphere_scale.py` ·
+`epic_sphere_tensor_scale.py` · `epic_sphere_structure.py` · `epic_sphere_frame.py`
+· `epic_sphere_chart.py` · `epic_sphere_block.py` · `FINDINGS.md`
