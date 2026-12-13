@@ -420,6 +420,15 @@ depth 4 of the fan-4 presence tree. All checks pass:
 The whole field reserves `81 * 341 = 27621` cells while one seeker commits 5.
 Build: `gcc -O2 -std=gnu11 -I../../core -o epic_bub_test.exe epic_bub_test.c`.
 
+## Format independence (`epic_sphere_formats.py`)
+
+The address needs only a flat float array. One real GGUF tensor round-tripped
+through `.npy`, `.safetensors`, `.pt` and `.onnx` (read by both `onnx` and
+`onnxruntime`) gives identical values and the same statistic: `chi2/df` 1.2364,
+`H` 14.2464 in all five. So GGUF (llama.cpp's format) is one reader among many;
+PyTorch and ONNX work unchanged. The only per-format work is getting the tensor
+out, and dequantizing a QDQ ONNX first.
+
 ## Bugs found on the way (fences)
 
 - quaternion at 180° has `w = 0`: canonicalising by `w` alone counts `(0,1)` and
