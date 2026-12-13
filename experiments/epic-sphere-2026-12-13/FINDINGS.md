@@ -288,6 +288,20 @@ plain golden-angle point set, which has no structure at all.
 - **HEALPix** is exactly equal-area but has the same count problem, plus 12
   special base pixels; not measured here beyond the arithmetic.
 
+## Diagnostic consumer (`epic_sphere_diag.py`)
+
+The one use with a real consumer today: any tensor tool can call it. For each
+tensor it samples directions, bins on `144x144`, and reports `chi2/df` in the
+index frame, the mean over 8 random rotations (the rotation-invariant part), the
+entropy, the max cell and the cells hit. Verdict: uniform if both are near 1,
+frame-dependent if the base is over 2x the rotation mean, else structured.
+
+On Qwen3-Embedding-0.6B (200k directions per tensor): every tensor is uniform
+(`H = 14.25` of 14.34 bits) with a mild frame-dependent excess (`chi2/df`
+1.17-1.24 vs 1.01-1.06 rotated) and max cell 45-60 vs ~23 expected for a
+uniform hash. Self-test: uniform 0.99, great circle 493 (structured), point
+clusters 7.6 (structured).
+
 ## Bugs found on the way (fences)
 
 - quaternion at 180° has `w = 0`: canonicalising by `w` alone counts `(0,1)` and
