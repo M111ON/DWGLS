@@ -17,6 +17,8 @@ import sys
 import numpy as np
 from safetensors import safe_open
 
+from epic_sphere_diag import stats
+
 NLAT = NLON = 144
 NCELL = NLAT * NLON
 
@@ -94,40 +96,56 @@ JOBS = [
 ]
 
 
-def batch():
-    from epic_sphere_diag import stats
-    rows = []
-    for path, subs in JOBS:
-        for sub in subs:
-            try:
-                key, W = load_tensor(path, sub)
-            except (StopIteration, ValueError):
-                continue
-            depth, dens = bake(W)
-            G, L = laplacian_pyramid(depth)
-            tot = sum((l ** 2).sum() for l in L)
-            bands = [100 * (l ** 2).sum() / tot for l in L]
-            f = np.asarray(W, dtype=np.float64).ravel()
-            f = f[: f.size - f.size % 3].reshape(-1, 3)
-            nrm = np.linalg.norm(f, axis=1)
-            k = nrm > 1e-12
-            D = f[k] / nrm[k, None]
-            if len(D) > 400000:
-                D = D[:: len(D) // 400000]
-            chi2, h, mx, occ = stats(D)
-            rows.append(dict(name=key, shape=W.shape, chi2=chi2, occ=int((depth > 0).sum()),
-                             dmax=dens.max(), b0=bands[0], b1=bands[1],
-                             b23=bands[2] + bands[3], bc=bands[4]))
-    rows.sort(key=lambda r: -r["chi2"])
-    print(f"\n  {'tensor':<42} {'shape':>13} {'chi2/df':>8} {'cells':>6} {'dmax':>6} "
-          f"{'b0':>6} {'b1':>6} {'b2+3':>6} {'coarse':>7}")
-    for r in rows:
-        print(f"  {r['name'][:42]:<42} {str(r['shape']):>13} {r['chi2']:>8.2f} {r['occ']:>6} "
-              f"{r['dmax']:>6.0f} {r['b0']:>6.2f} {r['b1']:>6.2f} {r['b23']:>6.2f} {r['bc']:>7.2f}")
+def _one(path, sub, ncap, rng):
+    key, W = load_tensor(path, sub)
+    depth, dens = bake(W)
+    G, L = laplacian_pyramid(depth)
+    tot = sum((l ** 2).sum() for l in L)
+    bands = [100 * (l ** 2).sum() / tot for l in L]
+    f = np.asarray(W, dtype=np.float64).ravel()
+    f = f[: f.size - f.size % 3].reshape(-1, 3)
+    nrm = np.linalg.norm(f, axis=1)
+    k = nrm > 1e-12
+    D = f[k] / nrm[k, None]
+    if ncap and len(D) > ncap:
+        D = D[rng.choice(len(D), ncap, replace=False)]
+    chi2, h, mx, occ = stats(D)
+    return dict(name=key, shape=W.shape, n=len(D), chi2=chi2,
+                occ=int((depth > 0).sum()), dmax=dens.max(), b0=bands[0],
+                b1=bands[1], b23=bands[2] + bands[3], bc=bands[4])
+
+
+def _corr(rows, field):
+    if len(rows) < 4:
+        return float("nan")
     x = np.log10([r["chi2"] for r in rows])
-    for k2, lab in (("b1", "band1"), ("b23", "band2+3"), ("bc", "coarse")):
-        y = np.array([r[k2] for r in rows])
-        print(f"  corr(log chi2/df, {lab}) = {np.corrcoef(x, y)[0,1]:+.3f}")
+    y = np.array([r[field] for r in rows])
+    return float(np.corrcoef(x, y)[0, 1])
+
+
+def batch():
+    from epic_sphere_diag import stats  # noqa: F401  (used inside _one)
+    for ncap in (None, 196608):
+        rows = []
+        rng = np.random.default_rng(11)
+        for path, subs in JOBS:
+            for sub in subs:
+                try:
+                    rows.append(_one(path, sub, ncap, rng))
+                except (StopIteration, ValueError):
+                    continue
+        rows.sort(key=lambda r: -r["chi2"])
+        print(f"\n  n_cap = {ncap or 'none'}")
+        print(f"  {'tensor':<40} {'shape':>13} {'n':>7} {'chi2/df':>8} {'cells':>6} "
+              f"{'dmax':>6} {'b1':>6} {'b2+3':>6} {'coarse':>7}")
+        for r in rows:
+            print(f"  {r['name'][:40]:<40} {str(r['shape']):>13} {r['n']:>7} "
+                  f"{r['chi2']:>8.2f} {r['occ']:>6} {r['dmax']:>6.0f} {r['b1']:>6.2f} "
+                  f"{r['b23']:>6.2f} {r['bc']:>7.2f}")
+        low = [r for r in rows if r["chi2"] < 20]
+        print(f"  r(log chi2, b1) all {_corr(rows,'b1'):+.3f} | "
+              f"low group only ({len(low)} pts) {_corr(low,'b1'):+.3f} | "
+              f"b23 all {_corr(rows,'b23'):+.3f} | coarse all {_corr(rows,'bc'):+.3f}")
 
 
 def main():
