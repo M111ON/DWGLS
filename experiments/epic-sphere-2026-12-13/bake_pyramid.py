@@ -84,7 +84,56 @@ def load_tensor(path, sub):
         return key, f.get_tensor(key)
 
 
+JOBS = [
+    (r"F:\model\model.safetensors", ["wq", "wv", "w1"]),
+    (r"I:\models\Spark-X2.6-1.7B-GGUF\Spark-X2.6-1.7B-Q4_K_M.gguf",
+     ["blk.0.attn_q", "blk.2.attn_qkv", "blk.0.ffn_up"]),
+    (r"F:\model\Qwen3-Embedding-0.6B-Q8_0.gguf", ["blk.0.attn_q", "blk.0.ffn_up"]),
+    (r"F:\model\huihui-moe-1b-q4_k_m.gguf", ["blk.0.attn_q", "blk.0.ffn_up"]),
+    (r"I:\models\nomic-embed-text-v2-moe.f16.gguf", ["blk.0.attn_q", "blk.0.ffn_up"]),
+]
+
+
+def batch():
+    from epic_sphere_diag import stats
+    rows = []
+    for path, subs in JOBS:
+        for sub in subs:
+            try:
+                key, W = load_tensor(path, sub)
+            except (StopIteration, ValueError):
+                continue
+            depth, dens = bake(W)
+            G, L = laplacian_pyramid(depth)
+            tot = sum((l ** 2).sum() for l in L)
+            bands = [100 * (l ** 2).sum() / tot for l in L]
+            f = np.asarray(W, dtype=np.float64).ravel()
+            f = f[: f.size - f.size % 3].reshape(-1, 3)
+            nrm = np.linalg.norm(f, axis=1)
+            k = nrm > 1e-12
+            D = f[k] / nrm[k, None]
+            if len(D) > 400000:
+                D = D[:: len(D) // 400000]
+            chi2, h, mx, occ = stats(D)
+            rows.append(dict(name=key, shape=W.shape, chi2=chi2, occ=int((depth > 0).sum()),
+                             dmax=dens.max(), b0=bands[0], b1=bands[1],
+                             b23=bands[2] + bands[3], bc=bands[4]))
+    rows.sort(key=lambda r: -r["chi2"])
+    print(f"\n  {'tensor':<42} {'shape':>13} {'chi2/df':>8} {'cells':>6} {'dmax':>6} "
+          f"{'b0':>6} {'b1':>6} {'b2+3':>6} {'coarse':>7}")
+    for r in rows:
+        print(f"  {r['name'][:42]:<42} {str(r['shape']):>13} {r['chi2']:>8.2f} {r['occ']:>6} "
+              f"{r['dmax']:>6.0f} {r['b0']:>6.2f} {r['b1']:>6.2f} {r['b23']:>6.2f} {r['bc']:>7.2f}")
+    x = np.log10([r["chi2"] for r in rows])
+    for k2, lab in (("b1", "band1"), ("b23", "band2+3"), ("bc", "coarse")):
+        y = np.array([r[k2] for r in rows])
+        print(f"  corr(log chi2/df, {lab}) = {np.corrcoef(x, y)[0,1]:+.3f}")
+
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "--batch":
+        batch()
+        return
     path = sys.argv[1]
     sub = sys.argv[2] if len(sys.argv) > 2 else "wq"
     key, W = load_tensor(path, sub)
