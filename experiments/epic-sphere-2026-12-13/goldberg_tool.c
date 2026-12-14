@@ -221,13 +221,21 @@ int main(int argc, char **argv) {
         clock_t t0 = clock();
         for (int r = 0; r < reps; r++) {
             Mesh G = geodesic(m);
-            Page pg = page_from_pentagon(&G, 8192);
-            (void)pg;
             free(G.P);
             free(G.F);
         }
-        double us = 1e6 * (double)(clock() - t0) / CLOCKS_PER_SEC / reps;
-        printf("m=8 (T=64, V=642, F=1280): %.2f us per full build + page walk\n", us);
+        clock_t t1 = clock();
+        Mesh G = geodesic(m);
+        for (int r = 0; r < reps; r++) {
+            Page pg = page_from_pentagon(&G, 8192);
+            (void)pg;
+        }
+        clock_t t2 = clock();
+        free(G.P);
+        free(G.F);
+        double us1 = 1e6 * (double)(t1 - t0) / CLOCKS_PER_SEC / reps;
+        double us2 = 1e6 * (double)(t2 - t1) / CLOCKS_PER_SEC / reps;
+        printf("m=8 (T=64, V=642, F=1280): geodesic %.2f us | page walk %.2f us\n", us1, us2);
         return 0;
     }
     printf("Goldberg class-I family (T = m^2), C implementation\n");
