@@ -47,9 +47,11 @@ def stats(D, label):
     return chi2 / df
 
 
-def main():
-    path = sys.argv[1]
-    limit = int(sys.argv[2]) if len(sys.argv) > 2 else 10 ** 9
+def load(path, limit):
+    if path.lower().endswith(".npy"):
+        V = np.load(path, mmap_mode="r")
+        V = np.array(V[:min(limit, len(V))], dtype=np.float64)
+        return V
     vecs, dims = [], set()
     with open(path, encoding="utf-8") as f:
         for line in f:
@@ -64,9 +66,15 @@ def main():
                 continue
             vecs.append(v)
             dims.add(o.get("dim") or len(v))
-    V = np.array(vecs, dtype=np.float64)
+    return np.array(vecs, dtype=np.float64)
+
+
+def main():
+    path = sys.argv[1]
+    limit = int(sys.argv[2]) if len(sys.argv) > 2 else 10 ** 9
+    V = load(path, limit)
     n, d = V.shape
-    print(f"{path}\n  {n} vectors, dim {sorted(dims)}")
+    print(f"{path}\n  {n} vectors, dim {d}")
 
     d3 = (d // 3) * 3
     tri = V[:, :d3].reshape(n, d3 // 3, 3)
