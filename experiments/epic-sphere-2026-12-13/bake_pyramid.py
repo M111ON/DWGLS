@@ -68,12 +68,26 @@ def laplacian_pyramid(A, levels=None):
     return G, L
 
 
+def load_tensor(path, sub):
+    """read one 2D tensor from .safetensors or .gguf."""
+    if path.lower().endswith(".gguf"):
+        from gguf import GGUFReader
+
+        from epic_sphere_tensor import tensor_array
+        r = GGUFReader(path)
+        cands = [t for t in r.tensors if sub in t.name and len(t.shape) == 2]
+        t = max(cands, key=lambda t: int(np.prod(t.shape)))
+        return t.name, np.asarray(tensor_array(t), dtype=np.float32)
+    with safe_open(path, framework="numpy") as f:
+        key = next(k for k in f.keys()
+                   if sub in k and len(f.get_slice(k).get_shape()) == 2)
+        return key, f.get_tensor(key)
+
+
 def main():
     path = sys.argv[1]
     sub = sys.argv[2] if len(sys.argv) > 2 else "wq"
-    with safe_open(path, framework="numpy") as f:
-        key = next(k for k in f.keys() if sub in k and len(f.get_slice(k).get_shape()) == 2)
-        W = f.get_tensor(key)
+    key, W = load_tensor(path, sub)
     print(f"{path}\n  tensor {key} {W.shape}")
 
     depth, dens = bake(W)
