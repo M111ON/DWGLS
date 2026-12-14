@@ -21,6 +21,7 @@ from epic_sphere_diag import stats
 
 NLAT = NLON = 144
 NCELL = NLAT * NLON
+LOG2K = float(np.log2(NLAT * NLON))
 
 
 def encode(D):
@@ -102,6 +103,12 @@ def _one(path, sub, ncap, rng):
     G, L = laplacian_pyramid(depth)
     tot = sum((l ** 2).sum() for l in L)
     bands = [100 * (l ** 2).sum() / tot for l in L]
+    Wsh = np.asarray(W, dtype=np.float64).ravel().copy()
+    rng.shuffle(Wsh)
+    d2, _ = bake(Wsh.reshape(np.shape(W)))
+    _, L2 = laplacian_pyramid(d2)
+    tot2 = sum((l ** 2).sum() for l in L2)
+    b1_shuf = 100 * (L2[1] ** 2).sum() / tot2
     f = np.asarray(W, dtype=np.float64).ravel()
     f = f[: f.size - f.size % 3].reshape(-1, 3)
     nrm = np.linalg.norm(f, axis=1)
@@ -110,9 +117,12 @@ def _one(path, sub, ncap, rng):
     if ncap and len(D) > ncap:
         D = D[rng.choice(len(D), ncap, replace=False)]
     chi2, h, mx, occ = stats(D)
-    return dict(name=key, shape=W.shape, n=len(D), chi2=chi2,
-                occ=int((depth > 0).sum()), dmax=dens.max(), b0=bands[0],
-                b1=bands[1], b23=bands[2] + bands[3], bc=bands[4])
+    n, df = len(D), NCELL - 1
+    return dict(name=key, shape=W.shape, n=n, chi2=chi2,
+                dP=df * (chi2 - 1) / n, V=np.sqrt(max(chi2, 1e-12) / n),
+                kl=LOG2K - h, occ=int((depth > 0).sum()), dmax=dens.max(),
+                b0=bands[0], b1=bands[1], b1s=b1_shuf,
+                b23=bands[2] + bands[3], bc=bands[4])
 
 
 def _corr(rows, field):
@@ -136,16 +146,18 @@ def batch():
                     continue
         rows.sort(key=lambda r: -r["chi2"])
         print(f"\n  n_cap = {ncap or 'none'}")
-        print(f"  {'tensor':<40} {'shape':>13} {'n':>7} {'chi2/df':>8} {'cells':>6} "
-              f"{'dmax':>6} {'b1':>6} {'b2+3':>6} {'coarse':>7}")
+        print(f"  {'tensor':<38} {'n':>7} {'chi2/df':>8} {'chi2/n':>7} {'V':>6} {'KL':>6} "
+              f"{'b1':>6} {'b1 shuf':>7} {'dmax':>6}")
         for r in rows:
-            print(f"  {r['name'][:40]:<40} {str(r['shape']):>13} {r['n']:>7} "
-                  f"{r['chi2']:>8.2f} {r['occ']:>6} {r['dmax']:>6.0f} {r['b1']:>6.2f} "
-                  f"{r['b23']:>6.2f} {r['bc']:>7.2f}")
+            print(f"  {r['name'][:38]:<38} {r['n']:>7} {r['chi2']:>8.2f} {r['dP']:>7.3f} "
+                  f"{r['V']:>6.3f} {r['kl']:>6.4f} {r['b1']:>6.2f} {r['b1s']:>7.2f} "
+                  f"{r['dmax']:>6.0f}")
         low = [r for r in rows if r["chi2"] < 20]
         print(f"  r(log chi2, b1) all {_corr(rows,'b1'):+.3f} | "
               f"low group only ({len(low)} pts) {_corr(low,'b1'):+.3f} | "
-              f"b23 all {_corr(rows,'b23'):+.3f} | coarse all {_corr(rows,'bc'):+.3f}")
+              f"r(log chi2, b1 shuf) {_corr(rows,'b1s'):+.3f}")
+        print(f"  band1 kept after shuffling: "
+              f"{np.mean([r['b1s'] / r['b1'] for r in rows]):.2f}x on average")
 
 
 def main():
