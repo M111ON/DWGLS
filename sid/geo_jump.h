@@ -212,6 +212,7 @@ uint32_t geo_jump(uint32_t node_id, GeoJumpType type, uint32_t param) {
         case JUMP_MOD:      return _jump_mod    (node_id, param);
         case JUMP_INVERT:   return _jump_invert (node_id, param);
         case JUMP_GROUND:   return _jump_ground (node_id, param ? param : 1, 1);
+        case JUMP_CAPO:   return GEO_WRAP(node_id + (uint64_t)param * GEO_TOWER); /* == geo_capo(node_id,param); direct formula: geo_capo is defined below geo_jump in this header */
         default:            return GEO_WRAP(node_id + 1);
     }
 }
@@ -230,6 +231,7 @@ uint32_t geo_jump_r(uint32_t node_id, const GeoJumpRouter *r) {
             return GEO_WRAP(face * face_stride + layer * GEO_TOWER);
         }
         case JUMP_GROUND:  return _jump_ground (node_id, r->param ? r->param : 1, r->param2 ? r->param2 : 1);
+        case JUMP_CAPO:   return GEO_WRAP(node_id + (uint64_t)r->param * GEO_TOWER); /* == geo_capo(node_id, r->param) */
         default:           return geo_jump(node_id, r->type, r->param);
     }
 }

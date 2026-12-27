@@ -13,7 +13,7 @@ FGLS_new @ `f19354f570fffe1701abbc65f7800884802c4fb6` (2026-08-12):
 |------------------------|----------------------------------------------------------|----------------------|
 | `zone_card.h`          | `collection/src/zone_card.h`                             | tracked, unmodified  |
 | `zone_card_sid.h`      | `collection/zone_card_sid.h`                             | tracked, unmodified  |
-| `geo_jump.h`           | `collection/geo_jump_module/include/geo_jump.h`          | tracked, unmodified  |
+| `geo_jump.h`           | `collection/geo_jump_module/include/geo_jump.h`          | re-vendored 2026-12-28 after upstream JUMP_CAPO patch (sha256 B6E388123A4C…, 13041B); still byte-identical to upstream |
 | `tensor_memory.h`      | `collection/src/tensor_memory.h`                         | tracked, unmodified  |
 | `adaptive_route_sid.h` | `collection/src/adaptive_route_sid.h`                    | untracked at vendor time → tracked FGLS_new-side @ `dc3c0b9` (2026-09-26); bench/test stay there, not vendored |
 
