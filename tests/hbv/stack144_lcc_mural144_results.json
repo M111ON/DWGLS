@@ -1,0 +1,37 @@
+{
+ "round": 145,
+ "format_version": 1,
+ "wall": {
+  "width": 784,
+  "height": 1092,
+  "cell_px": 3,
+  "cells_per_char": 8,
+  "char_w": 24,
+  "row_h": 3,
+  "chars_per_row": 32,
+  "rows_available": 364
+ },
+ "codec": "lcc_pair16 S=4 C=256; code16=((token*4)+symbol)*256+colour",
+ "source_chars": 9579,
+ "lcc_cells": 9902,
+ "esc_extra_cells": 323,
+ "rows_used": 310,
+ "chars_logical_lines": 78,
+ "png_bytes": 71574,
+ "png_sha256": "d7aec67ad6060b193882c685e772c09654fbd5d820915fe3e947cc3e8f6e0905",
+ "decoded_sha256": "1e834d51a48336a25e2eaacccc1b087d48e2600591392e31ce287d811ebcd8d8",
+ "decoded_chars": 9579,
+ "zones_match": true,
+ "lines_match": true,
+ "char_mismatches": 0,
+ "code16_roundtrip_bad": 0,
+ "pixel_colors": {
+  "111111": 166923,
+  "ffffff": 230544,
+  "e53935": 178929,
+  "1e88e5": 136620,
+  "d0d0d0": 143112
+ },
+ "text_only_reading": "decoded file was produced by decoding the PNG cells; no vision/OCR used",
+ "integrity": "decode --manifest <png>.manifest.json verifies png_sha256 before trusting text"
+}

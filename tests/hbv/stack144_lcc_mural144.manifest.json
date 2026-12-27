@@ -1,0 +1,13 @@
+{
+ "format": "stack144_lcc_mural",
+ "version": 1,
+ "png": "stack144_lcc_mural144.png",
+ "png_bytes": 71574,
+ "png_sha256": "d7aec67ad6060b193882c685e772c09654fbd5d820915fe3e947cc3e8f6e0905",
+ "decoded_sha256": "1e834d51a48336a25e2eaacccc1b087d48e2600591392e31ce287d811ebcd8d8",
+ "lcc_cells": 9902,
+ "chars": 9579,
+ "lines": 78,
+ "zones": "HPPPHPPPPPPPPHPPPPPPPHPPPPPPRRRHRRRHPPPPPPPPPPPPPPPHRPPPPPPPPPHPPPPPPRRHPPPRPP",
+ "codec": "lcc_pair16 S=4 C=256; code16=((token*4)+symbol)*256+colour"
+}
