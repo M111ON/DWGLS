@@ -1,0 +1,35 @@
+{
+ "trial": "repomix_cli_pack_vs_direct_attach",
+ "date": "2026-12-28",
+ "tool": "repomix via npx.cmd repomix@latest (node v22.24.0, npm/npx 10.9.9); PowerShell npm.ps1/npx.ps1 blocked by execution policy, .cmd used",
+ "scope": "3 real files copied to temp folder: stack144_lcc_mural144.py (18,899 B), stack144_lcc_mural145_test.py (5,290 B), lcc_pair16.py (3,837 B)",
+ "direct_attach_baseline": {
+  "bytes": 28026,
+  "chars": 28026,
+  "approx_tokens_chars_div4": 7006,
+  "repomix_own_tokenizer_sum": 7859
+ },
+ "repomix_xml_full": {
+  "tokens_total_reported": 8281,
+  "bytes": 29925,
+  "vs_direct": "+6.8% bytes/tokens (XML wrapper overhead, no saving)"
+ },
+ "repomix_xml_compress_treesitter": {
+  "tokens_total_reported": 3473,
+  "bytes": 12189,
+  "vs_direct_approx": "-50% tokens approx / -58% vs repomix full count",
+  "caveat": "compress keeps skeleton/signatures only, function bodies removed; equivalent only as overview+fetch-on-demand, not as full content"
+ },
+ "secret_filter_tests": [
+  {
+   "dummy": "AKIAIOSFODNN7EXAMPLE",
+   "result": "NOT detected (present in output, 'No suspicious files') - AWS docs example key likely allowlisted/pattern-missed"
+  },
+  {
+   "dummy": "ghp_ + 36xA (GitHub-token-shaped)",
+   "result": "detected, whole file excluded from output (not inline-redacted)"
+  }
+ ],
+ "mcp_mode": "not run in this trial (CLI pack only); docs list read-only confined tools pack_codebase/read/grep/file read",
+ "verdict": "Repomix full pack does NOT save tokens vs direct attach (slightly worse). Its saving modes are (1) --compress skeleton overview 3473 tok and (2) MCP read-on-demand where full files never enter context. Secret filter catches common token shapes but missed the AWS example key, so keep .gitignore/allowlist review."
+}
