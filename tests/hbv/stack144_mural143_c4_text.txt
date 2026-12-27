@@ -1,0 +1,118 @@
+ZONES HPPPHPPPPPPPPHPPPPPPPHPPPPPPRRRHRRRHPPPPPPPPPPPPPPPHRPPPPPPPPPHPPPPPPRRHPPPRPPPPPPHPPPPPPPPRRPPPPPPRRHRRRRHPPPPPPPPPP
+Round125: liteparse + reflex xy tested - LCC-as-mural plan (2026-12-27)
+Owner brought two repos and the mural idea: text rendered tiny (8-9px) into PNG works with vision models, but owner's twist is to use LCC itself as the mural - we already have all letters, so
+mural value is not shrinking text, it is zoning importance over the text; paired with handoff it shows the big picture better. Owner tested with spark 1.7b with mural and answers improved
+clearly. With LCC we should do better and need no vision model.
+liteparse (run-llama/liteparse) - WORKS, input side of mural
+Installed liteparse 2.26.0 (pip, local). Test: liteparse_mural_probe.py on repo demo liteparse_demo_apple10k.pdf (downloaded local), pages 1-3, extract_blocks=True:
+- 46 zones total (p1: 24 blocks, p2: 17, p3: 5), kinds heading/paragraph/table/figure, every zone with bbox {x,y,width,height}
+- ~90ms text extract for 3 born-digital pages (OCR pass added ~3.7s on a cover page artifact; --no-ocr path exists)
+- Screenshot generation also built in (per-page PNG) - that is the vision-mural route, which owner wants to replace, not use.
+- Results: liteparse_mural_probe_results.json in workspace.
+Fit: liteparse gives exactly the spatial zoning the LCC mural needs (which block, where, what kind) without any ML model. It does not replace LCC: it is the document front door. Thai documents:
+text extraction goes through PDFium text layer (born-digital OK); scanned Thai pages would need OCR route (Tesseract bundled, or OCRia-nano models pull) - untested on Thai, noted as the one open
+risk.
+reflex xy (reflex-dev/xy) - WORKS, drawing side (weight swarm + denser charts)
+Installed xy 0.0.11 (pip). Test: xy_weight_probe.py - real tensors from gm2_full_k16.gmodel (194 tensors), 30k sampled values each from attention.wk, attention.wq, feed_forward.w1,
+modality_embed (90,768 points), strip-plot (value x, jittered strip y) via xy.scatter_chart(density=True), exported PNG+HTML in <1s render:
+- All 3 big tensors: mean ~0, std 0.026-0.028, p1/p99 about -0.066/+0.066, min/max about -0.18/+0.17 - clean bell, no obvious outlier spikes at this sample.
+- xy_weight_swarm.png / xy_weight_swarm.html (interactive: pan/zoom/hover, 1.9MB) in workspace; stats in xy_weight_probe_results.json.
+- API wrinkles found: numeric color= with colormap failed in static export path - per-strip hex colors work. True beeswarm/swarm marks are still on xy roadmap; strip+jitter is the current
+equivalent. Density mode is the 100M-point path (claims flat ~0.08s render 10k->100M) - not re-benchmarked here, only the local render verified.
+- Molab live-watch: owner asked earlier - yes, open the notebook in browser and xy cells render interactive in-browser; not needed now since local export already works.
+LCC-as-mural: the plan in plain rules (owner spec)
+1. Zones, not shrinkage. Mural = importance map over the text: heading/table/decision zones marked heavy, boilerplate/zones already handed off marked light. The letters stay complete (LCC code
+stream), so nothing needs re-reading at 8px and no vision model is involved.
+2. Liteparse supplies zones for PDF-born documents (block kind + bbox). For already-text corpora (our 54k corpus), zones come from structure we already have (headings, sections) - liteparse only
+where PDF is the source.
+3. Handoff pairing. Mural is the always-cheap overview layer next to the handoff text: model reads zone weights first (where to look), then the handed text. Owner's spark-1.7b test is the
+evidence direction: overview zoning alone improved answers.
+4. Test before adopting (next probe, needs owner go on scope): on a small model we can run locally (same class as spark 1.7b), measure QA accuracy with (a) plain text, (b) text + zone-importance
+mural header in LCC form (zone class codes per block, in reading order), (c) vision-style PNG mural if a vision path is available for contrast. Bar: (b) >= (a) by a clear margin on questions
+whose answers sit in low-importance-looking zones - that is where zoning should pay.
+Verdict
+Both repos work and earn a place, in different seats: liteparse = document front door (zones), xy = the drawing tool (weight plots now, denser weight census later). Neither replaces LCC;
+liteparse feeds it zones, xy pictures its weights. Production ANN/nomic untouched. Next step is the LCC-mural QA probe above - owner scope pick, plus the two older pending picks (round124 wiring
+route, swarm target already answered by this probe: gm2 tensors).
+Round126 addendum: Windows 11 OCR tested on the mural cheat-sheet (2026-12-27)
+Owner noted Windows 11 OCR is quite good now. Tested with winocr_probe.py (same Claude-style sheet: 48 random 8-hex values, first 24 at 9px, last 24 at 16px; truth winocr_mural_truth.json) via
+the built-in Windows.Media.Ocr engine on this machine (winocr_run.ps1, score winocr_score.py):
+| engine | 9px exact | 16px exact | notes |
+|---|---|---|---|
+| Windows OCR (en-US) plain | 4/24 | 21/24 | |
+| Windows OCR x4 upscale | 3/24 | 21/24 | upscaling does not help |
+| LiteParse+Tesseract (Claude chat, round125) | 1/48 @9px | 30/48 @32px | reference: 62.5% even at 32px |
+Findings:
+- At normal size (16px) Windows OCR reads random hex at 87.5% exact - clearly better than bundled Tesseract. Owner's impression is right for normal text/sizes.
+- At mural size (9px) it still collapses (4/24), and 4x upscale does not rescue it. Random hex is the worst case (no dictionary to lean on); real words at 9px would score higher, but the
+mural-as-PNG route remains fragile exactly where mural needs it.
+- This machine has only en-US recognizer installed (AvailableRecognizerLanguages = en-US); th-TH engine unavailable - Thai OCR via Windows would need the Thai language pack installed first.
+Untested.
+- Conclusion stands: LCC mural (zones printed as codes over intact text, no OCR round-trip) avoids this whole failure class. If a vision/OCR readback is ever needed for foreign images, Windows
+OCR is the better free engine on this machine, ahead of bundled Tesseract.
+Round127 correction (owner): the mural source is Magic Context research - 28x28 tiles, real file measured (2026-12-27)
+Owner correction: he misspoke earlier - the mural research is Magic Context's, 28x28 tile if he remembers right, and he sent the real artifact. Measured on the sent PNG (784x1092, 87,713 B):
+- 784 = 28 x 28 and 1092 = 28 x 39 exactly: a 28-wide x 39-tall grid of 28x28 tiles (1,092 tiles). Owner memory confirmed by the file itself.
+- Text line height ~8px ink runs (121 text rows) - smaller than the 9px cheat-sheet in round126, so OCR readback is hopeless here by construction; this mural is made for a vision encoder fed
+tile-by-tile, not for OCR.
+- Palette carries the zoning: white 82.2%, near-black text 13.5%, dark red 3.7% (flagged lines), teal/blue section headers ~0.2% each. Importance is already color-zoned in the Magic Context
+mural - red = flagged, black = normal, teal bars = section dividers.
+- No visible seams (ink density at tile boundaries = elsewhere): tiles are slices of one rendered page, cut for the vision encoder's patch grid.
+Relation to LCC-as-mural (owner thesis, round125): Magic Context mural zones importance with color over rendered microtext and needs a vision model to read it back. LCC version would carry the
+same zoning as codes over the intact text stream - same map, no vision readback, no 8px fragility. The 28x28 tile is the vision-side unit; the LCC tile analogue is a zone block (heading/section
+span), which liteparse already emits with bbox+kind for PDF sources.
+Round128: HTML mural shortcut tested - zone-map line beats tagged HTML (2026-12-27)
+Owner direction: do not force-follow the Magic Context PNG route and do not display that image; take the shortcut - mural as HTML works, it is small anyway. Tested with html_mural_demo.py on
+liteparse demo PDF page 1 (24 zones: 7 heading, 15 paragraph, 1 table, 1 figure):
+- Verbose tagged HTML (html_mural_demo.html, 784px wide, 8px, MC-style colors teal/red/black): 2,558 B, text intact, but markup overhead 53.5% (~636 est. tokens vs 296 text-only for this page).
+- LCC-form variant (html_mural_demo_zonemap.txt): one zone-map line ZONES HHHPP... (kind codes in reading order: H/T/F/P/C) + intact plain text: 1,204 B, overhead 2.6% (~298 est. tokens). Same
+zoning information, near-zero cost.
+- Font size is irrelevant on the text route: the model reads the HTML/zone codes as text, nothing is rendered or OCR'd. Visual smallness only matters for human viewing in a browser.
+- Verdict: HTML mural works, but the LCC zone-map line is the better form of it - tagged HTML is the long way round to the same map. Production form = zone-map header + handed-off text (round125
+spec), liteparse supplies zones for PDF sources.
+Round129: token fight vs Magic Context mural (owner claim: 1500) - honest loss on raw count, win on regime (2026-12-27)
+Owner asked whether our HTML/zonemap route can compete token-wise with Magic Context's mural, claimed at 1500 (tokens) for the full page sent in round127. Measured the sent PNG's text volume:
+3x-upscaled Windows OCR (mc_mural_x3.png, mc_ocr_out.txt) recognizes 13,142 chars / 1,710 words even while garbling most of it - a lower bound on true text (real content is more). Text-token
+equivalents: chars/4 ~ 3,285; words x1.3 ~ 2,200. True BPE count likely ~3-4k.
+Verdict, plainly:
+- Raw overview tokens: we lose. Same full-page content as text+zonemap ~ 3.3k+ tokens vs MC mural 1,500 vision tokens (1,092 tiles). Roughly 2-3x. The round128 demo comparison (636 html tokens
+vs 1092 tiles) was across different content sizes and must not be used as a token-fight claim - corrected here.
+- Regime matters more than the raw count. MC's 1,500 buys an overview only, readable solely by a vision model; answering from details still needs text fetched on top (1500 + selected text). Our
+zonemap adds only 2.6% when the text is being sent anyway, works in any text model (e.g. owner's spark 1.7b, no vision), and needs no second fetch.
+- So: vision available + whole-history overview -> MC mural wins. Text-only model or text already in hand -> zonemap is essentially free and the only route that runs at all. Hybrid is
+legitimate: MC mural as the desk overview, LCC zonemap inside each handed-off chunk.
+Round130: hbv3 found in FGLS_new.zip - lighter than HTML where? (2026-12-27)
+Owner asked whether anything lighter than HTML exists, recalling his own hbv3 in fgls_new. Located: no FGLS_new folder on this machine anymore, but G:\My Drive\FGLS_new.zip (894,331,659 B,
+41,537 entries) holds it - 369 hbv entries under collection/geopixel/hbv_bundle/ + collection/dgls/diamond/hbv_bundle/. Key files extracted to workspace hbv_extract/ (hb_tile_stream.h,
+hb_header_frame.h, hb_manifest.h, gpx5_hbhf.h, HANDOFF_hbv_session3.md, HANDOFF_hbv_session4.md).
+What hbv3 is (from its own headers/handoffs):
+- Image tile codec system: .gpx5 container, tiles classified EDGE/NOISE/GRAD, per-tile codecs (ZSTD19/RICE3/FREQ), lossless (infinite PSNR), measured ratios 1.18x (high_detail 768x768) and 1.63x
+(test02 768x768) after session-3 calibration fixes.
+- Header frame (HBHF): a fixed 64B directory stored as tile 0 - magic/version/n_cycles/n_layers/total_tiles/img size/tile size/global_seed/codec_map[8]/crc32. Purpose in its own words: scan
+frame[0] to know the entire sequence structure without reading all tiles. Exactly the mural principle: cheap map first, payload on demand.
+- Multi-cycle + manifest (hb_manifest.h, cycle_id -> gpx5 path, max 64) and O(1) single-tile random access via Fibonacci LUT seek (hb_tile_stream.h) - fetch one tile without full decode. Session
+3: 8/8 multi-cycle synthetic PASS, 11/11 HBHF wire PASS.
+Lighter than HTML mural?
+- As a file: yes - binary tiles at 1.18-1.63x vs raw, and the 64B header frame vs HTML's 53.5% markup overhead for the same zoning job.
+- As model tokens: no free lunch - a text model cannot read .gpx5 bytes; tokens are charged on the decoded form fed to the model (image tiles for vision, text for text models). HBV's win is
+storage + O(1) fetch, not token count.
+- The transferable idea is already ours: HBHF 64B directory-first = LCC zone-map line (2.6% overhead, round128) in binary form. HBV tile fetch = handoff fetch pattern (overview header, then only
+needed tiles/chunks).
+- Verdict: keep hbv3 as the binary container/fetch layer candidate for mural payloads on disk; keep zone-map line as the model-facing form. They are the same design at two layers, which is
+presumably why the owner built hbv3 first.
+Round130b correction: hbv3 lives at D:\FGLS_new locally (round130 found the zip copy first)
+Owner caught it: D:\FGLS_new exists on this machine - the round130 search missed it (shallow directory filter returned nothing in output). Verified directly:
+D:\FGLS_new\collection\geopixel\hbv_bundle\ is a live folder (HANDOFF_hbv_session3..7, bench_v3/v4 files, core/, Diamond_*), newer/fuller than the zip. File identity vs the zip extraction:
+hb_tile_stream.h sha256[:12] 00842629fa5d and hb_header_frame.h c5e6542fe737 - identical in both copies. All round130 conclusions stand; correct source path is the local folder, zip is just a
+backup (894MB, 2026-09-11). My search error, owner's correction - recorded plainly.
+Round131: hbv vault - owner's memory confirmed and rebuilt today (2026-12-27)
+Owner recalled hbv3 could be sent as one message/file and, with the engine at the destination, a single command makes the whole folder appear. Confirmed in source:
+D:\FGLS_new\collection\geopixel\hbv_cli.c - hbv pack <folder> <out.gpx5> / hbv unpack <in.gpx5> <out_dir> [--verify]; format in hb_vault.h: magic HBV\x01, n_files, per-file index (relpath UTF-8,
+size, sha256), concatenated data, pad to tile boundary, bytes packed 3-per-pixel into 16x16 tiles (768B/tile) through the hamburger codec. No base64/text mode in code - the single .gpx5 file is
+the attachment/message unit.
+Rebuilt and tested today on this machine: gcc -O2 -I hbv_bundle -I geopixel hbv_cli.c -o hbv_test.exe -lz -lzstd -lm (zstd link required, as session-3 handoff noted). Pack hbv_extract (6 files):
+raw stream 25,693B (zlib stage 7,702B) -> hbv_roundtrip_test.gpx5 18,130B; unpack --verify: 6/6 OK, sha256-identical per file.
+Uses for our work:
+1. Handoff transport: pack a work folder into one .gpx5, send as one attachment (teammate/Molab this machine), one unpack command restores it bit-exact with per-file sha256 in the index. This is
+the owner's recalled workflow, still alive.
+2. Mural payload store: vault index-first = fetch one zone/file without unpacking all - same pattern as HBHF directory + LCC container.
