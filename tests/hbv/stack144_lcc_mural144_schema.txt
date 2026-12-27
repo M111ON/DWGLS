@@ -1,0 +1,9 @@
+LCC mural round144 decoding sheet
+wall 784x1092 px; cell 3x3 px; 8 cells per char (24 px wide); 32 chars per wall row; each wall row 3 px tall
+one char: 8 base-4 digits MSB first (2 bits each) -> code16 -> token=(code16//1024), symbol=(code16//256)%4, colour=code16%256
+digit = colour: 0 white (255,255,255), 1 black (17,17,17), 2 red (229,57,53), 3 blue (30,136,229); background grey (208,208,208)
+sample cell centre: x = (char_index % 32)*24 + k*3 + 1, y = (char_index // 32)*3 + 1, k=0..7
+symbol = zone: 0 body P, 1 heading H, 2 red flag R; 3 with colour 255 = end sentinel
+colour = character column in its logical line (0..193); a new line starts when colour resets to 0
+token 0..51 = A-Z a-z; 52..62 = space - . , 2 ( ) 1 : 0 /; 63 = ESC (next token 0..19 = EXTRA table (see alphabet line))
+token alphabet table: {"pool": "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", "direct52": " -.,2()1:0/", "esc": "_8346|795=+;~'%>@{}<"}
