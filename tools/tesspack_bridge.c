@@ -637,12 +637,29 @@ int main(int argc, char **argv) {
 
     double t0 = now_ms();
     struct llama_model_params mpB = llama_model_default_params();
-    mpB.n_gpu_layers = 0;
+    /* round157: TESS_NGPU / TESS_BUFT experiment knobs.
+     * buft=cpu (default): all tensors host CPU buffers, callback memcpy works.
+     * buft=host: GPU device host-mapped buffers (t->data stays host-writable,
+     *   compute on GPU) - no llama fork patch needed if the backend allows it.
+     * buft=none: backend defaults (device buffers; callback memcpy unsafe). */
+    const char *env_gpu = getenv("TESS_NGPU");
+    const char *env_buft = getenv("TESS_BUFT");
+    mpB.n_gpu_layers = env_gpu ? atoi(env_gpu) : 0;
     static struct llama_model_tensor_buft_override ovr[2];
     ovr[0].pattern = ".*";
-    ovr[0].buft = ggml_backend_cpu_buffer_type();
+    ovr[0].buft = NULL;
     ovr[1].pattern = NULL;
+    if (!env_buft || strcmp(env_buft, "cpu") == 0) {
+        ovr[0].buft = ggml_backend_cpu_buffer_type();
+    } else if (strcmp(env_buft, "host") == 0) {
+        ggml_backend_dev_t dev = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_GPU);
+        if (dev) ovr[0].buft = ggml_backend_dev_host_buffer_type(dev);
+        if (!ovr[0].buft) fprintf(stderr, "[bridge] WARN: no GPU host buft, falling back to CPU\n");
+        if (!ovr[0].buft) ovr[0].buft = ggml_backend_cpu_buffer_type();
+    }
     if (ovr[0].buft) mpB.tensor_buft_overrides = ovr;
+    fprintf(stderr, "  [bridge] params: n_gpu_layers=%d buft=%s\n", mpB.n_gpu_layers,
+            env_buft ? env_buft : "cpu");
 
     struct llama_model *mB = llama_model_init_from_user(meta, provide_tensor,
                                                         &hook, mpB);

@@ -19,3 +19,5 @@ Results paired same-process (TESS_PHASE=both, NGEN=48, CPU buffers):
   plain GGUF: load 3200.4 ms, prompt eval 197.4 ms, gen 48 tok = 29.36 tok/s
   bridge tesspack: load 102698.0 ms (scatter-decode per element), callback 257 tensors 5362.4 MB ms=102415, zero=68 scratch, errors=0, prompt eval 134.9 ms, gen 48 tok = 43.25 tok/s (1.47x plain)
 Tradeoff: bridge generation faster once loaded (likely contiguous allocation order / resident pages) but load is 32x slower. Not a tok/s breakthrough for serving; load cost dominates single-shot use.
+
+round157 init_from_user limit confirmed in llama b13532 source: loader user branch (llama-model-loader.cpp:1746 files.empty) calls set_tensor_data(t) directly assuming host-writable t->data; buffers allocated by buft at llama-model.cpp:2127. Device (CUDA) buffers need staging path like file loads (ggml_backend_tensor_set). Bridge env knobs TESS_NGPU/TESS_BUFT added to tesspack_bridge.c; buft=host trial: tensors still overridden to CPU, gen 38.88 tok/s vs CPU bridge 43.25 - host buft is not a GPU shortcut. Proper fix = patch loader user branch to stage+copy for non-host buffers.
