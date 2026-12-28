@@ -223,11 +223,15 @@ static void provide_tensor(struct ggml_tensor *t, void *ud) {
                     }
                 }
                 if (ow_ne0 == te_ne0 && ow_ne1 == te_ne1) {
-                    t->data = tied;
-                    h->n_pack++; h->b_pack += (size_t)ggml_nbytes(t);
-                    tmap_add(h, name, tied);
-                    fprintf(stderr, "  [bridge] TIED-%s %s -> shared pointer (%d bytes)\n",
-                            ggml_type_name(t->type), name, ggml_nbytes(t));
+                    /* round155: copy instead of sharing t->data. Sharing the
+                     * pointer corrupts llama's buffer ownership (access
+                     * violation at context init on LFM, whose output.weight
+                     * is the patched tied head). Same dims+type => same bytes. */
+                    memcpy(dst, tied, need);
+                    h->n_pack++; h->b_pack += need;
+                    tmap_add(h, name, dst);
+                    fprintf(stderr, "  [bridge] TIED-%s %s -> copied tied blocks (%zu bytes)\n",
+                            ggml_type_name(t->type), name, need);
                     return;
                 }
                 fprintf(stderr, "  [bridge] TIED-%s %s DIM-MISMATCH: ow=[%lld,%lld] te=[%lld,%lld] -> fallback\n",

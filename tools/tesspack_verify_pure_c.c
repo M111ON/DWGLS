@@ -69,12 +69,12 @@ typedef struct {
     uint32_t magic;           /* [0] TPAK_MAGIC */
     uint32_t version;         /* [1] */
     uint32_t n_capos;         /* [2] */
-    uint32_t index_offset;    /* [3] low 32 bits (fits in uint32 for files < 4GB) */
-    uint32_t hdr[12];         /* [4..15] reserved/extended fields */
-    /* hdr[4] = onion_data_offset
-     * hdr[5] = onion_data_size
-     * hdr[6] = residual_offset
-     * hdr[7] = residual_count */
+    uint32_t index_offset;    /* [3] low 32 bits; high 32 bits in word [11] (round155 fix) */
+    uint32_t hdr[12];         /* words [4..15]; hdr[i] here is overall word i+4 */
+    /* overall word[4] = onion_data_offset (low), word[12] = its high bits
+     * overall word[5] = onion_data_size
+     * overall word[6] = residual_offset (low), word[13] = high bits
+     * overall word[7] = residual_count, word[11] = index_offset high bits */
 } TPAK_Header;
 
 /* TPAK index entry (variable-length on disk):
@@ -132,7 +132,7 @@ typedef struct {
     uint32_t size;
 } IndexEntry;
 
-static int build_index(const uint8_t *base, size_t file_sz, uint32_t index_offset,
+static int build_index(const uint8_t *base, size_t file_sz, uint64_t index_offset,
                         uint32_t n_capos, IndexEntry **out_entries) {
     IndexEntry *entries = (IndexEntry *)calloc(n_capos, sizeof(IndexEntry));
     if (!entries) return -1;
@@ -165,9 +165,9 @@ static int build_index(const uint8_t *base, size_t file_sz, uint32_t index_offse
  *   read cell_size bytes from scatter[slot * cell_size]
  *   write to out[i * cell_size] */
 static void scatter_decode(const uint8_t *scatter, uint32_t cell_size,
-                           uint32_t n_elems, uint8_t *out) {
+                           uint32_t n_elems, uint8_t *out, uint32_t eff_slots) {
     for (uint32_t i = 0; i < n_elems; i++) {
-        uint32_t slot = ((uint64_t)i * 37u) % 20736u;
+        uint32_t slot = ((uint64_t)i * 37u) % eff_slots;
         uint64_t src_off = (uint64_t)slot * cell_size;
         uint64_t dst_off = (uint64_t)i * cell_size;
         memcpy(out + dst_off, scatter + src_off, cell_size);
@@ -221,28 +221,35 @@ int main(int argc, char **argv) {
     if (tpk_sz < 64 || hdr->magic != TPAK_MAGIC_U32) {
         fprintf(stderr, "ERROR: bad TPAK magic\n"); return 1;
     }
-    printf("[verify] TPAK v%d: %u capos, index at %u\n",
-           hdr->version, hdr->n_capos, hdr->index_offset);
+    /* round155: combine low/high offset words (packs >4GB broke the old
+     * 32-bit-only + wrong-field reads: index wrapped, onion/residual fields
+     * were read 4 words late). hdr[i] below is overall word i+4. */
+    uint64_t index_offset64 = (uint64_t)hdr->index_offset | ((uint64_t)hdr->hdr[7] << 32);
+    printf("[verify] TPAK v%d: %u capos, index at %llu\n",
+           hdr->version, hdr->n_capos, (unsigned long long)index_offset64);
     fflush(stdout);
 
-    /* Parse ONION region — hdr[4]=data blob offset, hdr[5]=data blob size.
-     * Actual ONION index entries are in the regular index with capo_id=0xFFFFFFFF. */
-    uint32_t onion_blob_off = hdr->hdr[4];
-    uint32_t onion_blob_sz  = hdr->hdr[5];
-    printf("[verify] ONION blob: offset=%u size=%u (%u MB)\n",
-           onion_blob_off, onion_blob_sz, onion_blob_sz / (1024*1024));
+    /* Parse ONION region — overall word[4]=data blob offset (low; high in
+     * word[12]), word[5]=data blob size. Actual ONION index entries are in
+     * the regular index with capo_id=0xFFFFFFFF. */
+    uint64_t onion_blob_off64 = (uint64_t)hdr->hdr[0] | ((uint64_t)hdr->hdr[8] << 32);
+    uint32_t onion_blob_off = (uint32_t)onion_blob_off64;
+    uint32_t onion_blob_sz  = hdr->hdr[1];
+    printf("[verify] ONION blob: offset=%llu size=%u (%u MB)\n",
+           (unsigned long long)onion_blob_off64, onion_blob_sz, onion_blob_sz / (1024*1024));
 
-    /* Parse residual region */
-    uint32_t res_off = hdr->hdr[6];
-    uint32_t res_cnt = hdr->hdr[7];
-    TPAK_ResidualEntry *residuals = (res_off && res_cnt) ?
-        (TPAK_ResidualEntry *)((uint8_t *)tpk_mm + res_off) : NULL;
+    /* Parse residual region — overall word[6] offset (high in word[13]), word[7] count */
+    uint64_t res_off64 = (uint64_t)hdr->hdr[2] | ((uint64_t)hdr->hdr[9] << 32);
+    uint32_t res_off = (uint32_t)res_off64;
+    uint32_t res_cnt = hdr->hdr[3];
+    TPAK_ResidualEntry *residuals = (res_off64 && res_cnt) ?
+        (TPAK_ResidualEntry *)((uint8_t *)tpk_mm + res_off64) : NULL;
     printf("[verify] RESIDUAL: %u entries\n", res_cnt);
     fflush(stdout);
 
     /* Build index (name → capo lookup) */
     IndexEntry *idx = NULL;
-    int idx_n = build_index((const uint8_t *)tpk_mm, tpk_sz, hdr->index_offset,
+    int idx_n = build_index((const uint8_t *)tpk_mm, tpk_sz, index_offset64,
                             hdr->n_capos, &idx);
     if (idx_n < 0) { fprintf(stderr, "ERROR: index build failed\n"); return 1; }
     /* Count ONION entries from index */
@@ -407,7 +414,12 @@ int main(int argc, char **argv) {
                 first_fail = 1;
                 break;
             }
-            scatter_decode(cube_data, (uint32_t)cell_sz, n_elems_capo, tmp);
+            /* round155: mirror geo_tess_container read rule - v2 compact capos
+             * scatter over tensor_count slots, not the full 20736 field. */
+            uint32_t eff_slots = 20736u;
+            if (chdr->version >= 2u && n_elems_capo && n_elems_capo < eff_slots)
+                eff_slots = n_elems_capo;
+            scatter_decode(cube_data, (uint32_t)cell_sz, n_elems_capo, tmp, eff_slots);
             size_t cmp = (byte_count < capo_bytes) ? byte_count : capo_bytes;
             if (write_offset + cmp > byte_count || write_offset + capo_bytes > byte_count) {
                 cmp = (byte_count > write_offset) ? byte_count - write_offset : 0;
@@ -444,7 +456,7 @@ int main(int argc, char **argv) {
     printf("[verify] FAIL: %d tensors\n", fail);
     printf("[verify] SKIP: %d (residual/phantom), %d (internal/missing)\n", skip_resid, skip_internal);
     printf("[verify] TOTAL: %d GGUF tensors, %u capos, %d onion, %u residual\n",
-           n_tensors, hdr->n_capos, hdr->hdr[5], res_cnt);
+           n_tensors, hdr->n_capos, n_onion, res_cnt);
     printf("═══════════════════════════════════════════════════════════════\n");
     fflush(stdout);
 

@@ -42,6 +42,23 @@ typedef struct {
 } TESSPack_Entry;
 #pragma pack(pop)
 
+/* Checked write (round155): fwrite failures on multi-GB packs used to pass
+ * silently, corrupting the tail index. Any short write is now fatal. */
+static void wcheck(const void *ptr, size_t size, size_t n, FILE *f, const char *what) {
+    if (fwrite(ptr, size, n, f) != n) {
+        fprintf(stderr, "FATAL: short write on %s (fwrite(ptr,%zu,%zu))\n", what, size, n);
+        exit(2);
+    }
+}
+static uint64_t tell64_checked(FILE *f, const char *what) {
+    /* Flush first: buffered bytes must land before we record a file offset,
+     * otherwise offsets lag behind the logical stream position. */
+    if (fflush(f) != 0) { fprintf(stderr, "FATAL: fflush before %s\n", what); exit(2); }
+    int64_t pos = (int64_t)_ftelli64(f);
+    if (pos < 0) { fprintf(stderr, "FATAL: _ftelli64 failed at %s\n", what); exit(2); }
+    return (uint64_t)pos;
+}
+
 static int32_t encode_capo(const void *src, uint32_t n_elems, uint32_t cell_size,
                            uint32_t gguf_type, uint32_t capo_id, uint32_t capo_total,
                            uint32_t scale_w, uint32_t axis_id, uint32_t axis_position,
@@ -220,11 +237,11 @@ int main(int argc, char **argv) {
                     i, gguf.names[i], dtype, n_elems, gguf.sizes[i]);
 
             if (n_onion == 0)
-                onion_data_start = (uint64_t)_ftelli64(fout);
+                onion_data_start = tell64_checked(fout, "onion_data_start");
 
             /* Store raw bytes (f32 or f16, no conversion) for bitwise lossless */
-            fwrite(tensor_data, 1, gguf.sizes[i], fout);
-            onion_data_end = (uint64_t)_ftelli64(fout);
+            wcheck(tensor_data, 1, gguf.sizes[i], fout, "onion tensor");
+            onion_data_end = tell64_checked(fout, "onion_data_end");
 
             /* sig32: XOR-fold raw tensor data */
             for (uint64_t b = 0; b + 7 < gguf.sizes[i]; b += 8) {
@@ -290,10 +307,10 @@ int main(int argc, char **argv) {
             e->name_len = (uint8_t)strlen(gguf.names[i]);
             memcpy(e->name, gguf.names[i], e->name_len);
             e->capo_id = c;
-            e->file_offset = (uint64_t)_ftelli64(fout);
+            e->file_offset = tell64_checked(fout, "capo offset");
             e->capo_size = (uint32_t)enc_sz;
 
-            fwrite(capo_buf, 1, (size_t)enc_sz, fout);
+            wcheck(capo_buf, 1, (size_t)enc_sz, fout, "capo body");
 
             /* sig32: XOR-fold encoded capo bytes */
             for (uint32_t b = 0; b + 7 < (uint32_t)enc_sz; b += 8) {
@@ -308,9 +325,9 @@ int main(int argc, char **argv) {
     fprintf(stderr, "[pack] all %u tensors encoded, %u capos total\n", gguf.n_tensors, total_capos);
 
     /* ── embed GGUF header (0..data_offset) as reserved index entry ── */
-    uint64_t gguf_hdr_off = (uint64_t)_ftelli64(fout);
+    uint64_t gguf_hdr_off = tell64_checked(fout, "gguf_hdr_off");
     uint32_t gguf_hdr_sz = (uint32_t)gguf.data_offset;
-    fwrite(gguf.base, 1, gguf_hdr_sz, fout);
+    wcheck(gguf.base, 1, gguf_hdr_sz, fout, "embedded gguf header");
 
     TESSPack_Entry gguf_hdr_entry;
     memset(&gguf_hdr_entry, 0, sizeof(gguf_hdr_entry));
@@ -320,20 +337,20 @@ int main(int argc, char **argv) {
     gguf_hdr_entry.file_offset = gguf_hdr_off;
     gguf_hdr_entry.capo_size = gguf_hdr_sz;
 
-    uint64_t idx_off = (uint64_t)_ftelli64(fout);
+    uint64_t idx_off = tell64_checked(fout, "idx_off");
     for (uint32_t i = 0; i < n_entries; i++) {
-        fwrite(&entries[i].name_len, 1, 1, fout);
-        fwrite(entries[i].name, 1, entries[i].name_len, fout);
-        fwrite(&entries[i].capo_id, 4, 1, fout);
-        fwrite(&entries[i].file_offset, 8, 1, fout);
-        fwrite(&entries[i].capo_size, 4, 1, fout);
+        wcheck(&entries[i].name_len, 1, 1, fout, "index name_len");
+        wcheck(entries[i].name, 1, entries[i].name_len, fout, "index name");
+        wcheck(&entries[i].capo_id, 4, 1, fout, "index capo_id");
+        wcheck(&entries[i].file_offset, 8, 1, fout, "index file_offset");
+        wcheck(&entries[i].capo_size, 4, 1, fout, "index capo_size");
     }
     /* write GGUF header entry last (after tensor capo entries) */
-    fwrite(&gguf_hdr_entry.name_len, 1, 1, fout);
-    fwrite(gguf_hdr_entry.name, 1, gguf_hdr_entry.name_len, fout);
-    fwrite(&gguf_hdr_entry.capo_id, 4, 1, fout);
-    fwrite(&gguf_hdr_entry.file_offset, 8, 1, fout);
-    fwrite(&gguf_hdr_entry.capo_size, 4, 1, fout);
+    wcheck(&gguf_hdr_entry.name_len, 1, 1, fout, "hdr entry name_len");
+    wcheck(gguf_hdr_entry.name, 1, gguf_hdr_entry.name_len, fout, "hdr entry name");
+    wcheck(&gguf_hdr_entry.capo_id, 4, 1, fout, "hdr entry capo_id");
+    wcheck(&gguf_hdr_entry.file_offset, 8, 1, fout, "hdr entry file_offset");
+    wcheck(&gguf_hdr_entry.capo_size, 4, 1, fout, "hdr entry capo_size");
 
     /* ── auto-detect residual redirects (weight-tying + internal tensors) ── */
     typedef struct {
@@ -375,9 +392,9 @@ int main(int argc, char **argv) {
     /* write residual entries after index */
     uint64_t residual_off = 0;
     if (n_residual > 0) {
-        residual_off = (uint64_t)_ftelli64(fout);
+        residual_off = tell64_checked(fout, "residual_off");
         for (uint32_t i = 0; i < n_residual; i++)
-            fwrite(&residuals[i], 1, sizeof(ResidEntry), fout);
+            wcheck(&residuals[i], 1, sizeof(ResidEntry), fout, "residual entry");
     }
 
     /* ── write scale log (if W != 0) ── */
@@ -387,11 +404,11 @@ int main(int argc, char **argv) {
     ScaleLogEntry slog;
 
     if (scale_w != 0) {
-        scale_log_off = (uint64_t)_ftelli64(fout);
+        scale_log_off = tell64_checked(fout, "scale_log_off");
         slog.capo_id = 0xFFFFFFFFu;  /* pack-wide event */
         slog.old_w   = 0;
         slog.new_w   = (uint16_t)scale_w;
-        fwrite(&slog, 1, sizeof(slog), fout);
+        wcheck(&slog, 1, sizeof(slog), fout, "scale log");
         n_scale_log = 1;
     }
 
@@ -419,7 +436,7 @@ int main(int argc, char **argv) {
     hdr[12] = (uint32_t)((onion_data_start ? onion_data_start : 0) >> 32);
     hdr[13] = (uint32_t)(residual_off >> 32);
     hdr[14] = (uint32_t)(scale_log_off >> 32);
-    fwrite(hdr, 1, 64, fout);
+    wcheck(hdr, 1, 64, fout, "pack header");
     fclose(fout);
 
     int64_t fsize = 0;
