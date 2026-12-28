@@ -90,3 +90,20 @@ static inline int hb_geo_fetch_tile(const char *base_fmt, uint32_t g,
     if (addr) *addr = a;
     return HB_GEO_OK;
 }
+
+/* --- Round203: Hilbert4 focus traversal (opt-in) -----------------------
+ * With HB_GEO_USE_HILBERT4 defined (and DWGLS core/ on the include path),
+ * focus walks the 144 slots of one tower in h4_slot_order_12 order:
+ * step 0..143 -> slot, slot -> step, node = tower*144 + slot(step).
+ * Address arithmetic above is untouched; this only orders the walk.
+ * Returns 0xFFFFFFFFu out of range. */
+#ifdef HB_GEO_USE_HILBERT4
+#include "geo_hilbert4x4_202.h"
+static inline uint32_t hb_geo_focus_slot(uint32_t step) { return h4_slot_at_step_12(step); }
+static inline uint32_t hb_geo_focus_step(uint32_t slot) { return h4_step_of_slot_12(slot); }
+static inline uint32_t hb_geo_focus_node(uint32_t tower, uint32_t step)
+{
+    uint32_t s = h4_slot_at_step_12(step);
+    return (s == 0xFFFFFFFFu) ? 0xFFFFFFFFu : tower * GEO_TOWER + s;
+}
+#endif
