@@ -152,11 +152,11 @@ static int load_pack_tensor(TensorHook *h, const char *name, uint32_t cell_size,
 /* (fp16_to_float is in geo_tess_container.h) */
 
 /* llama callback: fill tensor data from .tesspack. */
-static void provide_tensor(struct ggml_tensor *t, void *ud) {
+static void provide_tensor_impl(struct ggml_tensor *t, void *ud, uint8_t *dst_override) {
     TensorHook *h = (TensorHook *)ud;
     const char *name = ggml_get_name(t);
     size_t need = (size_t)ggml_nbytes(t);
-    uint8_t *dst = (uint8_t *)t->data;
+    uint8_t *dst = dst_override ? dst_override : (uint8_t *)t->data;
 
     if (getenv("TESS_DEBUG_TENSORS"))
         fprintf(stderr, "  [cb] %s need=%zu type=%d\n", name ? name : "(null)", need, (int)t->type);
@@ -279,12 +279,19 @@ static void provide_tensor(struct ggml_tensor *t, void *ud) {
             size_t data_off = gguf_get_data_offset(h->gguf_meta);
             size_t t_off    = gguf_get_tensor_offset(h->gguf_meta, tid);
             size_t t_sz     = (size_t)ggml_nbytes(t);
+            /* patched-meta tensors (output.weight) have no file offset:
+             * bounds-check before memcpy (round158 crash guard) */
+            if (data_off + t_off + t_sz > h->gguf_size) {
+                fprintf(stderr, "  [bridge] GGUF-FALLBACK-SKIP %s (off %zu+%zu+%zu > file %zu)\n",
+                        name, data_off, t_off, t_sz, h->gguf_size);
+            } else {
             const uint8_t *src = h->gguf_mmap + data_off + t_off;
             memcpy(dst, src, t_sz);
             h->n_pack++; h->b_pack += t_sz;
             tmap_add(h, name, dst);
             fprintf(stderr, "  [bridge] GGUF-FALLBACK %s (%zu bytes)\n", name, t_sz);
             return;
+            }
         }
         if (h->n_zero < 15)
             fprintf(stderr, "  [bridge] GGUF-MISS %s (tid=%lld)\n", name, (long long)tid);
@@ -328,6 +335,30 @@ static void provide_tensor(struct ggml_tensor *t, void *ud) {
     if (h->n_zero < 10 || h->n_zero % 200 == 0)
         fprintf(stderr, "  [bridge] ZERO [%u] %s type=%u bytes=%llu\n", h->n_zero, name, (unsigned)t->type, (unsigned long long)need);
     h->n_zero++;
+}
+
+/* round158: device-buffer staging wrapper (the init_from_user limit fix, on
+ * the bridge side instead of forking llama.cpp): when the tensor's buffer is
+ * not host memory (CUDA/Vulkan device), fill a malloc staging buffer via the
+ * impl, then upload with ggml_backend_tensor_set. token_embd staging is kept
+ * alive (leaked on purpose) because the tied output.weight path reads it
+ * through the tensor map later in the same load. */
+static void provide_tensor(struct ggml_tensor *t, void *ud) {
+    if (!t->buffer || ggml_backend_buffer_is_host(t->buffer)) {
+        provide_tensor_impl(t, ud, NULL);
+        return;
+    }
+    size_t need = (size_t)ggml_nbytes(t);
+    const char *name = ggml_get_name(t);
+    uint8_t *staging = (uint8_t *)malloc(need ? need : 1);
+    if (!staging) { fprintf(stderr, "  [bridge] FATAL staging malloc %zu for %s\n", need, name); return; }
+    provide_tensor_impl(t, ud, staging);
+    ggml_backend_tensor_set(t, staging, 0, need);
+    if (name && strcmp(name, "token_embd.weight") == 0) {
+        fprintf(stderr, "  [bridge] STAGED-KEEP %s (%zu bytes, device upload)\n", name, need);
+        return;  /* keep alive for tied output.weight */
+    }
+    free(staging);
 }
 
 /* ── inference run ── */
@@ -633,6 +664,34 @@ int main(int argc, char **argv) {
 #endif
         if (hook.gguf_mmap)
             printf("  [bridge] GGUF fallback: mmap'd %s (%.1f MB)\n", gguf_path, hook.gguf_size / 1e6);
+    }
+
+    /* round158: llama may request output.weight BEFORE token_embd.weight
+     * (patched tied head, observed on LFM). Preload token_embd into the
+     * tensor map so the tied path finds it regardless of callback order.
+     * Allocation intentionally leaked (process-lifetime cache). */
+    {
+        int64_t te_idx = gguf_find_tensor(meta, "token_embd.weight");
+        if (te_idx >= 0 && !tmap_find(&hook, "token_embd.weight")) {
+            enum ggml_type te_type = (enum ggml_type)gguf_get_tensor_type(meta, te_idx);
+            const int64_t *te_ne = gguf_get_tensor_ne(meta, te_idx);
+            uint64_t elems = 1;
+            for (int d = 0; d < 4; d++) if (te_ne[d] > 0) elems *= (uint64_t)te_ne[d];
+            uint32_t csz = cell_size_of(te_type);
+            uint64_t cells = csz ? elems / (uint64_t)ggml_blck_size(te_type) : 0;
+            size_t need = (size_t)(cells * csz);
+            if (csz && need) {
+                uint8_t *buf = (uint8_t *)malloc(need);
+                int rc = buf ? load_pack_tensor(&hook, "token_embd.weight", csz, cells, buf) : -99;
+                if (rc > 0) {
+                    tmap_add(&hook, "token_embd.weight", buf);
+                    fprintf(stderr, "  [bridge] PRELOAD token_embd.weight (%zu bytes, rc=%d)\n", need, rc);
+                } else {
+                    fprintf(stderr, "  [bridge] PRELOAD token_embd.weight FAILED rc=%d\n", rc);
+                    free(buf);
+                }
+            }
+        }
     }
 
     double t0 = now_ms();
