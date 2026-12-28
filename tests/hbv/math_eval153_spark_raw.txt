@@ -1,0 +1,51 @@
+
+
+Loading model... 
+
+▄▄ ▄▄
+██ ██
+██ ██  ▀▀█▄ ███▄███▄  ▀▀█▄    ▄████ ████▄ ████▄
+██ ██ ▄█▀██ ██ ██ ██ ▄█▀██    ██    ██ ██ ██ ██
+██ ██ ▀█▄██ ██ ██ ██ ▀█▄██ ██ ▀████ ████▀ ████▀
+                                    ██    ██
+                                    ▀▀    ▀▀
+
+build      : b13532-a5377922f
+model      : D:/models/Spark-X2.6-1.7B-Q4_K_M.gguf
+ftype      : Q4_K - Medium
+modalities : text
+
+available commands:
+  /exit or Ctrl+C     stop or exit
+  /regen              regenerate the last response
+  /clear              clear the chat history
+  /read <file>        add a text file
+  /glob <pattern>     add text files using globbing pattern
+
+
+
+> Answer with only a numbered list of the numeric answers, nothing else.
+1. Calculate: 184 * 37
+2. Calculate: 9579 mod 144
+3. Calculate: ((17*4)+1)*256+0
+4. Calculate: ceil(9902/32)
+5. Calculate: 71574 / 9742, rounded to 2 decimal places
+6. Calculate: 144 * 144
+7. Calculate: 63 - 51
+8. Calculate: ((63*4)+3)*256+255
+9. Calculate: 4096 - 20736
+1. 6808
+2. 12
+3. 1024
+4. 31
+5. 7.34
+6. 20736
+7. 12
+8. 1024
+9. 16224
+
+[ Prompt: 754.2 t/s | Generation: 198.7 t/s ]
+
+> 
+
+Exiting...
