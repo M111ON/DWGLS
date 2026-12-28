@@ -695,6 +695,8 @@ static inline int tess_capo_load_range(const TESS_CapoReader *r, uint32_t start,
         if (slot >= eff) slot = (start + i) % eff;
         uint32_t src_off = slot * r->cell_size;
         if (src_off + r->cell_size > r->cube_bytes) return 0;
+        if (getenv("TESS_DEBUG_TENSORS") && (i % 4096u) == 0)
+            fprintf(stderr, "    [range] i=%u slot=%u src_off=%u dst=%p src=%p\n", i, slot, src_off, (void*)(out + (uint64_t)i * r->cell_size), (void*)(r->cube_data + src_off));
         memcpy(out + (uint64_t)i * r->cell_size, r->cube_data + src_off, r->cell_size);
     }
     return (int)(n * r->cell_size);

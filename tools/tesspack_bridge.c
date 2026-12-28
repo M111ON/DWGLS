@@ -140,6 +140,8 @@ static int load_pack_tensor(TensorHook *h, const char *name, uint32_t cell_size,
         uint32_t cells = (cells_left >= TESS_TOTAL_SLOTS)
                        ? TESS_TOTAL_SLOTS : (uint32_t)cells_left;
         uint8_t *dst_c = dst + (uint64_t)c * TESS_TOTAL_SLOTS * cell_size;
+        if (getenv("TESS_DEBUG_TENSORS"))
+            fprintf(stderr, "  [cb]   capo %u/%u n_elems=%u cell=%u cube=%u\n", c, capo_count, cr.n_elems, cr.cell_size, cr.cube_bytes);
         uint32_t got = (uint32_t)tess_capo_load_range(&cr, 0, cells, dst_c);
         if (got != cells * cell_size) return -3;
         cells_left -= cells;
@@ -156,6 +158,8 @@ static void provide_tensor(struct ggml_tensor *t, void *ud) {
     size_t need = (size_t)ggml_nbytes(t);
     uint8_t *dst = (uint8_t *)t->data;
 
+    if (getenv("TESS_DEBUG_TENSORS"))
+        fprintf(stderr, "  [cb] %s need=%zu type=%d\n", name ? name : "(null)", need, (int)t->type);
     if (!name || name[0] == '\0' || need == 0) {
         if (dst && need) memset(dst, 0, need);
         h->n_zero++;
@@ -455,6 +459,7 @@ int main(int argc, char **argv) {
     if (n_gen < 1) n_gen = 1;
     if (n_gen > 256) n_gen = 256;
     setvbuf(stdout, NULL, _IONBF, 0);
+    setvbuf(stderr, NULL, _IONBF, 0);  /* round156: callback logs must survive a crash */
 
 #ifdef _WIN32
     SetDllDirectoryA(dll_dir);
