@@ -1982,7 +1982,7 @@ int main(int argc, char **argv) {
                 VoronoiCache vc;
                 memset(&vc, 0, sizeof(vc));
                 voronoi_init(&vc);
-                VoronoiCell *c = voronoi_insert(&vc, 100, 0, 0, NULL);
+                VoronoiCell *c = voronoi_insert(&vc, 100, 0, 0, 0);
                 VoronoiCell *lk = voronoi_lookup(&vc, 100);
                 fprintf(stderr, "  geo_fs_voronoi selfcheck: insert=%s lookup=%s\n",
                         c ? "ok" : "FAIL", lk ? "ok" : "FAIL");
