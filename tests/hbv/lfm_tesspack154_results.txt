@@ -1,0 +1,9 @@
+round154 LFM tesspack try (2026-12-28)
+source pack: Aventador F:\model\lfm25-8b-a1b-q4km-NEW.tesspack -> D:/models/ (5,431,736,711 B, robocopy 3m49s)
+built: build/tesspack_bridge.exe with -DGGML_TYPE_SIZE_DECL (geo_tess_container.h guard for ggml.h enum prototypes), headers from Aventador I:/llama/include, DLLs copied from Aventador llama-v040-bin-win-vulkan-x64 to D:/llama/aventador-v040 (matching headers)
+bridge (pack-only): CRASH access violation 0xC0000005 after tensor overrides up to blk.23 shortconv; exit -1073741819. Pack parsed 1806 capos OK at start.
+plain control (same exe/dlls, phase=plain): exit 0, prompt eval 954.2 ms, gen 32 tok in 2479.6 ms = 12.91 tok/s (Vulkan host offload)
+graft (DRamTile+FiboSpine+GearLock in tesspack_graft.c): built, ran on NEW pack: 256 tensors, pack capos 1806, matched 66 MoE tensors, capos scattered 1518/1518, throughput 646.9 MB/s body copy, TOTAL 7969.3 ms, output 5,155,564,768 B. MD5 grafted == original GGUF == F57DEF02E4E034D4F16FFA125977C45A byte-identical, so llama generation on grafted file cannot differ from plain.
+jetbridge: gpu_jet_puller path on Aventador FGLS_new share = access denied from this machine, not run.
+known blocker: HANDOFF_TESSPACK_VERIFY.md already documents LFM pack index corruption (tess_gguf_pack fwrite/header-write bug, onion_data_start=0) - bridge crash is consistent with that, graft path tolerates it because it only reads matched MoE expert capos.
+
