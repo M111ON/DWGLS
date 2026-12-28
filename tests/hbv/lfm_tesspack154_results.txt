@@ -7,3 +7,4 @@ graft (DRamTile+FiboSpine+GearLock in tesspack_graft.c): built, ran on NEW pack:
 jetbridge: gpu_jet_puller path on Aventador FGLS_new share = access denied from this machine, not run.
 known blocker: HANDOFF_TESSPACK_VERIFY.md already documents LFM pack index corruption (tess_gguf_pack fwrite/header-write bug, onion_data_start=0) - bridge crash is consistent with that, graft path tolerates it because it only reads matched MoE expert capos.
 
+correction/addendum round154 (same turn): FGLS_new EXISTS locally at D:/FGLS_new (rule: run-only, do not modify). gpu_jet_puller_bench_opt_local.exe ran rc0: chunk1024B pure pull 125.59 GB/s (7.338 GB in 58.43 ms GPU kernel), XOR mode 158.60 GB/s optimal, errors=0. This is synthetic GPU pull throughput (kernel bench), not measured generation tok/s with LFM weights.
