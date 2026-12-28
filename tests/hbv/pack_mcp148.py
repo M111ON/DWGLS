@@ -6,7 +6,10 @@ Tools for another model/agent: inspect a confined root without copy-paste.
   pack_scan   {include?}            -> secret scan result (pattern names only)
 
 Read-only by construction: no tool writes files. Root confinement: every path
-is resolved and must stay under --root (default: env PACK_INDEX_ROOT, else cwd).
+is resolved and must stay under the selected root. Roots: --root may repeat
+(allowlist); a tool call may select one allowed root via its optional "root"
+argument. With no --root, auto-detect: env PACK_INDEX_ROOT, else walk up from
+cwd/script-dir to a .git or WORKSTATE.md marker, else cwd.
 Minimal stdio JSON-RPC MCP implementation (protocol 2024-11-05), no SDK needed.
 
 Register example (mcpServers):
@@ -26,10 +29,12 @@ TOOLS = [
     {"name": "pack_index",
      "description": "Skeleton index of a confined folder (signatures/headings/keys, token~ counts). Read this first, fetch only what you need.",
      "inputSchema": {"type": "object", "properties": {
+         "root": {"type": "string", "description": "optional allowed root to index (default root if omitted)"},
          "include": {"type": "array", "items": {"type": "string"}, "description": "optional glob patterns, e.g. [\"*.py\"]"}}}},
     {"name": "pack_fetch",
      "description": "Fetch an exact slice of one file under the root: by symbol (function/class) or line range. Refuses secret-flagged files.",
      "inputSchema": {"type": "object", "required": ["file"], "properties": {
+         "root": {"type": "string", "description": "optional allowed root (default root if omitted)"},
          "file": {"type": "string"},
          "symbol": {"type": "string"},
          "start": {"type": "integer"},
@@ -37,22 +42,54 @@ TOOLS = [
     {"name": "pack_scan",
      "description": "Secret scan of the root (pattern names only, values never returned).",
      "inputSchema": {"type": "object", "properties": {
+         "root": {"type": "string", "description": "optional allowed root (default root if omitted)"},
          "include": {"type": "array", "items": {"type": "string"}}}}},
 ]
 
 
-class Server:
-    def __init__(self, root):
-        self.root = os.path.abspath(root)
+def auto_detect_root():
+    env = os.environ.get("PACK_INDEX_ROOT")
+    if env:
+        return os.path.abspath(env)
+    starts = [os.getcwd(), os.path.dirname(os.path.abspath(__file__))]
+    for start in starts:
+        cur = os.path.abspath(start)
+        while True:
+            if os.path.exists(os.path.join(cur, ".git")) or os.path.exists(os.path.join(cur, "WORKSTATE.md")):
+                return cur
+            parent = os.path.dirname(cur)
+            if parent == cur:
+                break
+            cur = parent
+    return os.path.abspath(os.getcwd())
 
-    def confined(self, rel):
-        path = os.path.abspath(os.path.join(self.root, rel))
-        if path != self.root and not path.startswith(self.root + os.sep):
+
+class Server:
+    def __init__(self, roots):
+        if isinstance(roots, (str, os.PathLike)):
+            roots = [roots]
+        self.roots = [os.path.abspath(r) for r in roots]
+        self.root = self.roots[0]
+
+    def resolve_root(self, requested=None):
+        if not requested:
+            return self.root
+        req = os.path.abspath(requested)
+        for allowed in self.roots:
+            if req == allowed or req.startswith(allowed + os.sep):
+                return req
+        raise ValueError(f"root not in allowlist: {requested} (allowed: {', '.join(self.roots)})")
+
+    def confined(self, rel, root=None):
+        root = root or self.root
+        path = os.path.abspath(os.path.join(root, rel))
+        if path != root and not path.startswith(root + os.sep):
             raise ValueError("path escapes root")
         return path
 
     def tool_index(self, args):
-        entries, excluded = P.build_index(self.root, args.get("include") or None)
+        root = self.resolve_root(args.get("root"))
+        entries, excluded = P.build_index(root, args.get("include") or None)
         full = sum(e["full_tokens_approx"] for e in entries)
         idx = sum(e["index_tokens_approx"] for e in entries)
         head = (f"pack_index: {len(entries)} files, full {full} tok~, index {idx} tok~"
@@ -60,8 +97,9 @@ class Server:
         return head + P.render_md(entries, excluded, "pack_index")
 
     def tool_fetch(self, args):
+        root = self.resolve_root(args.get("root"))
         rel = args["file"]
-        path = self.confined(rel)
+        path = self.confined(rel, root)
         if not os.path.exists(path):
             raise ValueError(f"not found: {rel}")
         raw = open(path, "rb").read()
@@ -69,13 +107,14 @@ class Server:
         bad = P.scan_secrets(text)
         if bad:
             raise ValueError(f"refused: secret-flagged file (patterns: {', '.join(bad)})")
-        relroot = os.path.relpath(path, self.root).replace(os.sep, "/")
-        out = P.fetch_slice(self.root, relroot, symbol=args.get("symbol"),
+        relroot = os.path.relpath(path, root).replace(os.sep, "/")
+        out = P.fetch_slice(root, relroot, symbol=args.get("symbol"),
                             start=args.get("start"), end=args.get("end"))
         return "\n".join(out) + ("\n" if out else "")
 
     def tool_scan(self, args):
-        _entries, excluded = P.build_index(self.root, args.get("include") or None)
+        root = self.resolve_root(args.get("root"))
+        _entries, excluded = P.build_index(root, args.get("include") or None)
         return json.dumps({"excluded": excluded}, indent=1)
 
     def handle(self, msg):
@@ -131,12 +170,15 @@ class Server:
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="pack-index MCP server (read-only, stdio)")
-    ap.add_argument("--root", default=os.environ.get("PACK_INDEX_ROOT", "."))
+    ap.add_argument("--root", action="append", default=None,
+                    help="allowed root (repeatable); default root is the first. Omit to auto-detect.")
     args = ap.parse_args(argv)
-    if not os.path.isdir(args.root):
-        print(f"ERROR: root not a directory: {args.root}", file=sys.stderr)
-        return 2
-    Server(args.root).serve()
+    roots = args.root or [auto_detect_root()]
+    for r in roots:
+        if not os.path.isdir(r):
+            print(f"ERROR: root not a directory: {r}", file=sys.stderr)
+            return 2
+    Server(roots).serve()
     return 0
 
 
