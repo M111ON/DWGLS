@@ -1,0 +1,800 @@
+You are given the full text of several files from one project. Answer in English, short and specific, using ONLY the files below. If something is not in the files, say "not in the received material" instead of guessing.
+
+===== FILE: stack144_lcc_mural144.py =====
+"""LCC mural (round144, production-hardened round145): every text character is
+stored as one LCC 16-bit code (token 6b | symbol 2b | colour 8b, round111
+lcc_pair16 S=4 C=256) in a coloured cell wall. Format is unchanged from
+round144, so existing PNGs decode identically.
+
+Why: text-as-microtext needs a vision model. This wall stores TEXT AS CODES:
+8 base-4 digits (2 bits each) = one code16, drawn as 8 solid 3x3 px cells in
+4 colours (0 white, 1 black, 2 red, 3 blue) on a grey background. A plain
+script samples cell centres and decodes exact text; no vision model, no OCR.
+
+Layout: wall 784 x 1092 px, cell 3 px, 8 cells per char = 24 px wide, 3 px
+tall -> 32 chars per row, 364 rows available.
+LCC fields:
+  token  = 0..51 -> A-Z a-z (same POOL order as lcc_pair16)
+           52..62 -> 11 most frequent non-letters (space - . , 2 ( ) 1 : 0 /)
+           63     -> ESC; next token 0..19 indexes the EXTRA table
+  symbol = zone: 0 body P, 1 heading H, 2 red flag R, 3 sentinel/pad
+  colour = character column within its logical line (0..254; 255 reserved)
+  code16 = ((token * 4) + symbol) * 256 + colour
+Sentinel cell after the last character: token 0, symbol 3, colour 255.
+
+Input text format (encode side): first line "ZONES <P/H/R string>", then one
+logical line per row of text. Empty lines are rejected (they have no column 0
+cell to anchor to); lines over 255 chars and characters outside the 83-char
+LCC alphabet fail loud with the offending position.
+
+Usage:
+  python stack144_lcc_mural144.py                 # build round144 mural (default dataset)
+  python stack144_lcc_mural144.py encode --input zones.txt --png mural.png [--x3 preview.png]
+  python stack144_lcc_mural144.py decode --png mural.png [--out decoded.txt] [--manifest mural.manifest.json]
+
+Integrity: encode writes <png stem>.manifest.json (sha256 of PNG and of the
+decoded text, cell/char/line counts). decode --manifest verifies the PNG hash
+before decoding, so a flipped cell or truncated file fails loud instead of
+silently returning wrong text. Without a manifest, decode still validates
+structure (palette, column continuity, ESC payloads, sentinel, trailing
+background) but cannot prove a same-structure token swap.
+"""
+import argparse
+import hashlib
+import json
+import os
+import sys
+from collections import Counter
+from PIL import Image, ImageDraw
+
+try:
+    import lcc_pair16 as L
+except Exception:  # self-contained fallback: same formula, no numpy needed
+    class _L:
+        POOL = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+
+        @staticmethod
+        def encode_components(token, symbol, colour, S=4, C=256):
+            if not (0 <= token < 64 and 0 <= symbol < S and 0 <= colour < C):
+                raise ValueError(f"component out of range: {token} {symbol} {colour}")
+            return ((int(token) * S) + int(symbol)) * C + int(colour)
+
+        @staticmethod
+        def decode_components(code, S=4, C=256):
+            code = int(code)
+            if not 0 <= code < 64 * S * C:
+                raise ValueError(f"code out of range for S={S} C={C}: {code}")
+            token, rem = divmod(code, S * C)
+            symbol, colour = divmod(rem, C)
+            return token, symbol, colour
+    L = _L()
+
+W, H = 784, 1092
+CELL = 3
+NCELLS = 8                  # 8 base-4 digits = 16 bits
+CHAR_W = CELL * NCELLS      # 24 px
+ROW_H = CELL                # 3 px
+CPR = W // CHAR_W           # 32 chars per wall row
+ROWS_AVAIL = H // ROW_H     # 364
+BG = (208, 208, 208)
+PAL = {0: (255, 255, 255), 1: (17, 17, 17), 2: (229, 57, 53), 3: (30, 136, 229)}
+RGB2D = {v: k for k, v in PAL.items()}
+POOL = L.POOL
+DIRECT = " -.,2()1:0/"
+EXTRA = "_8346|795=+;~'%>@{}<"
+ZONE_SYM = {"P": 0, "H": 1, "R": 2}
+SYM_ZONE = {v: k for k, v in ZONE_SYM.items()}
+S, C = 4, 256
+ESC = 63
+SENTINEL = (0, 3, 255)
+MAX_LINE = 255              # colour 255 stays reserved for the sentinel
+
+if not (len(POOL) == 52 and len(DIRECT) == 11 and len(EXTRA) == 20
+        and len(set(POOL + DIRECT + EXTRA)) == 83):
+    raise RuntimeError("LCC alphabet tables are inconsistent")
+
+CHAR2TOK = {}
+for _i, _ch in enumerate(POOL):
+    CHAR2TOK[_ch] = [_i]
+for _j, _ch in enumerate(DIRECT):
+    CHAR2TOK[_ch] = [52 + _j]
+for _j, _ch in enumerate(EXTRA):
+    CHAR2TOK[_ch] = [ESC, _j]
+
+
+def token_char(tok):
+    if tok < 52:
+        return POOL[tok]
+    if tok < 63:
+        return DIRECT[tok - 52]
+    raise ValueError("ESC token has no direct char")
+
+
+def load_source(path="stack144_mural143_text.txt"):
+    """Read ZONES+lines input with loud, located errors (no asserts)."""
+    if not os.path.exists(path):
+        alt = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.path.basename(path))
+        if os.path.exists(alt):
+            path = alt
+        else:
+            raise FileNotFoundError(f"input text not found: {path}")
+    lines = open(path, encoding="utf-8").read().splitlines()
+    if not lines or not lines[0].startswith("ZONES "):
+        raise ValueError("input must start with 'ZONES <PHR...>' line")
+    zones = lines[0][6:]
+    text = lines[1:]
+    if len(zones) != len(text):
+        raise ValueError(f"ZONES has {len(zones)} entries but {len(text)} text lines")
+    if not text:
+        raise ValueError("input has no text lines")
+    for li, (z, ln) in enumerate(zip(zones, text)):
+        if z not in ZONE_SYM:
+            raise ValueError(f"line {li}: bad zone {z!r} (want P, H or R)")
+        if ln == "":
+            raise ValueError(f"line {li}: empty lines cannot be encoded (no column-0 anchor)")
+        if len(ln) > MAX_LINE:
+            raise ValueError(f"line {li}: {len(ln)} chars exceeds max {MAX_LINE} (colour byte)")
+        for col, ch in enumerate(ln):
+            if ch not in CHAR2TOK:
+                raise ValueError(
+                    f"line {li} col {col}: char {ch!r} not in the 83-char LCC alphabet; "
+                    f"supported = letters + {DIRECT + EXTRA!r}")
+    return zones, text
+
+
+def encode_records(zones, text):
+    """Logical char -> 1 or 2 LCC component triples (token, symbol, colour)."""
+    if len(zones) != len(text):
+        raise ValueError("zones/text length mismatch")
+    recs = []
+    for li, (z, ln) in enumerate(zip(zones, text)):
+        if z not in ZONE_SYM:
+            raise ValueError(f"line {li}: bad zone {z!r}")
+        if ln == "":
+            raise ValueError(f"line {li}: empty line cannot be encoded")
+        if len(ln) > MAX_LINE:
+            raise ValueError(f"line {li}: line too long ({len(ln)} > {MAX_LINE})")
+        sym = ZONE_SYM[z]
+        for col, ch in enumerate(ln):
+            toks = CHAR2TOK.get(ch)
+            if toks is None:
+                raise ValueError(f"line {li} col {col}: unsupported char {ch!r}")
+            for tok in toks:
+                recs.append((tok, sym, col))
+    recs.append(SENTINEL)
+    return recs
+
+
+def render(recs, out_png):
+    rows_needed = (len(recs) + CPR - 1) // CPR
+    if rows_needed > ROWS_AVAIL:
+        raise ValueError(
+            f"{len(recs)} LCC cells need {rows_needed} rows, wall holds {ROWS_AVAIL}")
+    img = Image.new("RGB", (W, H), BG)
+    d = ImageDraw.Draw(img)
+    for i, (tok, sym, col) in enumerate(recs):
+        code16 = L.encode_components(tok, sym, col, S=S, C=C)
+        cx = (i % CPR) * CHAR_W
+        cy = (i // CPR) * ROW_H
+        for k in range(NCELLS):  # MSB digit first
+            dg = (code16 >> (2 * (NCELLS - 1 - k))) & 3
+            x0 = cx + k * CELL
+            d.rectangle([x0, cy, x0 + CELL - 1, cy + CELL - 1], fill=PAL[dg])
+    img.save(out_png, optimize=True)
+    return img
+
+
+def decode_png(png):
+    """Backward-compatible tuple API: (img, n_cells_or_-1, recs, err_or_None)."""
+    try:
+        img = Image.open(png).convert("RGB")
+    except Exception as e:
+        return None, None, [], ("unreadable image", str(e))
+    if img.size != (W, H):
+        return img, -1, [], ("wrong image size", img.size, (W, H))
+    px = img.load()
+    recs = []
+    total = CPR * ROWS_AVAIL
+    for i in range(total):
+        cx = (i % CPR) * CHAR_W
+        cy = (i // CPR) * ROW_H
+        code16 = 0
+        for k in range(NCELLS):
+            rgb = px[cx + k * CELL + CELL // 2, cy + CELL // 2]
+            if rgb not in RGB2D:
+                return img, None, recs, ("non-palette pixel", i, rgb)
+            code16 = (code16 << 2) | RGB2D[rgb]
+        tok, sym, col = L.decode_components(code16, S=S, C=C)
+        if (tok, sym, col) == SENTINEL:
+            # everything after the sentinel must be untouched background
+            for j in range(i + 1, total):
+                cx2 = (j % CPR) * CHAR_W
+                cy2 = (j // CPR) * ROW_H
+                if px[cx2, cy2] != BG:
+                    return img, None, recs, ("trailing non-background after sentinel", j, px[cx2, cy2])
+            return img, len(recs), recs, None
+        recs.append((tok, sym, col))
+    return img, -1, recs, ("no sentinel found",)
+
+
+def records_to_text(recs):
+    """Parse token records -> zones + lines; ESC token consumes the next record."""
+    chars = []  # (ch, symbol, colour)
+    i = 0
+    while i < len(recs):
+        tok, sym, col = recs[i]
+        if tok == ESC:
+            if i + 1 >= len(recs):
+                raise ValueError("dangling ESC at end of stream")
+            idx, sym2, col2 = recs[i + 1]
+            if sym2 != sym or col2 != col or idx >= len(EXTRA):
+                raise ValueError(f"bad ESC payload at record {i}")
+            chars.append((EXTRA[idx], sym, col))
+            i += 2
+        else:
+            if tok > 63 or sym not in SYM_ZONE:
+                raise ValueError(f"bad record at {i}: token={tok} symbol={sym}")
+            chars.append((token_char(tok), sym, col))
+            i += 1
+    lines, zones = [], []
+    cur, cur_sym, prev_col = [], None, None
+    for ch, sym, col in chars:
+        if prev_col is None or col <= prev_col:  # new logical line (col resets to 0)
+            if cur:
+                lines.append("".join(cur))
+                zones.append(SYM_ZONE[cur_sym])
+            cur, cur_sym = [], sym
+            if col != 0:
+                raise ValueError("line does not start at col 0 (corrupt stream)")
+        else:
+            if col != prev_col + 1 or sym != cur_sym:
+                raise ValueError("broken column/zone continuity (corrupt stream)")
+        cur.append(ch)
+        prev_col = col
+    if cur:
+        lines.append("".join(cur))
+        zones.append(SYM_ZONE[cur_sym])
+    return "".join(zones), lines
+
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def decode_file(png, manifest=None):
+    """Strict decode: optional manifest hash check, then structure validation.
+
+    Returns (zones, lines, recs). Raises ValueError on any problem."""
+    if manifest:
+        man = json.load(open(manifest, encoding="utf-8"))
+        want = man.get("png_sha256")
+        got = sha256_file(png)
+        if want and want != got:
+            raise ValueError(f"PNG sha256 mismatch vs manifest: got {got}, want {want}")
+    img, n_dec, recs, err = decode_png(png)
+    if err is not None:
+        raise ValueError(f"decode failed at cell {err[1] if len(err) > 1 else '?'}: {err[0]} {err[1:] if len(err) > 1 else ''}")
+    zones, lines = records_to_text(recs)
+    return zones, lines, recs
+
+
+def write_text_file(path, zones, lines):
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write("ZONES " + zones + "\n" + "\n".join(lines) + "\n")
+    return sha256_file(path)
+
+
+def schema_text():
+    return (
+        "LCC mural decoding sheet (round144 format, round145 hardened tool)\n"
+        "wall 784x1092 px; cell 3x3 px; 8 cells per char (24 px wide); 32 chars per wall row; each wall row 3 px tall\n"
+        "one char: 8 base-4 digits MSB first (2 bits each) -> code16 -> token=(code16//1024), symbol=(code16//256)%4, colour=code16%256\n"
+        "digit = colour: 0 white (255,255,255), 1 black (17,17,17), 2 red (229,57,53), 3 blue (30,136,229); background grey (208,208,208)\n"
+        "sample cell centre: x = (char_index % 32)*24 + k*3 + 1, y = (char_index // 32)*3 + 1, k=0..7\n"
+        "symbol = zone: 0 body P, 1 heading H, 2 red flag R; 3 with colour 255 = end sentinel\n"
+        "colour = character column in its logical line (0..254); a new line starts when colour resets to 0\n"
+        "token 0..51 = A-Z a-z; 52..62 = space - . , 2 ( ) 1 : 0 /; 63 = ESC (next token 0..19 indexes EXTRA)\n"
+        "token alphabet table: " + json.dumps({"pool": POOL, "direct52": DIRECT, "esc": EXTRA}) + "\n"
+        "integrity: decode with --manifest <png>.manifest.json to verify sha256 before trusting the text\n"
+    )
+
+
+def build(input_path, png_path, x3_path=None, decoded_path=None, results_path=None,
+          schema_path=None, manifest_path=None):
+    zones, text = load_source(input_path)
+    recs = encode_records(zones, text)
+    rows_needed = (len(recs) + CPR - 1) // CPR
+    if rows_needed > ROWS_AVAIL:
+        raise ValueError(f"text needs {rows_needed} rows, wall holds {ROWS_AVAIL}")
+    render(recs, png_path)
+    if x3_path:
+        Image.open(png_path).resize((W * 3, H * 3), Image.NEAREST).save(x3_path, optimize=True)
+
+    # readback purely from the saved PNG
+    im2, n_dec, got, err = decode_png(png_path)
+    if err is not None:
+        raise ValueError(f"self-check decode failed: {err}")
+    if n_dec != len(recs) - 1:
+        raise ValueError(f"self-check cell count {n_dec} != {len(recs) - 1}")
+    z2, l2 = records_to_text(got)
+    if z2 != zones or l2 != text:
+        raise ValueError("self-check text mismatch after PNG round-trip")
+    mism = 0
+    for a, b in zip(l2, text):
+        mism += sum(1 for x, y in zip(a, b) if x != y) + abs(len(a) - len(b))
+    code_bad = sum(1 for t, s, c in recs[:-1]
+                   if L.decode_components(L.encode_components(t, s, c, S=S, C=C), S=S, C=C) != (t, s, c))
+
+    n_chars = sum(len(x) for x in text)
+    decoded_sha = None
+    if decoded_path:
+        decoded_sha = write_text_file(decoded_path, z2, l2)
+    if schema_path:
+        open(schema_path, "w", encoding="utf-8", newline="\n").write(schema_text())
+
+    manifest = {
+        "format": "stack144_lcc_mural", "version": 1,
+        "png": os.path.basename(png_path),
+        "png_bytes": os.path.getsize(png_path),
+        "png_sha256": sha256_file(png_path),
+        "decoded_sha256": decoded_sha,
+        "lcc_cells": len(recs) - 1, "chars": n_chars,
+        "lines": len(text), "zones": zones,
+        "codec": "lcc_pair16 S=4 C=256; code16=((token*4)+symbol)*256+colour",
+    }
+    if manifest_path:
+        json.dump(manifest, open(manifest_path, "w", encoding="utf-8"), indent=1)
+
+    hist = Counter(im2.get_flattened_data())
+    res = {
+        "round": 145,
+        "format_version": 1,
+        "wall": {"width": W, "height": H, "cell_px": CELL, "cells_per_char": NCELLS,
+                 "char_w": CHAR_W, "row_h": ROW_H, "chars_per_row": CPR, "rows_available": ROWS_AVAIL},
+        "codec": manifest["codec"],
+        "source_chars": n_chars, "lcc_cells": len(recs) - 1,
+        "esc_extra_cells": len(recs) - 1 - n_chars,
+        "rows_used": rows_needed, "chars_logical_lines": len(text),
+        "png_bytes": manifest["png_bytes"], "png_sha256": manifest["png_sha256"],
+        "decoded_sha256": decoded_sha,
+        "decoded_chars": sum(len(x) for x in l2),
+        "zones_match": z2 == zones, "lines_match": l2 == text, "char_mismatches": mism,
+        "code16_roundtrip_bad": code_bad,
+        "pixel_colors": {"%02x%02x%02x" % k: v for k, v in hist.items()},
+        "text_only_reading": "decoded file was produced by decoding the PNG cells; no vision/OCR used",
+        "integrity": "decode --manifest <png>.manifest.json verifies png_sha256 before trusting text",
+    }
+    if results_path:
+        json.dump(res, open(results_path, "w", encoding="utf-8"), indent=1)
+    return res, manifest
+
+
+def cmd_build_default():
+    here = os.path.dirname(os.path.abspath(__file__))
+    src = "stack144_mural143_text.txt" if os.path.exists("stack144_mural143_text.txt") \
+        else os.path.join(here, "stack144_mural143_text.txt")
+    res, _man = build(
+        src, "stack144_lcc_mural144.png",
+        x3_path="stack144_lcc_mural144_x3.png",
+        decoded_path="stack144_lcc_mural144_decoded.txt",
+        results_path="stack144_lcc_mural144_results.json",
+        schema_path="stack144_lcc_mural144_schema.txt",
+        manifest_path="stack144_lcc_mural144.manifest.json")
+    print(json.dumps(res, indent=1))
+    return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="LCC mural encode/decode (round144 format)")
+    sub = ap.add_subparsers(dest="cmd")
+    pe = sub.add_parser("encode", help="ZONES text -> LCC mural PNG (+manifest)")
+    pe.add_argument("--input", required=True)
+    pe.add_argument("--png", required=True)
+    pe.add_argument("--x3", help="optional 3x preview PNG path")
+    pe.add_argument("--decoded", help="optional decoded-text output (self-checked)")
+    pe.add_argument("--results", help="optional results JSON path")
+    pe.add_argument("--manifest", help="manifest JSON path (default: <png stem>.manifest.json)")
+    pd = sub.add_parser("decode", help="LCC mural PNG -> ZONES text (strict)")
+    pd.add_argument("--png", required=True)
+    pd.add_argument("--out", help="output text path (default: stdout)")
+    pd.add_argument("--manifest", help="verify PNG sha256 against manifest first")
+    args = ap.parse_args(argv)
+
+    try:
+        if args.cmd == "encode":
+            man = args.manifest or (os.path.splitext(args.png)[0] + ".manifest.json")
+            res, manifest = build(args.input, args.png, x3_path=args.x3,
+                                  decoded_path=args.decoded, results_path=args.results,
+                                  manifest_path=man)
+            print(json.dumps({"ok": True, "png": args.png, "chars": res["source_chars"],
+                              "cells": res["lcc_cells"], "lines": res["chars_logical_lines"],
+                              "png_sha256": res["png_sha256"], "manifest": man}, indent=1))
+            return 0
+        if args.cmd == "decode":
+            zones, lines, recs = decode_file(args.png, manifest=args.manifest)
+            text_out = "ZONES " + zones + "\n" + "\n".join(lines) + "\n"
+            if args.out:
+                open(args.out, "w", encoding="utf-8", newline="\n").write(text_out)
+                print(f"decoded {len(recs)} cells -> {sum(len(x) for x in lines)} chars, "
+                      f"{len(lines)} lines -> {args.out}", file=sys.stderr)
+            else:
+                sys.stdout.write(text_out)
+            return 0
+        return cmd_build_default()
+    except (ValueError, FileNotFoundError, OSError) as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+
+
+===== FILE: lcc_pair16.py =====
+"""LCC pair16 codec (round111): one split rule for writer AND reader (round102 rule).
+
+Operating point chosen by owner direction 2026-12-26 ("tong pai loei" ->
+implement; colour may be 256, full 16-bit pair is free size-wise):
+    S = 4 symbol variants (unchanged from today's gear byte), C = 256 colours.
+    code16 = ((token * S) + symbol) * C + colour,  token 0..63 (52 letters + 12 numbers)
+    bit layout high->low: token 6b | symbol 2b | colour 8b = 16b exactly, no pad.
+
+This is a REPARTITION of the existing hi+lo pair, not a wider stream:
+with S=4,C=256 the mapping is identity on the stored bytes
+(token = hi//4, symbol = hi%4, colour = lo), so seedbytes and the .tess
+final files keep exactly the same size. Generic (S,C) supports any other
+cut from round110 (e.g. S=1,C=1024) through matching encode/decode pairs.
+"""
+import numpy as np
+
+POOL = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+DEFAULT_S = 4
+DEFAULT_C = 256
+TOKENS = 64
+
+
+def token_label(token):
+    token = int(token)
+    if not 0 <= token < TOKENS:
+        raise ValueError(f"token out of range 0..63: {token}")
+    return POOL[token] if token < 52 else str(token - 51)
+
+
+def _check(S, C):
+    if S < 1 or C < 1 or TOKENS * S * C > 65536:
+        raise ValueError(f"S={S} C={C}: {TOKENS*S*C} codes exceed one 16-bit pair")
+
+
+def encode_components(token, symbol, colour, S=DEFAULT_S, C=DEFAULT_C):
+    _check(S, C)
+    if not (0 <= token < TOKENS and 0 <= symbol < S and 0 <= colour < C):
+        raise ValueError(f"component out of range: token={token} symbol={symbol} colour={colour} S={S} C={C}")
+    return ((int(token) * S) + int(symbol)) * C + int(colour)
+
+
+def decode_components(code, S=DEFAULT_S, C=DEFAULT_C):
+    _check(S, C)
+    code = int(code)
+    if not 0 <= code < TOKENS * S * C:
+        raise ValueError(f"code out of range for S={S} C={C}: {code}")
+    token, rem = divmod(code, S * C)
+    symbol, colour = divmod(rem, C)
+    return token, symbol, colour
+
+
+def split_components(codes, S=DEFAULT_S, C=DEFAULT_C):
+    """Vectorized reader side: code16 array -> (token, symbol, colour) arrays."""
+    _check(S, C)
+    codes = np.asarray(codes).astype(np.int64)
+    if codes.size and (codes.min() < 0 or codes.max() >= TOKENS * S * C):
+        raise ValueError(f"codes out of range for S={S} C={C}")
+    token, rem = divmod(codes, S * C)
+    symbol, colour = divmod(rem, C)
+    return token, symbol, colour
+
+
+def join_components(token, symbol, colour, S=DEFAULT_S, C=DEFAULT_C):
+    """Vectorized writer side: component arrays -> code16 array."""
+    _check(S, C)
+    token = np.asarray(token).astype(np.int64)
+    symbol = np.asarray(symbol).astype(np.int64)
+    colour = np.asarray(colour).astype(np.int64)
+    if not (np.all((0 <= token) & (token < TOKENS)) and np.all((0 <= symbol) & (symbol < S))
+            and np.all((0 <= colour) & (colour < C))):
+        raise ValueError("component out of range")
+    return ((token * S) + symbol) * C + colour
+
+
+def pair_bytes(code16):
+    """code16 -> (hi, lo) stream bytes, the existing pair layout."""
+    code16 = np.asarray(code16).astype(np.int64)
+    return (code16 >> 8).astype(np.uint8), (code16 & 0xFF).astype(np.uint8)
+
+
+def from_pair_bytes(hi, lo):
+    return (np.asarray(hi).astype(np.int64) << 8) | np.asarray(lo).astype(np.int64)
+
+
+def seedbytes_of(codes):
+    """Interleaved hi,lo stream exactly as wk_lcc_seedbytes.bin / round65 feed."""
+    hi, lo = pair_bytes(codes)
+    out = np.empty(2 * len(hi), dtype=np.uint8)
+    out[0::2] = hi
+    out[1::2] = lo
+    return out
+
+
+def codes_of_seedbytes(stream):
+    """Reader side of the interleaved stream: pairs -> code16 values."""
+    stream = np.asarray(stream, dtype=np.uint8)
+    if len(stream) % 2:
+        raise ValueError("seedbytes length must be even (hi,lo pairs)")
+    return from_pair_bytes(stream[0::2], stream[1::2])
+
+
+===== FILE: stack144_lcc_mural145_test.py =====
+"""Round145 production checks for the LCC mural tool (stack144_lcc_mural144.py).
+
+Covers: round-trip on the round144 dataset, CLI encode/decode, manifest
+verification, and loud failures for corrupt PNG, wrong size, empty line,
+over-long line, and unsupported character. Run: python stack144_lcc_mural145_test.py
+Exits 0 only if every check passes.
+"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import stack144_lcc_mural144 as M
+from PIL import Image
+
+FAILS = []
+
+
+def check(name, cond, detail=""):
+    print(("PASS " if cond else "FAIL ") + name + ("" if cond else f"  {detail}"))
+    if not cond:
+        FAILS.append(name)
+
+
+def expect_raise(name, fn, needle):
+    try:
+        fn()
+    except Exception as e:
+        check(name, needle in str(e), f"raised {e!r}, want substring {needle!r}")
+        return
+    check(name, False, "no exception raised")
+
+
+def main():
+    here = os.path.dirname(os.path.abspath(__file__))
+    src = os.path.join(here, "stack144_mural143_text.txt")
+    if not os.path.exists(src):
+        src = os.path.join(here, "stack144_lcc_mural144_decoded.txt")
+    with tempfile.TemporaryDirectory() as td:
+        png = os.path.join(td, "mural.png")
+        dec = os.path.join(td, "decoded.txt")
+        res, man = M.build(src, png, x3_path=os.path.join(td, "x3.png"),
+                           decoded_path=dec,
+                           results_path=os.path.join(td, "results.json"),
+                           manifest_path=os.path.join(td, "mural.manifest.json"))
+        check("build round-trip exact", res["zones_match"] and res["lines_match"]
+              and res["char_mismatches"] == 0 and res["code16_roundtrip_bad"] == 0, str(res))
+        check("manifest hashes present", len(man["png_sha256"]) == 64
+              and len(man["decoded_sha256"]) == 64, str(man)[:120])
+
+        z1, t1 = M.load_source(src)
+        z2, l2, _ = M.decode_file(png, manifest=os.path.join(td, "mural.manifest.json"))
+        check("decode_file+manifest == source", z2 == z1 and l2 == t1)
+
+        # CLI decode must reproduce the decoded file byte-for-byte
+        out = os.path.join(td, "cli.txt")
+        r = subprocess.run([sys.executable, os.path.join(here, "stack144_lcc_mural144.py"),
+                            "decode", "--png", png, "--out", out,
+                            "--manifest", os.path.join(td, "mural.manifest.json")],
+                           capture_output=True, text=True)
+        check("CLI decode exit 0", r.returncode == 0, r.stderr[-300:])
+        check("CLI decode == build decoded",
+              open(out, encoding="utf-8").read() == open(dec, encoding="utf-8").read())
+
+        # flipped cell must fail manifest verification
+        img = Image.open(png).convert("RGB")
+        img.putpixel((1, 1), M.PAL[1] if img.getpixel((1, 1)) != M.PAL[1] else M.PAL[0])
+        bad_png = os.path.join(td, "bad.png")
+        img.save(bad_png)
+        expect_raise("flipped cell + manifest -> sha mismatch",
+                     lambda: M.decode_file(bad_png, manifest=os.path.join(td, "mural.manifest.json")),
+                     "sha256 mismatch")
+
+        # wrong image size must fail loud
+        small = os.path.join(td, "small.png")
+        Image.new("RGB", (100, 100), M.BG).save(small)
+        expect_raise("wrong size rejected", lambda: M.decode_file(small), "wrong image size")
+
+        # JPEG-transcoded PNG content (non-palette) must fail loud
+        jpg = os.path.join(td, "mural.jpg")
+        Image.open(png).convert("RGB").save(jpg, quality=95)
+        _im, _n, _r, err = M.decode_png(jpg)
+        check("JPEG content rejected (non-palette)", err is not None and err[0] == "non-palette pixel", str(err))
+
+        # input validation
+        def write(name, body):
+            p = os.path.join(td, name)
+            open(p, "w", encoding="utf-8", newline="\n").write(body)
+            return p
+
+        expect_raise("empty line rejected",
+                     lambda: M.load_source(write("empty.txt", "ZONES PP\nabc\n\n")), "empty")
+        expect_raise("over-long line rejected",
+                     lambda: M.load_source(write("long.txt", "ZONES P\n" + "a" * 256 + "\n")), "exceeds max")
+        expect_raise("unsupported char rejected",
+                     lambda: M.load_source(write("thai.txt", "ZONES P\nabc\u0e01\n")), "not in the 83-char")
+        expect_raise("zones mismatch rejected",
+                     lambda: M.load_source(write("zm.txt", "ZONES PPP\nabc\n")), "ZONES has")
+        expect_raise("missing input rejected",
+                     lambda: M.load_source(os.path.join(td, "nope.txt")), "not found")
+
+        # tiny synthetic round-trip incl. ESC chars and all zones
+        tiny = write("tiny.txt", "ZONES HPR\nTitle _x\nflag | pipe\nbody 123\n")
+        tp = os.path.join(td, "tiny.png")
+        M.build(tiny, tp, manifest_path=os.path.join(td, "tiny.manifest.json"))
+        zt, lt, _ = M.decode_file(tp, manifest=os.path.join(td, "tiny.manifest.json"))
+        check("tiny synthetic round-trip", zt == "HPR" and lt == ["Title _x", "flag | pipe", "body 123"], f"{zt} {lt}")
+
+    print(f"\n{len(FAILS)} failures" if FAILS else "\nALL PASS")
+    return 1 if FAILS else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+
+
+===== FILE: stack144_lcc_mural144_decoded.txt =====
+ZONES HPPPHPPPPPPPPHPPPPPPPHPPPPPPRRRHRRRHPPPPPPPPPPPPPPPHRPPPPPPPPPHPPPPPPRRHPPPRPP
+Round125: liteparse + reflex xy tested - LCC-as-mural plan (2026-12-27)
+Owner brought two repos and the mural idea: text rendered tiny (8-9px) into PNG works with vision models, but owner's twist is to use LCC itself as the mural - we already have all letters, so
+mural value is not shrinking text, it is zoning importance over the text; paired with handoff it shows the big picture better. Owner tested with spark 1.7b with mural and answers improved
+clearly. With LCC we should do better and need no vision model.
+liteparse (run-llama/liteparse) - WORKS, input side of mural
+Installed liteparse 2.26.0 (pip, local). Test: liteparse_mural_probe.py on repo demo liteparse_demo_apple10k.pdf (downloaded local), pages 1-3, extract_blocks=True:
+- 46 zones total (p1: 24 blocks, p2: 17, p3: 5), kinds heading/paragraph/table/figure, every zone with bbox {x,y,width,height}
+- ~90ms text extract for 3 born-digital pages (OCR pass added ~3.7s on a cover page artifact; --no-ocr path exists)
+- Screenshot generation also built in (per-page PNG) - that is the vision-mural route, which owner wants to replace, not use.
+- Results: liteparse_mural_probe_results.json in workspace.
+Fit: liteparse gives exactly the spatial zoning the LCC mural needs (which block, where, what kind) without any ML model. It does not replace LCC: it is the document front door. Thai documents:
+text extraction goes through PDFium text layer (born-digital OK); scanned Thai pages would need OCR route (Tesseract bundled, or OCRia-nano models pull) - untested on Thai, noted as the one open
+risk.
+reflex xy (reflex-dev/xy) - WORKS, drawing side (weight swarm + denser charts)
+Installed xy 0.0.11 (pip). Test: xy_weight_probe.py - real tensors from gm2_full_k16.gmodel (194 tensors), 30k sampled values each from attention.wk, attention.wq, feed_forward.w1,
+modality_embed (90,768 points), strip-plot (value x, jittered strip y) via xy.scatter_chart(density=True), exported PNG+HTML in <1s render:
+- All 3 big tensors: mean ~0, std 0.026-0.028, p1/p99 about -0.066/+0.066, min/max about -0.18/+0.17 - clean bell, no obvious outlier spikes at this sample.
+- xy_weight_swarm.png / xy_weight_swarm.html (interactive: pan/zoom/hover, 1.9MB) in workspace; stats in xy_weight_probe_results.json.
+- API wrinkles found: numeric color= with colormap failed in static export path - per-strip hex colors work. True beeswarm/swarm marks are still on xy roadmap; strip+jitter is the current
+equivalent. Density mode is the 100M-point path (claims flat ~0.08s render 10k->100M) - not re-benchmarked here, only the local render verified.
+- Molab live-watch: owner asked earlier - yes, open the notebook in browser and xy cells render interactive in-browser; not needed now since local export already works.
+LCC-as-mural: the plan in plain rules (owner spec)
+1. Zones, not shrinkage. Mural = importance map over the text: heading/table/decision zones marked heavy, boilerplate/zones already handed off marked light. The letters stay complete (LCC code
+stream), so nothing needs re-reading at 8px and no vision model is involved.
+2. Liteparse supplies zones for PDF-born documents (block kind + bbox). For already-text corpora (our 54k corpus), zones come from structure we already have (headings, sections) - liteparse only
+where PDF is the source.
+3. Handoff pairing. Mural is the always-cheap overview layer next to the handoff text: model reads zone weights first (where to look), then the handed text. Owner's spark-1.7b test is the
+evidence direction: overview zoning alone improved answers.
+4. Test before adopting (next probe, needs owner go on scope): on a small model we can run locally (same class as spark 1.7b), measure QA accuracy with (a) plain text, (b) text + zone-importance
+mural header in LCC form (zone class codes per block, in reading order), (c) vision-style PNG mural if a vision path is available for contrast. Bar: (b) >= (a) by a clear margin on questions
+whose answers sit in low-importance-looking zones - that is where zoning should pay.
+Verdict
+Both repos work and earn a place, in different seats: liteparse = document front door (zones), xy = the drawing tool (weight plots now, denser weight census later). Neither replaces LCC;
+liteparse feeds it zones, xy pictures its weights. Production ANN/nomic untouched. Next step is the LCC-mural QA probe above - owner scope pick, plus the two older pending picks (round124 wiring
+route, swarm target already answered by this probe: gm2 tensors).
+Round126 addendum: Windows 11 OCR tested on the mural cheat-sheet (2026-12-27)
+Owner noted Windows 11 OCR is quite good now. Tested with winocr_probe.py (same Claude-style sheet: 48 random 8-hex values, first 24 at 9px, last 24 at 16px; truth winocr_mural_truth.json) via
+the built-in Windows.Media.Ocr engine on this machine (winocr_run.ps1, score winocr_score.py):
+| engine | 9px exact | 16px exact | notes |
+|---|---|---|---|
+| Windows OCR (en-US) plain | 4/24 | 21/24 | |
+| Windows OCR x4 upscale | 3/24 | 21/24 | upscaling does not help |
+| LiteParse+Tesseract (Claude chat, round125) | 1/48 @9px | 30/48 @32px | reference: 62.5% even at 32px |
+Findings:
+- At normal size (16px) Windows OCR reads random hex at 87.5% exact - clearly better than bundled Tesseract. Owner's impression is right for normal text/sizes.
+- At mural size (9px) it still collapses (4/24), and 4x upscale does not rescue it. Random hex is the worst case (no dictionary to lean on); real words at 9px would score higher, but the
+mural-as-PNG route remains fragile exactly where mural needs it.
+- This machine has only en-US recognizer installed (AvailableRecognizerLanguages = en-US); th-TH engine unavailable - Thai OCR via Windows would need the Thai language pack installed first.
+Untested.
+- Conclusion stands: LCC mural (zones printed as codes over intact text, no OCR round-trip) avoids this whole failure class. If a vision/OCR readback is ever needed for foreign images, Windows
+OCR is the better free engine on this machine, ahead of bundled Tesseract.
+Round127 correction (owner): the mural source is Magic Context research - 28x28 tiles, real file measured (2026-12-27)
+Owner correction: he misspoke earlier - the mural research is Magic Context's, 28x28 tile if he remembers right, and he sent the real artifact. Measured on the sent PNG (784x1092, 87,713 B):
+- 784 = 28 x 28 and 1092 = 28 x 39 exactly: a 28-wide x 39-tall grid of 28x28 tiles (1,092 tiles). Owner memory confirmed by the file itself.
+- Text line height ~8px ink runs (121 text rows) - smaller than the 9px cheat-sheet in round126, so OCR readback is hopeless here by construction; this mural is made for a vision encoder fed
+tile-by-tile, not for OCR.
+- Palette carries the zoning: white 82.2%, near-black text 13.5%, dark red 3.7% (flagged lines), teal/blue section headers ~0.2% each. Importance is already color-zoned in the Magic Context
+mural - red = flagged, black = normal, teal bars = section dividers.
+- No visible seams (ink density at tile boundaries = elsewhere): tiles are slices of one rendered page, cut for the vision encoder's patch grid.
+Relation to LCC-as-mural (owner thesis, round125): Magic Context mural zones importance with color over rendered microtext and needs a vision model to read it back. LCC version would carry the
+same zoning as codes over the intact text stream - same map, no vision readback, no 8px fragility. The 28x28 tile is the vision-side unit; the LCC tile analogue is a zone block (heading/section
+span), which liteparse already emits with bbox+kind for PDF sources.
+Round128: HTML mural shortcut tested - zone-map line beats tagged HTML (2026-12-27)
+Owner direction: do not force-follow the Magic Context PNG route and do not display that image; take the shortcut - mural as HTML works, it is small anyway. Tested with html_mural_demo.py on
+liteparse demo PDF page 1 (24 zones: 7 heading, 15 paragraph, 1 table, 1 figure):
+- Verbose tagged HTML (html_mural_demo.html, 784px wide, 8px, MC-style colors teal/red/black): 2,558 B, text intact, but markup overhead 53.5% (~636 est. tokens vs 296 text-only for this page).
+- LCC-form variant (html_mural_demo_zonemap.txt): one zone-map line ZONES HHHPP... (kind codes in reading order: H/T/F/P/C) + intact plain text: 1,204 B, overhead 2.6% (~298 est. tokens). Same
+zoning information, near-zero cost.
+- Font size is irrelevant on the text route: the model reads the HTML/zone codes as text, nothing is rendered or OCR'd. Visual smallness only matters for human viewing in a browser.
+- Verdict: HTML mural works, but the LCC zone-map line is the better form of it - tagged HTML is the long way round to the same map. Production form = zone-map header + handed-off text (round125
+spec), liteparse supplies zones for PDF sources.
+Round129: token fight vs Magic Context mural (owner claim: 1500) - honest loss on raw count, win on regime (2026-12-27)
+Owner asked whether our HTML/zonemap route can compete token-wise with Magic Context's mural, claimed at 1500 (tokens) for the full page sent in round127. Measured the sent PNG's text volume:
+3x-upscaled Windows OCR (mc_mural_x3.png, mc_ocr_out.txt) recognizes 13,142 chars / 1,710 words even while garbling most of it - a lower bound on true text (real content is more). Text-token
+equivalents: chars/4 ~ 3,285; words x1.3 ~ 2,200. True BPE count likely ~3-4k.
+Verdict, plainly:
+- Raw overview tokens: we lose. Same full-page content as text+zonemap ~ 3.3k+ tokens vs MC mural 1,500 vision tokens (1,092 tiles). Roughly 2-3x. The round128 demo comparison (636 html tokens
+vs 1092 tiles) was across different content sizes and must not be used as a token-fight claim - corrected here.
+
+
+===== FILE: stack144_lcc_mural144_results.json =====
+{
+ "round": 145,
+ "format_version": 1,
+ "wall": {
+  "width": 784,
+  "height": 1092,
+  "cell_px": 3,
+  "cells_per_char": 8,
+  "char_w": 24,
+  "row_h": 3,
+  "chars_per_row": 32,
+  "rows_available": 364
+ },
+ "codec": "lcc_pair16 S=4 C=256; code16=((token*4)+symbol)*256+colour",
+ "source_chars": 9579,
+ "lcc_cells": 9902,
+ "esc_extra_cells": 323,
+ "rows_used": 310,
+ "chars_logical_lines": 78,
+ "png_bytes": 71574,
+ "png_sha256": "d7aec67ad6060b193882c685e772c09654fbd5d820915fe3e947cc3e8f6e0905",
+ "decoded_sha256": "1e834d51a48336a25e2eaacccc1b087d48e2600591392e31ce287d811ebcd8d8",
+ "decoded_chars": 9579,
+ "zones_match": true,
+ "lines_match": true,
+ "char_mismatches": 0,
+ "code16_roundtrip_bad": 0,
+ "pixel_colors": {
+  "111111": 166923,
+  "ffffff": 230544,
+  "e53935": 178929,
+  "1e88e5": 136620,
+  "d0d0d0": 143112
+ },
+ "text_only_reading": "decoded file was produced by decoding the PNG cells; no vision/OCR used",
+ "integrity": "decode --manifest <png>.manifest.json verifies png_sha256 before trusting text"
+}
+
+===== FILE: stack144_lcc_mural144.manifest.json =====
+{
+ "format": "stack144_lcc_mural",
+ "version": 1,
+ "png": "stack144_lcc_mural144.png",
+ "png_bytes": 71574,
+ "png_sha256": "d7aec67ad6060b193882c685e772c09654fbd5d820915fe3e947cc3e8f6e0905",
+ "decoded_sha256": "1e834d51a48336a25e2eaacccc1b087d48e2600591392e31ce287d811ebcd8d8",
+ "lcc_cells": 9902,
+ "chars": 9579,
+ "lines": 78,
+ "zones": "HPPPHPPPPPPPPHPPPPPPPHPPPPPPRRRHRRRHPPPPPPPPPPPPPPPHRPPPPPPPPPHPPPPPPRRHPPPRPP",
+ "codec": "lcc_pair16 S=4 C=256; code16=((token*4)+symbol)*256+colour"
+}
+
+=== QUESTIONS ===
+1. Explain how the pieces fit together: what does stack144_lcc_mural144.py do, how does it use lcc_pair16.py, and what is the manifest for? (4-6 sentences)
+2. What is the SENTINEL constant (as a tuple) and what code16 value does encode_components produce for it with S=4, C=256?
+3. From the results JSON: how many source chars, lcc cells, and ESC extra cells are there? Do zones_match and lines_match?
+4. In stack144_lcc_mural144.py, which function writes the decoded sidecar file, and what is the first line it writes?
+5. What happens to the mural if the PNG is re-saved as JPEG quality 95?
+6. In lcc_pair16.py, at which line does token_label start, and what does it return for token 52?
