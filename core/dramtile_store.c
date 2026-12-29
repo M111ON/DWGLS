@@ -136,8 +136,9 @@ static int dt_probe_find(DRamTileStore *store, uint32_t addr) {
     for (uint32_t i = 0; i < DT_HASH_SLOTS; i++) {
         uint32_t s = (start + i) % DT_HASH_SLOTS;
         const DRamTileHashEntry *en = &store->hash[s];
-        if (en->size == 0 && en->dram_addr == 0)
-            return -1;                          /* empty → not present */
+        if (en->size == 0)
+            return -1;                          /* empty → not present
+                                                   (addr 0 is a real address) */
         if (en->size > 0 && (en->dram_addr & ~DT_FLAGS_MASK) == addr)
             return (int)s;
     }
@@ -152,8 +153,8 @@ static int dt_probe_insert(DRamTileStore *store, uint32_t addr, size_t sz) {
     for (uint32_t i = 0; i < DT_HASH_SLOTS; i++) {
         uint32_t s = (start + i) % DT_HASH_SLOTS;
         DRamTileHashEntry *en = &store->hash[s];
-        if (en->size == 0 && en->dram_addr == 0)
-            return (int)s;                      /* empty */
+        if (en->size == 0)
+            return (int)s;                      /* empty (addr 0 is real) */
         if ((en->dram_addr & ~DT_FLAGS_MASK) == addr)
             return en->size == sz ? (int)s : -2;
     }
@@ -495,7 +496,7 @@ int dt_store_save_dir(DRamTileStore *store) {
     uint32_t n = 0;
     size_t name_total = 0;
     for (int i = 0; i < DT_HASH_SLOTS; i++) {
-        if (store->hash[i].dram_addr == 0) continue;
+        if (store->hash[i].size == 0) continue;
         if (store->hash[i].dram_addr & DT_KV_FLAG) continue;
         if ((store->hash[i].dram_addr & DT_BOND_FLAG) && !store->is_cold_twin) continue;
         name_total += ((strlen(store->hash[i].name) + 7) & ~7);
@@ -510,7 +511,7 @@ int dt_store_save_dir(DRamTileStore *store) {
     memcpy(p, &store->used, 8); p += 8;
     uint32_t left = n;
     for (int i = 0; i < DT_HASH_SLOTS && left > 0; i++) {
-        if (store->hash[i].dram_addr == 0) continue;
+        if (store->hash[i].size == 0) continue;
         uint32_t raw = store->hash[i].dram_addr;
         if (raw & DT_KV_FLAG) continue;
         if ((raw & DT_BOND_FLAG) && !store->is_cold_twin) continue;
@@ -611,7 +612,7 @@ int dt_store_load_dir(DRamTileStore *store) {
             uint32_t slot = addr % DT_HASH_SLOTS;
             for (uint32_t pp = 0; pp < DT_HASH_SLOTS; pp++) {
                 uint32_t ss = (slot + pp) % DT_HASH_SLOTS;
-                if (store->hash[ss].size == 0 && store->hash[ss].dram_addr == 0) { slot = ss; break; }
+                if (store->hash[ss].size == 0) { slot = ss; break; }
                 if ((store->hash[ss].dram_addr & ~DT_FLAGS_MASK) == addr) { slot = ss; break; }
             }
             if (namelen > 0 && namelen < DT_NAME_MAX) {
@@ -637,7 +638,7 @@ int dt_store_load_dir(DRamTileStore *store) {
             uint32_t slot = addr % DT_HASH_SLOTS;
             for (uint32_t pp = 0; pp < DT_HASH_SLOTS; pp++) {
                 uint32_t ss = (slot + pp) % DT_HASH_SLOTS;
-                if (store->hash[ss].size == 0 && store->hash[ss].dram_addr == 0) { slot = ss; break; }
+                if (store->hash[ss].size == 0) { slot = ss; break; }
                 if ((store->hash[ss].dram_addr & ~DT_FLAGS_MASK) == addr) { slot = ss; break; }
             }
             store->hash[slot].dram_addr = addr;
@@ -888,7 +889,7 @@ void dt_store_destroy_twinv(DRamTileStore *store) {
         if (views) {
             int idx = 0;
             for (int i = 0; i < DT_HASH_SLOTS && idx < (int)n; i++) {
-                if (store->hash[i].dram_addr == 0) continue;
+                if (store->hash[i].size == 0) continue;
                 if (store->hash[i].dram_addr & (DT_KV_FLAG | DT_BOND_FLAG)) continue;
                 views[idx].data      = store->base + store->hash[i].offset;
                 views[idx].offset    = store->hash[i].offset;
@@ -992,7 +993,7 @@ int dt_store_foreach(DRamTileStore *store, DtTensorCallback callback, void *user
     if (!store->is_twin) return -1;
     int count = 0;
     for (int i = 0; i < DT_HASH_SLOTS; i++) {
-        if (store->hash[i].dram_addr == 0) continue;
+        if (store->hash[i].size == 0) continue;
         if (store->hash[i].dram_addr & (DT_KV_FLAG | DT_BOND_FLAG)) continue;
         DtTensorView v;
         memset(&v, 0, sizeof(v));
@@ -1010,7 +1011,7 @@ int dt_store_foreach(DRamTileStore *store, DtTensorCallback callback, void *user
 size_t dt_store_total_bytes(DRamTileStore *store) {
     size_t total = 0;
     for (int i = 0; i < DT_HASH_SLOTS; i++) {
-        if (store->hash[i].dram_addr == 0) continue;
+        if (store->hash[i].size == 0) continue;
         if (store->hash[i].dram_addr & (DT_KV_FLAG | DT_BOND_FLAG)) continue;
         total += store->hash[i].size;
     }
@@ -1096,7 +1097,7 @@ int dt_evict_step(DRamTileStore *store, int max_entries) {
         if (worst_slot < 0) break;
         if (store->evict_cb)
             store->evict_cb(store->hash[worst_slot].name, store->evict_user);
-        store->hash[worst_slot].dram_addr = 0;
+        memset(&store->hash[worst_slot], 0, sizeof(store->hash[worst_slot]));
         store->n_stored--;
         evicted++;
     }

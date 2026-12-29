@@ -491,6 +491,11 @@ bench_mdim_timeline: tools/bench_mdim_timeline.c core/geofs_mdim.h | $(BUILD)
 	$(CC) $(CFLAGS) -o $(BUILD)/bench_mdim_timeline tools/bench_mdim_timeline.c $(LDFLAGS)
 	@echo "✅ bench ready → ./$(BUILD)/bench_mdim_timeline"
 
+bench_mdim_fs: bench/fs_bench_mdim.c core/geofs_mdim.h | $(BUILD)
+	@echo "▶ BUILD  bench_mdim_fs"
+	$(CC) $(CFLAGS) -o $(BUILD)/fs_bench_mdim bench/fs_bench_mdim.c $(LDFLAGS)
+	@echo "✅ bench ready → ./$(BUILD)/fs_bench_mdim [n_files] [file_bytes]"
+
 # ── Streaming chain scan (whole folder — manual, not TIER1) ──
 cap_scan: tools/cap_chain_scan.c core/geo_cap_account.h core/geo_ghost_lift.h | $(BUILD)
 	@echo "▶ BUILD  cap_chain_scan"

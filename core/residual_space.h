@@ -95,6 +95,46 @@ static inline uint32_t _rs_hash(uint64_t bond_key, uint32_t mask) {
     return (uint32_t)(h & (uint64_t)mask);
 }
 
+/*
+ * _rs_remove_slot() - free one slot and keep the probe chains intact.
+ *
+ * Linear probing stops at the first NULL, so freeing a slot in the middle of a
+ * cluster hides every entry behind it.  Backward-shift deletion (the standard
+ * fix) moves each following entry of the cluster into the hole when its home
+ * slot is not in the hole's cycle range.
+ */
+static inline void _rs_remove_slot(ResidualSpace *rs, uint32_t hole) {
+    uint32_t mask = rs->capacity - 1;
+    free(rs->entries[hole]);
+    rs->entries[hole] = NULL;
+    uint32_t j = (hole + 1) & mask;
+    while (rs->entries[j]) {
+        uint32_t home = _rs_hash(rs->entries[j]->bond_key, mask);
+        if (((j - home) & mask) >= ((j - hole) & mask)) {
+            rs->entries[hole] = rs->entries[j];
+            rs->entries[j] = NULL;
+            hole = j;
+        }
+        j = (j + 1) & mask;
+    }
+}
+
+/* _rs_rebuild() - reinsert every live entry after a bulk delete. */
+static inline void _rs_rebuild(ResidualSpace *rs) {
+    uint32_t cap = rs->capacity, mask = cap - 1;
+    ResidualEntry **fresh = (ResidualEntry **)calloc(cap, sizeof(*fresh));
+    if (!fresh) return;
+    for (uint32_t i = 0; i < cap; i++) {
+        ResidualEntry *e = rs->entries[i];
+        if (!e) continue;
+        uint32_t slot = _rs_hash(e->bond_key, mask);
+        while (fresh[slot]) slot = (slot + 1) & mask;
+        fresh[slot] = e;
+    }
+    free(rs->entries);
+    rs->entries = fresh;
+}
+
 /* ════════════════════════════════════════════════════════════
    INIT / FREE
    ════════════════════════════════════════════════════════════ */
@@ -107,6 +147,11 @@ static inline uint32_t _rs_hash(uint64_t bond_key, uint32_t mask) {
 static inline int rs_init(ResidualSpace *rs, uint32_t capacity) {
     if (!rs) return -1;
     if (capacity < 64) capacity = RS_DEFAULT_CAPACITY;
+    /* every probe uses mask = capacity - 1, which is only a full cycle when
+       capacity is a power of two: round up instead of accepting a broken table */
+    uint32_t cap = 64;
+    while (cap < capacity && cap <= (UINT32_MAX >> 1)) cap <<= 1;
+    capacity = cap;
 
     rs->entries = (ResidualEntry **)calloc(capacity, sizeof(ResidualEntry *));
     if (!rs->entries) return -1;
@@ -120,14 +165,13 @@ static inline int rs_init(ResidualSpace *rs, uint32_t capacity) {
 }
 
 /*
- * rs_free() — free all entries and the space itself
+ * rs_free() - free every entry, tombstoned ones included
  */
 static inline void rs_free(ResidualSpace *rs) {
     if (!rs || !rs->entries) return;
     for (uint32_t i = 0; i < rs->capacity; i++) {
-        if (rs->entries[i] && (rs->entries[i]->flags & RS_ENTRY_VALID)) {
-            free(rs->entries[i]);
-        }
+        if (rs->entries[i]) free(rs->entries[i]);   /* VALID or tombstoned */
+        rs->entries[i] = NULL;
     }
     free(rs->entries);
     rs->entries = NULL;
@@ -161,102 +205,126 @@ static inline uint64_t rs_freeze(ResidualSpace *rs,
 
     uint64_t bond_key = pogls_bond_key(piece);
 
-    /* Find slot (or probe for empty) */
+    /* Probe the whole cycle.  A tombstoned slot is NOT empty: it keeps the
+       chain alive and can be reused, but only after its bytes are freed. */
     uint32_t mask  = rs->capacity - 1;
     uint32_t slot  = _rs_hash(bond_key, mask);
     uint32_t start = slot;
+    uint32_t tomb  = UINT32_MAX;
 
-    /* Check if already exists */
-    while (rs->entries[slot] && rs->entries[slot]->flags & RS_ENTRY_VALID) {
-        if (rs->entries[slot]->bond_key == bond_key) {
-            /* Already frozen — update if not pinned */
-            if (rs->entries[slot]->flags & RS_ENTRY_PINNED)
-                return RS_BOND_KEY_RESERVED;
+    for (uint32_t step = 0; step < rs->capacity; step++) {
+        ResidualEntry *e = rs->entries[slot];
+        if (!e) break;                                   /* empty slot */
+        if (e->flags & RS_ENTRY_VALID) {
+            if (e->bond_key == bond_key) {
+                /* Already frozen - update if not pinned. Allocate first so a
+                   failure leaves the table exactly as it was. */
+                if (e->flags & RS_ENTRY_PINNED)
+                    return RS_BOND_KEY_RESERVED;
+                ResidualEntry *new_entry =
+                    (ResidualEntry *)malloc(RS_ENTRY_HEADER_SZ + size);
+                if (!new_entry) return RS_BOND_KEY_RESERVED;
 
-            /* Free old data, replace */
-            ResidualEntry *old = rs->entries[slot];
-            rs->total_bytes -= old->data_size;
-
-            ResidualEntry *new_entry = (ResidualEntry *)malloc(RS_ENTRY_HEADER_SZ + size);
-            if (!new_entry) return RS_BOND_KEY_RESERVED;
-
-            new_entry->bond_key   = bond_key;
-            new_entry->origin_key = piece->geo_key;
-            new_entry->geo_key    = piece->geo_key;
-            new_entry->data_size  = size;
-            new_entry->timestamp  = rs->next_timestamp++;
-            new_entry->flags      = RS_ENTRY_VALID | RS_ENTRY_FROZEN
-                                   | (is_high_entropy ? RS_ENTRY_HIGH_ENTROPY : 0);
-
-            memcpy((uint8_t *)new_entry + RS_ENTRY_HEADER_SZ, data, size);
-            rs->entries[slot] = new_entry;
-            rs->total_bytes  += size;
-            free(old);
-            return bond_key;
+                rs->total_bytes -= e->data_size;
+                new_entry->bond_key   = bond_key;
+                new_entry->origin_key = piece->geo_key;
+                new_entry->geo_key    = piece->geo_key;
+                new_entry->data_size  = size;
+                new_entry->timestamp  = rs->next_timestamp++;
+                new_entry->flags      = RS_ENTRY_VALID | RS_ENTRY_FROZEN
+                                       | (is_high_entropy ? RS_ENTRY_HIGH_ENTROPY : 0);
+                memcpy((uint8_t *)new_entry + RS_ENTRY_HEADER_SZ, data, size);
+                rs->entries[slot] = new_entry;
+                rs->total_bytes  += size;
+                free(e);
+                return bond_key;
+            }
+        } else if (tomb == UINT32_MAX) {
+            tomb = slot;                                 /* reusable dead slot */
         }
         slot = (slot + 1) & mask;
-        if (slot == start) {
-            /* Table full — LRU eviction: find entry with oldest timestamp */
-            uint32_t oldest_slot = 0;
-            uint64_t oldest_ts   = UINT64_MAX;
-            for (uint32_t si = 0; si < rs->capacity; si++) {
-                if (!rs->entries[si]) continue;
-                if (rs->entries[si]->flags & RS_ENTRY_PINNED) continue;
-                if (rs->entries[si]->timestamp < oldest_ts) {
-                    oldest_ts   = rs->entries[si]->timestamp;
-                    oldest_slot = si;
-                }
-            }
-            if (oldest_ts == UINT64_MAX) {
-                /* All entries pinned — cannot evict */
-                rs->evictions++;
-                return RS_BOND_KEY_RESERVED;
-            }
-
-            /* Evict oldest entry, reuse its slot */
-            ResidualEntry *old = rs->entries[oldest_slot];
-            rs->total_bytes -= old->data_size;
-            rs->count--;
-
-            ResidualEntry *new_entry = (ResidualEntry *)malloc(RS_ENTRY_HEADER_SZ + size);
-            if (!new_entry) { rs->evictions++; return RS_BOND_KEY_RESERVED; }
-
-            new_entry->bond_key   = bond_key;
-            new_entry->origin_key = piece->geo_key;
-            new_entry->geo_key    = piece->geo_key;
-            new_entry->data_size  = size;
-            new_entry->timestamp  = rs->next_timestamp++;
-            new_entry->flags      = RS_ENTRY_VALID | RS_ENTRY_FROZEN
-                                   | (is_high_entropy ? RS_ENTRY_HIGH_ENTROPY : 0);
-
-            memcpy((uint8_t *)new_entry + RS_ENTRY_HEADER_SZ, data, size);
-            rs->entries[oldest_slot] = new_entry;
-            rs->total_bytes += size;
-            rs->count++;
-            free(old);
-            rs->evictions++;
-            return bond_key;
-        }
+        if (slot == start) break;
     }
 
-    /* Empty slot found — allocate new entry */
-    ResidualEntry *entry = (ResidualEntry *)malloc(RS_ENTRY_HEADER_SZ + size);
-    if (!entry) return RS_BOND_KEY_RESERVED;
+    /* A reusable tombstone beats eviction: it is already dead. */
+    if (tomb != UINT32_MAX) {
+        ResidualEntry *old = rs->entries[tomb];
+        ResidualEntry *new_entry = (ResidualEntry *)malloc(RS_ENTRY_HEADER_SZ + size);
+        if (!new_entry) return RS_BOND_KEY_RESERVED;
+        new_entry->bond_key   = bond_key;
+        new_entry->origin_key = piece->geo_key;
+        new_entry->geo_key    = piece->geo_key;
+        new_entry->data_size  = size;
+        new_entry->timestamp  = rs->next_timestamp++;
+        new_entry->flags      = RS_ENTRY_VALID | RS_ENTRY_FROZEN
+                               | (is_high_entropy ? RS_ENTRY_HIGH_ENTROPY : 0);
+        memcpy((uint8_t *)new_entry + RS_ENTRY_HEADER_SZ, data, size);
+        rs->entries[tomb] = new_entry;
+        rs->count++;
+        rs->total_bytes += size;
+        rs->total_bytes -= old->data_size;                /* the tombstone's bytes */
+        free(old);                                       /* the tombstone's bytes */
+        return bond_key;
+    }
 
-    entry->bond_key   = bond_key;
-    entry->origin_key = piece->geo_key;   /* birth pile identity — matches rs_verify */
-    entry->geo_key    = piece->geo_key;
-    entry->data_size  = size;
-    entry->timestamp  = rs->next_timestamp++;
-    entry->flags      = RS_ENTRY_VALID | RS_ENTRY_FROZEN
-                        | (is_high_entropy ? RS_ENTRY_HIGH_ENTROPY : 0);
+    if (!rs->entries[slot]) {
+        /* Empty slot found - allocate new entry */
+        ResidualEntry *entry = (ResidualEntry *)malloc(RS_ENTRY_HEADER_SZ + size);
+        if (!entry) return RS_BOND_KEY_RESERVED;
 
-    memcpy((uint8_t *)entry + RS_ENTRY_HEADER_SZ, data, size);
+        entry->bond_key   = bond_key;
+        entry->origin_key = piece->geo_key;   /* birth pile identity - matches rs_verify */
+        entry->geo_key    = piece->geo_key;
+        entry->data_size  = size;
+        entry->timestamp  = rs->next_timestamp++;
+        entry->flags      = RS_ENTRY_VALID | RS_ENTRY_FROZEN
+                            | (is_high_entropy ? RS_ENTRY_HIGH_ENTROPY : 0);
 
-    rs->entries[slot] = entry;
-    rs->count++;
+        memcpy((uint8_t *)entry + RS_ENTRY_HEADER_SZ, data, size);
+        rs->entries[slot] = entry;
+        rs->count++;
+        rs->total_bytes += size;
+        return bond_key;
+    }
+
+    /* Table full - LRU eviction: find the entry with the oldest timestamp */
+    uint32_t oldest_slot = UINT32_MAX;
+    uint64_t oldest_ts   = UINT64_MAX;
+    for (uint32_t si = 0; si < rs->capacity; si++) {
+        ResidualEntry *e = rs->entries[si];
+        if (!e || !(e->flags & RS_ENTRY_VALID)) continue;
+        if (e->flags & RS_ENTRY_PINNED) continue;
+        if (oldest_slot == UINT32_MAX || e->timestamp < oldest_ts) {
+            oldest_ts   = e->timestamp;
+            oldest_slot = si;
+        }
+    }
+    if (oldest_slot == UINT32_MAX) {
+        rs->evictions++;
+        return RS_BOND_KEY_RESERVED;                     /* all pinned */
+    }
+
+    ResidualEntry *old = rs->entries[oldest_slot];
+    ResidualEntry *new_entry = (ResidualEntry *)malloc(RS_ENTRY_HEADER_SZ + size);
+    if (!new_entry) { rs->evictions++; return RS_BOND_KEY_RESERVED; }  /* nothing changed */
+
+    new_entry->bond_key   = bond_key;
+    new_entry->origin_key = piece->geo_key;
+    new_entry->geo_key    = piece->geo_key;
+    new_entry->data_size  = size;
+    new_entry->timestamp  = rs->next_timestamp++;
+    new_entry->flags      = RS_ENTRY_VALID | RS_ENTRY_FROZEN
+                           | (is_high_entropy ? RS_ENTRY_HIGH_ENTROPY : 0);
+    memcpy((uint8_t *)new_entry + RS_ENTRY_HEADER_SZ, data, size);
+
+    rs->total_bytes -= old->data_size;      /* before the slot frees it */
+    _rs_remove_slot(rs, oldest_slot);       /* keeps the probe chain intact */
+    /* count is unchanged: one entry left, one enters */
+    uint32_t place = _rs_hash(bond_key, mask);
+    while (rs->entries[place]) place = (place + 1) & mask;
+    rs->entries[place] = new_entry;
     rs->total_bytes += size;
-
+    rs->evictions++;
     return bond_key;
 }
 
@@ -350,7 +418,9 @@ static inline int rs_evict_one(ResidualSpace *rs) {
         ResidualEntry *e = rs->entries[i];
         if (!e || !(e->flags & RS_ENTRY_VALID)) continue;
         if (e->flags & RS_ENTRY_PINNED) continue;
-        if (e->timestamp < oldest_ts) {
+        /* oldest_slot == UINT32_MAX is the "none yet" test: a timestamp that
+           wrapped to UINT32_MAX must still be evictable */
+        if (oldest_slot == UINT32_MAX || e->timestamp < oldest_ts) {
             oldest_ts   = e->timestamp;
             oldest_slot = i;
         }
@@ -358,10 +428,8 @@ static inline int rs_evict_one(ResidualSpace *rs) {
 
     if (oldest_slot == UINT32_MAX) return 0;
 
-    ResidualEntry *old = rs->entries[oldest_slot];
-    rs->total_bytes -= old->data_size;
-    free(old);
-    rs->entries[oldest_slot] = NULL;
+    rs->total_bytes -= rs->entries[oldest_slot]->data_size;
+    _rs_remove_slot(rs, oldest_slot);       /* backward shift, chain intact */
     rs->count--;
     rs->evictions++;
     return 1;
@@ -387,6 +455,7 @@ static inline uint32_t rs_evict_all(ResidualSpace *rs) {
     }
     rs->count -= evicted;
     rs->evictions += evicted;
+    if (evicted) _rs_rebuild(rs);           /* NULL holes would hide the chains */
     return evicted;
 }
 
@@ -433,6 +502,9 @@ static inline int rs_set_pinned(ResidualSpace *rs, uint64_t bond_key, int pinned
  * Does NOT free the data — preserves header for audit trail.
  * Sets RS_ENTRY_TOMBSTONED flag. Entry is logically dead.
  * Returns 1 on success, 0 if bond_key not found or already tombstoned.
+ *
+ * A tombstone is a real state: count drops (it is no longer live) but the
+ * bytes stay counted until the sweep frees them, and probing continues past it.
  */
 static inline int rs_tombstone(ResidualSpace *rs, uint64_t bond_key) {
     if (!rs || !rs->entries || bond_key == RS_BOND_KEY_RESERVED)
@@ -449,6 +521,7 @@ static inline int rs_tombstone(ResidualSpace *rs, uint64_t bond_key) {
                 return 0;  /* already tombstoned */
             e->flags |= RS_ENTRY_TOMBSTONED;
             e->flags &= ~RS_ENTRY_VALID;  /* logically dead */
+            if (rs->count) rs->count--;
             return 1;
         }
         slot = (slot + 1) & mask;
@@ -476,10 +549,10 @@ static inline uint32_t rs_tombstone_sweep(ResidualSpace *rs) {
         rs->total_bytes -= e->data_size;
         free(e);
         rs->entries[i] = NULL;
-        rs->count--;
         swept++;
     }
     rs->evictions += swept;  /* tombstone sweep counts as eviction */
+    if (swept) _rs_rebuild(rs);   /* NULL holes would hide the chains */
     return swept;
 }
 

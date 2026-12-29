@@ -228,7 +228,7 @@ static inline size_t dt_get_size(DRamTileStore *store, const char *name) {
     for (uint32_t i = 0; i < DT_HASH_SLOTS; i++) {
         uint32_t s = (start + i) % DT_HASH_SLOTS;
         const DRamTileHashEntry *en = &store->hash[s];
-        if (en->size == 0 && en->dram_addr == 0) return 0;
+        if (en->size == 0) return 0;
         if (en->size > 0 && (en->dram_addr & ~DT_FLAGS_MASK) == addr)
             return en->size;
     }

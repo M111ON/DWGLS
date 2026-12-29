@@ -690,12 +690,16 @@ static inline int tess_capo_load_range(const TESS_CapoReader *r, uint32_t start,
     if (start + n > r->n_elems) return 0;
     uint8_t *out = (uint8_t *)dst;
     uint32_t eff = tess_capo_eff_slots(r->hdr);
+    /* round162: debug flag hoisted out of the per-element loop. Calling getenv()
+     * per cell cost ~2.4us/cell (probe: 215MB tensor 2562ms -> 26ms without it),
+     * dominating the whole-model bridge load (~113s of 116s in round161). */
+    const int dbg = getenv("TESS_DEBUG_TENSORS") != NULL;
     for (uint32_t i = 0; i < n; i++) {
         uint32_t slot = tess_stride_scatter_in(start + i, eff);
         if (slot >= eff) slot = (start + i) % eff;
         uint32_t src_off = slot * r->cell_size;
         if (src_off + r->cell_size > r->cube_bytes) return 0;
-        if (getenv("TESS_DEBUG_TENSORS") && (i % 4096u) == 0)
+        if (dbg && (i % 4096u) == 0)
             fprintf(stderr, "    [range] i=%u slot=%u src_off=%u dst=%p src=%p\n", i, slot, src_off, (void*)(out + (uint64_t)i * r->cell_size), (void*)(r->cube_data + src_off));
         memcpy(out + (uint64_t)i * r->cell_size, r->cube_data + src_off, r->cell_size);
     }

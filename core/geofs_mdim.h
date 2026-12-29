@@ -93,8 +93,10 @@
 #else
   #include <sys/mman.h>
   #include <sys/stat.h>
+  #include <sys/file.h>
   #include <fcntl.h>
   #include <unistd.h>
+  #include <errno.h>
 #endif
 
 /* ═══════════════ SACRED CONSTANTS ═══════════════ */
@@ -188,6 +190,7 @@
 #define MDIM_ERR_ARG       -8
 #define MDIM_ERR_IO        -9
 #define MDIM_ERR_PROBE     -10  /* probe chain exhausted */
+#define MDIM_ERR_BUSY      -11  /* another writer holds the volume lock */
 
 /* ═══════════════ STRUCTS ═══════════════ */
 
@@ -209,6 +212,7 @@ typedef struct {
     uint8_t *bytes;       /* whole volume (owned or mmap'd) */
     int      is_mapped;
     int      owns_bytes;
+    int      is_locked;   /* holds the volume's writer lock (mmap open) */
     void    *h_file;      /* platform handles */
     void    *h_map;
     /* derived state (rebuilt on open / recover — nothing stored twice) */
@@ -261,15 +265,38 @@ static inline uint8_t *mdim_slot_bytes(MdimVolume *v, uint32_t flat) {
     return &v->bytes[flat * MDIM_SLOT_SZ];
 }
 
-/* ═══════════════ CRC32 (bitwise, no table) ═══════════════ */
+/* ═══════════════ CRC32 (256-entry table, built once) ═══════════════ */
 
-static inline uint32_t mdim_crc32(const uint8_t *p, uint32_t n) {
+/* reference form: bitwise, no table (kept for the self-check test) */
+static inline uint32_t mdim_crc32_bitwise(const uint8_t *p, uint32_t n) {
     uint32_t c = 0xFFFFFFFFu;
     for (uint32_t i = 0; i < n; i++) {
         c ^= p[i];
         for (int b = 0; b < 8; b++)
             c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1u)));
     }
+    return ~c;
+}
+
+/* table form: identical result, one table lookup per byte.
+ * Built lazily into a static array; a header-only lib has no init hook, so
+ * the first call pays 256×8 shifts and every later call is 8× cheaper.
+ * The library is single-threaded per volume, so the lazy fill is safe. */
+static inline uint32_t mdim_crc32(const uint8_t *p, uint32_t n) {
+    static uint32_t table[256];
+    static int ready = 0;
+    if (!ready) {
+        for (uint32_t i = 0; i < 256; i++) {
+            uint32_t c = i;
+            for (int b = 0; b < 8; b++)
+                c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1u)));
+            table[i] = c;
+        }
+        ready = 1;
+    }
+    uint32_t c = 0xFFFFFFFFu;
+    for (uint32_t i = 0; i < n; i++)
+        c = (c >> 8) ^ table[(c ^ p[i]) & 0xFFu];
     return ~c;
 }
 
@@ -724,8 +751,38 @@ static inline int mdim_volume_init(MdimVolume *v, uint8_t *buf) {
     return MDIM_OK;
 }
 
+/* ── writer lock: one process owns a volume at a time ─────────────────
+ * Windows: the handle is opened with share mode 0, so a second open fails
+ * with a sharing violation (reported as MDIM_ERR_BUSY).
+ * POSIX:   flock(LOCK_EX|LOCK_NB) on the volume fd (advisory, same rule).
+ * The lock lives for the whole open: the journal tail, the in-memory bitmap
+ * and the probe state all assume a single writer. Read-only sharing is not
+ * supported yet. */
+static inline int mdim_volume_lock(MdimVolume *v) {
+    if (!v || !v->h_file) return MDIM_ERR_ARG;
+#if defined(_WIN32)
+    v->is_locked = 1;                 /* the exclusive handle IS the lock */
+    return MDIM_OK;
+#else
+    int fd = (int)(intptr_t)v->h_file;
+    if (flock(fd, LOCK_EX | LOCK_NB) != 0)
+        return (errno == EWOULDBLOCK) ? MDIM_ERR_BUSY : MDIM_ERR_IO;
+    v->is_locked = 1;
+    return MDIM_OK;
+#endif
+}
+
+static inline void mdim_volume_unlock(MdimVolume *v) {
+    if (!v || !v->is_locked) return;
+#if !defined(_WIN32)
+    flock((int)(intptr_t)v->h_file, LOCK_UN);
+#endif
+    v->is_locked = 0;
+}
+
 static inline void mdim_volume_free(MdimVolume *v) {
     if (!v) return;
+    mdim_volume_unlock(v);
 #if defined(_WIN32)
     /* UnmapViewOfFile is REQUIRED — closing the mapping handle does not
      * unmap views; a leaked view keeps the file's section alive and locks
@@ -801,7 +858,8 @@ static inline int mdim_volume_mmap_open(const char *path, MdimVolume *v) {
 #if defined(_WIN32)
     HANDLE hf = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, 0, NULL,
                             OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (hf == INVALID_HANDLE_VALUE) return MDIM_ERR_IO;
+    if (hf == INVALID_HANDLE_VALUE)
+        return (GetLastError() == ERROR_SHARING_VIOLATION) ? MDIM_ERR_BUSY : MDIM_ERR_IO;
     if (GetFileSize(hf, NULL) < MDIM_VOL_BYTES) { CloseHandle(hf); return MDIM_ERR_IO; }
     HANDLE hm = CreateFileMappingA(hf, NULL, PAGE_READWRITE, 0, 0, NULL);
     if (!hm) { CloseHandle(hf); return MDIM_ERR_IO; }
@@ -820,6 +878,8 @@ static inline int mdim_volume_mmap_open(const char *path, MdimVolume *v) {
     if (base == MAP_FAILED) { close(fd); return MDIM_ERR_IO; }
     v->h_file = (void *)(intptr_t)fd; v->h_map = base;
 #endif
+    int lrc = mdim_volume_lock(v);
+    if (lrc != MDIM_OK) { mdim_volume_free(v); return lrc; }
     if (memcmp(base, "MDIM", 4) != 0 || mdim_u16(base, MDIM_SUPER_VERSION) != 2) {
         mdim_volume_free(v); return MDIM_ERR_CORRUPT;
     }

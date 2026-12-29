@@ -21,6 +21,8 @@
  * 18  crash stress — 600 random mid-op kills, power-cycle each time
  * 19  torn writes — fail-loud CORRUPT vs benign slack corruption
  * 20  timeline — torn committed frames fail loud on every versioned read
+ * 21  crc32 table == bitwise reference
+ * 22  writer lock — one owner per volume (MDIM_ERR_BUSY)
  * ═══════════════════════════════════════════════════════════════════════════ */
 #include <stdio.h>
 #include <stdlib.h>
@@ -1546,6 +1548,52 @@ static void test_timeline_torn_frames(void) {
     PASS();
 }
 
+/* ── 21 ────────────────────────────────────────────────────────────────── */
+
+static void test_crc_table(void) {
+    TEST("crc32 table == bitwise reference");
+    uint8_t buf[4096];
+    for (int i = 0; i < 4096; i++) buf[i] = (uint8_t)(i * 31 + (i >> 3));
+    for (uint32_t n = 0; n <= 4096; n += 37) {
+        if (mdim_crc32(buf, n) != mdim_crc32_bitwise(buf, n)) { FAIL("crc mismatch"); return; }
+    }
+    if (mdim_crc32(buf, 4096) != mdim_crc32_bitwise(buf, 4096)) { FAIL("crc full"); return; }
+    PASS();
+}
+
+/* ── 22 ────────────────────────────────────────────────────────────────── */
+
+static void test_writer_lock(void) {
+    TEST("writer lock — second open BUSY, open after free OK");
+    MdimVolume v;
+    mdim_volume_init(&v, NULL);
+    uint8_t data[256];
+    for (int i = 0; i < 256; i++) data[i] = (uint8_t)i;
+    int err = MDIM_OK;
+    mdim_summon(&v, "lock.bin", data, sizeof(data), &err);
+    if (err != MDIM_OK) { FAIL("summon"); mdim_volume_free(&v); return; }
+    if (mdim_volume_save(&v, MDIM_TEST_VOL) != MDIM_OK) { FAIL("save"); mdim_volume_free(&v); return; }
+    mdim_volume_free(&v);
+
+    MdimVolume a, b;
+    if (mdim_volume_mmap_open(MDIM_TEST_VOL, &a) != MDIM_OK) { FAIL("first open"); return; }
+    int rc = mdim_volume_mmap_open(MDIM_TEST_VOL, &b);
+    if (rc != MDIM_ERR_BUSY) { FAIL("second open must be MDIM_ERR_BUSY"); mdim_volume_free(&a); return; }
+    mdim_volume_free(&a);
+    if (mdim_volume_mmap_open(MDIM_TEST_VOL, &b) != MDIM_OK) { FAIL("open after free"); return; }
+    /* the data is still readable through the re-opened volume */
+    MdimFile f;
+    uint8_t buf[300];
+    uint32_t actual = 0;
+    if (mdim_open(&b, "lock.bin", &f) != MDIM_OK ||
+        mdim_read(&b, &f, buf, sizeof(buf), &actual) != MDIM_OK ||
+        actual != sizeof(data) || memcmp(buf, data, sizeof(data)) != 0) {
+        FAIL("data after re-open"); mdim_volume_free(&b); return;
+    }
+    mdim_volume_free(&b);
+    PASS();
+}
+
 /* ═══════════════════════════════════════════════════════════════════════════
    MAIN
    ═══════════════════════════════════════════════════════════════════════════ */
@@ -1575,6 +1623,8 @@ int main(void) {
     test_crash_stress();
     test_crash_torn_writes();
     test_timeline_torn_frames();
+    test_crc_table();
+    test_writer_lock();
 
     printf("\n───────────────────────────────────────\n");
     printf("PASS: %d / %d  FAIL: %d\n", tests_passed, tests_passed + tests_failed, tests_failed);
