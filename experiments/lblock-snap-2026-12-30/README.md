@@ -34,6 +34,32 @@ Mutation: flip rotation sign in `decode_dirs` -> claim 2 FAILs
   letter table. Next probe step if wanted: stateless walker whose only
   input per cell is (mask, tag).
 
+## Stateless walker addendum (snap_walk.py, same session)
+
+Walker input per cell = (mask, tag) only; no position table, no map.
+Exit rule searched over `exit = rotCW(apex, a + b*mirror + c*rot)`,
+all 64 coefficient triples brute-forced:
+
+- Depth1 (2x2): exactly **2/64** rules Hamiltonian —
+  (1,1,2) gives the drawing CW order A->D->C->B->A and
+  (2,1,2) gives the CCW mirror A->B->C->D->A. So a tag-only local
+  rule for the 2x2 block exists and is essentially unique (up to chirality).
+- Depth2 (4x4, fine tags = quadrant tag composed with fine tag,
+  dihedral composition; fingerprints verified distinct 16/16):
+  **0/64** rules in this family walk all 16 cells, for both surviving
+  depth1 rules and by direct brute force. Negative result.
+- Heading family (`exit = heading_in rotated by a+b*mirror+c*rot`):
+  depth1 has exactly 1 solution (3,0,0) = always turn CCW, which does
+  not use the tag at all (trivial perimeter rule); depth2: 0/64.
+
+Mutation: flip delta sign in the heading walker -> 1 FAIL, restored green.
+
+Verdict: tag-only stateless walking works at the 2x2 tile level.
+Recursion needs one more ingredient the drawing's quadrant tags alone
+do not provide in this form: a quadrant entry/exit port state (the
+walker must know which port of the quadrant it entered, cf. Hilbert
+tile orientation). That is the next probe step, not yet built.
+
 Prior art: `core/geo_lblock.h` + `geo_lblock_bridge.h` (glb_place) and
 Hilbert4 rot/mirror variants already exist; this probe tests the
 self-locating mask+tag encoding as a probe only (no serve consumer),
