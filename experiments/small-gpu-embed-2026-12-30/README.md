@@ -42,6 +42,28 @@ quantization damage, which is the trust question for precomputed-light storage).
 - Binary signing is 32x lighter but loses ~22% of top-10 — only as a coarse
   prefilter with exact re-rank, never as the final ranking.
 
+## Live embedding test (same session, real model run)
+
+`live_test.py` against a throwaway llama-server
+(`D:\llama\llama-b13532-cuda13.5\llama-server.exe`,
+`D:\llama\multilingual-e5-small-q8_0-fixed.gguf`, --embedding -c 512,
+port 18123; server killed after the test):
+
+- 8 docs embedded live: dim **384**, all row norms = 1.0000.
+- Determinism: same text embedded in a separate request -> cosine
+  **0.999963** (near-identical, not bit-exact on GPU).
+- Topic matching with prefix contract (passage:/query:): **3/3 top1**
+  (bread->#2 cos 0.879, shares->#1 cos 0.859, photosynthesis->#4 cos 0.875).
+- Without prefixes: also 3/3 top1 on this easy, well-separated toy set,
+  cosines similar (0.892/0.874/0.882). Honest bound: this toy set is too
+  easy to expose prefix-contract damage — no degradation claim either way;
+  the contract rule (#8316) still stands for harder sets and index/query
+  pairs that must share one space.
+
+Live-model note: e5-small q8_0 GGUF is ~118 MB class; the stored-vector
+lightness numbers above are for bge 1024d. At 384d, f16 storage is
+768 B/vector (0.77 GB per 1M docs) — the small-card conclusion strengthens.
+
 Caveats: single corpus/encoder (bge 1024d), queries = stored bge_real set,
 no qrel-based relevance judgment; RX 550 Vulkan throughput (tokens/s,
 search latency) must be measured on a box that actually has the card —
