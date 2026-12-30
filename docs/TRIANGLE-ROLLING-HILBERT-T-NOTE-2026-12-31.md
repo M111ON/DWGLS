@@ -155,6 +155,23 @@ Closes the two remaining items from the 3D probe: multi-cell patch
 incidence + folded-CD gear seams. Still open by design: infinite
 patch dilation beyond 1 layer (rule is per-cell local, no blocker).
 
+## Honeycomb layers probe 2026-12-31 (triangle_honeycomb_layers_probe.py, ALL PASS)
+
+BFS dilation across faces (octa<->tetra neighbours by exact reflection
+formulas; apex across octa face = sum(face) - 2*centre):
+depth counts octa/tetra = 1 / 8 / 12 / 48 (depths 0..3).
+- No global zero set in a multi-cell patch: every honeycomb edge lies
+  in some octahedron (census: 120 of 216 patch edges in >=1 patch
+  octa; membership 1x84, 2x36, rest boundary). The zero rule is LOCAL
+  per octahedron: for each octa, every neighbouring tetra's other
+  faces carry exactly one edge of that octa's skeleton (104 adjacent
+  pairs checked), shared face reads 000. Holds at every layer.
+- Cells around central vertex (+2,0,0): 8 tetra + 5 octa present
+  (6th octa at dual-depth 4, outside patch) — tetra count matches the
+  cuboctahedron vertex figure (8 triangular faces) exactly.
+Closes the infinite-dilation item: the rule is per-cell local and
+survives dilation to depth 3 with no drift.
+
 ## Diamond seam / sliding window / Peano tetra walk (owner, 2026-12-31 late)
 
 - Octahedron vertex axes (6 vertices) ARE xyz (the 3 center squares);
