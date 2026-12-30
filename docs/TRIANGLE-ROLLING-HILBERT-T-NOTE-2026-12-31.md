@@ -172,6 +172,28 @@ depth counts octa/tetra = 1 / 8 / 12 / 48 (depths 0..3).
 Closes the infinite-dilation item: the rule is per-cell local and
 survives dilation to depth 3 with no drift.
 
+## Decode-book sections (owner summary, 2026-12-31 night)
+
+One 256-entry book, token spine byte//4 (52 letters + 12 numbers),
+second axis named by section. Two lines of use:
+
+- ANN line: split pools — outer letter pool 52 + inner card pool
+  12x4=48 (identity/fingerprint; inner derived from outer pair,
+  full name 6+24+24=54 symbols, independent 30, per-view use 15).
+  Implemented in seed engine (gen_swarm.py PAIRMODE, commit 27ccb8a):
+  token stage coarse, symbol stage refine.
+- Tensor line: letter x color = 256 byte lookup for model weights
+  (full byte per position; joint pair16 token|symbol|colour form
+  measured lossless round111 when a pair of bytes is coded jointly).
+- Lookbook (decode book) line: card x symbol = 256 — the inner-face
+  reading of the same byte (symbol = second axis on card side,
+  colour = second axis on letter side).
+
+Expansion lever if pools ever run short: add colours on the letter
+side only (4->8->16 colours: 256->512->1024); symbol side stays 4
+(structural). Capacity check: factorial/no-repeat pool use is a
+negligible fraction of P(52,15) ~ 1e25 paths for ~70k items.
+
 ## Diamond seam / sliding window / Peano tetra walk (owner, 2026-12-31 late)
 
 - Octahedron vertex axes (6 vertices) ARE xyz (the 3 center squares);
