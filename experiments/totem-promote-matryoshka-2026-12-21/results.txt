@@ -1,0 +1,26 @@
+docs (5183, 768)  queries-with-qrels 300  dim 768
+
+== totem source: oracle ==
+  baseline (no totem)            recall@10 = 0.7933
+   alpha  mix768  mix256   delta top10 ov top1 eq gear256/768
+  0.0156  0.8099  0.8099 +0.0000    0.993   1.000      0.7933
+  0.0312  0.8316  0.8249 -0.0067    0.985   0.980      0.7933
+  0.0625  0.8866  0.8733 -0.0133    0.969   0.983      0.7933
+  0.1250  0.9317  0.9284 -0.0033    0.943   0.973      0.7933
+  0.2500  0.9970  0.9870 -0.0100    0.898   0.963      0.7933
+  totem energy kept at 256: mean 0.388 p5 0.351 p95 0.422
+
+== totem source: round1 ==
+  baseline (no totem)            recall@10 = 0.7933
+   alpha  mix768  mix256   delta top10 ov top1 eq gear256/768
+  0.0156  0.7933  0.7933 +0.0000    0.993   0.997      0.7933
+  0.0312  0.7933  0.7966 +0.0033    0.982   0.993      0.7933
+  0.0625  0.7959  0.7926 -0.0033    0.970   0.990      0.7933
+  0.1250  0.8059  0.7976 -0.0083    0.952   0.990      0.7933
+  0.2500  0.7993  0.8009 +0.0017    0.910   0.980      0.7933
+  totem energy kept at 256: mean 0.399 p5 0.367 p95 0.436
+
+cost accounting (dot-products per query):
+  mix768: 5183*768 base + 5183*768 totem = 7,961,088
+  mix256: 5183*768 base + 5183*256 totem = 5,307,392 (66.7% of mix768)
+  totem term alone is 3x cheaper; storage is 3x smaller (3072 -> 1024 bytes/totem)
