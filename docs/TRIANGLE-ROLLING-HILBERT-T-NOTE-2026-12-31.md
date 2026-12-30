@@ -131,6 +131,30 @@ Remaining open: infinite honeycomb patch beyond one subdivided tetra
 (same incidence rule per cell), gear-addition seam values on folded
 CD edge in 3D (2D probe E already covers the arithmetic).
 
+## Honeycomb patch probe 2026-12-31 (triangle_honeycomb_patch_probe.py, ALL PASS)
+
+Patch = central octahedron + tetrahedron on every face (8 tetras,
+apexes at (+-2,+-2,+-2) = cube corners, 14 vertices total).
+- Octa skeleton re-derived: 12 edges among octa vertices at dist2==8.
+- Octa faces 8x000; outer tetra faces 24x exactly one 0 (base edge,
+  the octa edge) — same incidence rule, no direction chosen.
+- Around octa edge X-Y in patch: central octa + 2 tetras = 3 of the
+  4 alternating T-O-T-O slots of the infinite honeycomb (4th slot =
+  neighbouring octa outside patch; honest boundary count).
+- Gear seams measured: two tetras NEVER share an apex edge — tetras
+  meet each other only along octa edges (seam sum 0+0); within one
+  tetra, face seams along apex edges sum 1+1=2, along base edges 0.
+  So the 210 seam state lives inside the tetra fold, the 0 seam is
+  exactly the tetra-octa boundary. (First assertion assumed apex
+  seams between tetras; refuted by geometry, corrected.)
+- Surface ring around octa vertex +X: 8 outer faces, single closed
+  cycle through vertex-incident edges (not 6 — patch surface ring at
+  an octa vertex joins 4 tetras x 2 faces).
+
+Closes the two remaining items from the 3D probe: multi-cell patch
+incidence + folded-CD gear seams. Still open by design: infinite
+patch dilation beyond 1 layer (rule is per-cell local, no blocker).
+
 ## Diamond seam / sliding window / Peano tetra walk (owner, 2026-12-31 late)
 
 - Octahedron vertex axes (6 vertices) ARE xyz (the 3 center squares);
