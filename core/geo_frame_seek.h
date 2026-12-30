@@ -125,6 +125,50 @@ static inline uint32_t frame_ptr_tower_next(uint32_t slot)
 }
 #endif
 
+/* ── Pointer lens: breathing scale lives with the pointer (2026-12-31) ─────
+ * Shrink/expand (the breathing lens ratio) is pointer state, not BFS state:
+ * the pointer carries ONE ratio (Q16 fixed point, 65536 = home 1.0) and the
+ * fan24 gear turns it. The two breathing systems are a cancelling pair:
+ * expand = inverse(shrink) — apply shrink then expand and you are home.
+ * fan24 adjusts the lens: a gear event's CRT tooth (dc mod 8, dx mod 3 ->
+ * 0..23 on ring-24) steps the ratio by (24+tooth_signed)/24 per turn;
+ * tooth 0 (home) leaves the lens untouched. Integer-only, no float. */
+typedef struct { uint32_t ratio_q16; } FrameLens;
+
+static inline FrameLens frame_lens_home(void) { FrameLens l; l.ratio_q16 = 65536u; return l; }
+
+static inline uint32_t frame_lens_apply(uint32_t pos, const FrameLens *lens) {
+    return (uint32_t)(((uint64_t)pos * lens->ratio_q16) >> 16);
+}
+
+/* reciprocal lens: the cancelling partner (expand undoes shrink).
+ * Rounded reciprocal; exact cancel on ratios that divide 2^32 (2^k steps)
+ * and on home-aligned positions generally. */
+static inline FrameLens frame_lens_inverse(const FrameLens *lens) {
+    FrameLens inv;
+    if (lens->ratio_q16 == 0u) return frame_lens_home();
+    inv.ratio_q16 = (uint32_t)((((uint64_t)1u << 32) + lens->ratio_q16 / 2u) / lens->ratio_q16);
+    return inv;
+}
+
+/* fan24 tooth from a gear event's CRT pair (dc mod 8, dx mod 3), ring-24 */
+static inline int32_t frame_fan24_tooth(uint8_t dc, uint8_t dx) {
+    for (int32_t t = 0; t < 24; t++)
+        if (t % 8 == dc % 8u && t % 3 == dx % 3u) return t;
+    return 0;
+}
+
+/* one fan24 turn steps the lens ratio; home tooth (0) is a no-op */
+static inline FrameLens frame_lens_fan24_step(const FrameLens *lens, uint8_t dc, uint8_t dx) {
+    FrameLens out = *lens;
+    int32_t tooth = frame_fan24_tooth(dc, dx);
+    int32_t st = tooth > 12 ? tooth - 24 : tooth; /* signed turn -11..+12 */
+    uint64_t num = (uint64_t)lens->ratio_q16 * (uint32_t)(24 + st);
+    out.ratio_q16 = (uint32_t)((num + 12u) / 24u);
+    if (out.ratio_q16 == 0u) out.ratio_q16 = 1u;
+    return out;
+}
+
 static inline uint16_t frame_cpair(uint16_t enc)
 {
     return (uint16_t)((enc + FRAME_CYCLE / 2u) % FRAME_CYCLE);
