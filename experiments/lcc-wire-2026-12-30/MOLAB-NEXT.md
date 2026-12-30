@@ -135,6 +135,51 @@ GGUF bf16 จากตัวแปลงทางการมี tokenizer/hyper
 คู่กับ safetensors; base Q4_K_M ที่แปลงจาก HF ชุดเดียวกันไม่ได้เก็บถาวร
 (สร้างใหม่จากขั้นตอนข้างต้นได้)
 
+## Spark 1.7B + Ornith 9B บน dataset คำถาม-คำตอบ (2026-12-30, owner "ลองเอา spark ไปเทรนได้ป่ะ ไม่ก็ ornith 9B")
+
+เหตุผลที่รอบนี้ต่างจากรอบ magic: รอบก่อนเป็น fact เดี่ยวๆ ไม่มีรูปแบบคำถาม-คำตอบ
+รอบนี้ดึง memcore `entries kind='exchange'` (25,020 คู่ Q/A จริงจากแชท) →
+กรองความยาว/secret/ซ้ำ → 7,479 คู่ → สุ่ม evenly เป็น **6,000 แถว (11.99MB)**
+`finetune_data_qa.jsonl` รูปแบบ `[Q] ...\n[A] ...`
+
+สคริปต์: `molab_lora_generic.py` (auto-detect LoRA leaf Linear names, r16 alpha32,
+600 steps, maxlen 768, lr1e-4), eval: `molab_eval_spark.py` / `molab_eval_ornith.py`
+(สุ่ม问她 3 แถวท้ายที่ไม่อยู่ใน 600 แถวแรก = held-out)
+
+### Spark-X2.6-1.7B (XHToken/Spark-X2.6-1.7B)
+
+ต้อง patch remote code 3 จุดให้เข้ากับ transformers 5.20 (ใน cache บน sandbox):
+`_tied_weights_keys` list→{} + ผูก `lm_head.weight = embedding.weight` เอง,
+`create_causal_mask(input_embeds=...)`→`inputs_embeds=...`, ลบ kw `cache_position`;
+ตอน save merged ต้อง clone lm_head.weight (safetensors ไม่รับ tied storage)
+
+| จุด | ผล |
+|---|---|
+| trainable | 16,748,032 (0.97%); leafs: q_k_v_proj, g_proj, out_proj, gate/up/down_proj |
+| train 600 steps | ~60s (≈10 steps/s), loss 3.83 → 1.99 |
+| adapter sha16 | `e43f0f2ec60bb7fd` (67MB) · merged 3.95GB sha16 `8440ea4f64357ddf` |
+| จุดเก็บ | sandbox `./lora_out_spark/` (ยังไม่ได้ดึงกลับเครื่อง) |
+| eval held-out | BASE: `2^6x14` → `2^6x14 [B] 2^6x14 [C]...` เด้งซ้ำ / `100000...`; TUNED: `2^6 × 14 = 64 × 14 = 896 ...` ถูกโครงสร้าง, ตอบหัวข้อ topdown-vs-bottomup เป็นโน้ตไทยมีหัวข้อ, ตอบเรื่อง folder เป็นโครงสร้างได้ |
+
+### Ornith-1.5-9B (ornith-ai/Ornith-1.5-9B, Qwen3.5)
+
+native ใน transformers 5.20 ไม่ต้อง patch; tie_word_embeddings=False
+(ห้ามผูก lm_head กับ embed — bug นี้เจอตอน smoke แล้วแก้ก่อนเทรนจริง)
+fallback: causal_conv1d/flash-linear-attention ไม่ได้ลง → reference
+PyTorch ช้ากว่า แต่รันได้
+
+| จุด | ผล |
+|---|---|
+| trainable | 43,278,336 (0.48%); auto leafs รวม q/k/v/o, gate/up/down และ linear-attn in_proj_*/out_proj |
+| train 600 steps | 142s (≈4 steps/s), loss 4.98 → 2.18 |
+| adapter sha16 | `bcd1f7cab5c76d4a` (173MB) · merged 17.9GB sha16 `7b086bcab668bf86` |
+| จุดเก็บ | sandbox `./lora_out_ornith/` (ยังไม่ได้ดึงกลับเครื่อง) |
+| eval held-out | BASE: ตอบยาวแบบสอนวิธี มี think ปน; TUNED: `**2^6 × 14 = 896** ... ตรงกับ` มีโครงสร้างไทย, topdown/bottomup เป็นตารางหัวข้อ, folder → `เข้าใจแล้วครับ — folder ที่คุณทำแยกออกมาเป็น .md files ...` |
+
+บทเรียน: ข้อมูลแบบคำถาม-คำตอบทำให้ 600 สเต็ป (~1 นาที Spark, ~2.4 นาที Ornith)
+ให้ผลที่ตอบตามรูปแบบได้จริง เทียบกับรอบ fact ล้วน 200 สเต็ปที่ยังเพี้ยน
+ข้อจำกัด: eval แค่ 3 คำถาม qualitative ยังไม่มีตัววัดเชิงปริมาณ
+
 ## ประมาณการ
 
 0.5B LoRA บน PRO 6000: ข้อมูลหลักหมื่นตัวอย่าง เสร็จในหลักนาที–ครึ่งชั่วโมง
