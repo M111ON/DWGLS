@@ -257,6 +257,37 @@ Ornith merged ดีขึ้น 2/3 ข้อและเลิก `<think>` �
 ต่างจาก eval บน Molab (bf16, transformers) ตรง Ornith merged รอบนั้นตอบ
 folder ได้ดี — ที่นี่เป็น Q4_K_M + raw mode + ngl24 บนเครื่องนี้.
 
+### Retrain v2 (EOS + balancing, 3000 steps) — ผลผสม, Ornith v2 ใช้ตรงๆ ไม่ได้
+
+เปลี่ยนจาก v1: dataset `make_dataset_v2.py` (กันชุดสอบ generation 12 ข้อ +
+PPL reserve 270 แถวไว้ก่อนเทรน, ลดแถวธีม 144/20736 เหลือ 1/3, เพิ่มน้ำหนัก
+คำถามสั้น x2, pool 7,449) + `molab_lora_generic_v2.py` (append EOS ทุกแถว)
+เทรน Molab 3,000 steps ทั้งคู่ (Spark ~5 นาที, Ornith ~12 นาที), adapter อัป
+Drive จาก sandbox ตรง (sha ตรงต้นฉบับ: spark `1ce362df9158098f`,
+ornith `044022f05b911f4e`) → merge 168/248 tensors missing=0 →
+Q4_K_M เก็บ `G:/My Drive/molab-lora-qa/*_v2.gguf`.
+
+วัด generation ชุดสอบ 12 ข้อเดียวกัน (raw temp0, `gen_eval_v2.py`):
+
+| โมเดล | keyword recall | ไทย % | dup-line | หมายเหตุ |
+|---|---|---|---|---|
+| Spark v1 | 0.064 | 0.161 | 0.203 | |
+| Spark v2 | 0.050 | 0.204 | **0.056** | วนซ้ำลดเยอะ, recall ต่ำลงนิด, บางข้อตอบหลุดธีม (5999) |
+| Ornith v1 | 0.084 | 0.153 | 0.177 | ไม่มีเคสพังสนิท |
+| Ornith v2 | 0.087 | 0.103 | 0.000* | *ตัวเลขสวยหลอก: **6/12 ข้อพังเป็น `5555…` loop** โทเค็นเดียว (dup-line วัดไม่จับ loop แบบบรรทัดเดียว) |
+
+PPL (ชุด reserve v2): Spark v1 8.99 → v2 **8.28** held-out (ลงอีก),
+train 7.39. Ornith ไม่ได้วัด PPL ซ้ำ (generation เป็นgateแล้วตก).
+
+เจาะเคส `555` ของ Ornith v2 (ข้อ 5999): temp 0.7 ก็ยัง `555` (โทเค็นแรกเด่นเกือบ 1.0)
+แต่ repeat-penalty 1.3/temp0 หลุดทันทีและตอบตรงเรื่อง + เห็น `[end of text]`
+แปลว่า EOS เรียนสำเร็จ แต่แจกแจงโทเค็นแรกพังเป็นจุดๆ — สงสัย overtrain
+3,000 steps (v1 600 steps ไม่มีเคสนี้) มากกว่า EOS เป็นพิษ.
+
+**คำแนะนำ:** default ใช้ v1 ทั้งคู่เหมือนเดิม; Spark v2 ใช้แทนได้ถ้าเน้นลดวนซ้ำ;
+Ornith v2 = experimental ต้องเปิด repeat-penalty ≥1.15 เสมอ. รอบหน้าแก้ที่
+Ornith: ลด steps (1,200–1,500) หรือ lr ลง, แล้ววัด gen12 ซ้ำแบบเดิมเป็น gate.
+
 ### LoRA target audit (ข้อ c, 2026-12-30): สะอาดแล้ว ไม่ต้องเก็บ
 
 อ่าน header ของ adapter ทั้งคู่ตรงๆ (496 / 336 tensors): **vision-ish keys = 0
