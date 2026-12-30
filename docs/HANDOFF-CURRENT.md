@@ -3,12 +3,60 @@
 > Fixed entry point for any session / any platform. Overwrite at the end of each session.
 > Do NOT search the repo to find state — this file IS the state. Read only the links you need.
 
-updated: 2026-12-12  ·  repo: I:\DWGLS-native-fs  ·  branch: feat/geo-native-fs  ·  HEAD: 7a7f065 (+ the commit of this session, local, not pushed)
+updated: 2026-12-30  ·  repo: I:\DWGLS-native-fs  ·  branch: feat/geo-native-fs  ·  HEAD: 008e340 (+ session commits, pushed)
 <!-- claims:start -->
 ## Session claims (parallel agents) — a claim only blocks its own task
 | agent | claimed (UTC) | ttl h | task |
 |---|---|---|---|
 <!-- claims:end -->
+
+## Session 2026-12-30 (LCC trace · L-Block snap/AD · triangle-field spec)
+
+**State in one line:** LCC index addressing upgraded + cross-representation trace measured;
+L-Block snap walker proven at 2x2 only (depth2 recursion negative, missing port state);
+AD seam alone proven to orient a block (8/8, depth1+2 descriptors); owner triangle/octa
+rolling spec collected but not yet implemented. Record: `docs/LBLOCK-SNAP-2026-12-30.md`.
+
+Done (commits, all pushed):
+- `a0a55a1` LCC: `core/tess_lettercube.h` additive index API (`LCKey`, full inner 0..863),
+  test_lettercube 21/21 (mutation-checked) into GEO_FAST; bf16↔Q trace corr
+  0.99998/0.99981/0.99890, quant error per-type not per-pair, FT touch per tensor.
+- `2ff9ca3` snap probe: 2x2 one-hot self-location + mirror/rot tag direction decode,
+  quadtree blind decode to 8x8, 0 collisions.
+- `76df671` stateless walker: exactly 2/64 rules Hamiltonian at 2x2
+  ((1,1,2) CW = drawing order); 0/64 at depth2 in both rule families (honest negative).
+- `93eae86` AD probe: exactly one missing seam per block; (offset, axis, entry->exit)
+  descriptor bijects over 8 orientations at depth1 and depth2; rule decoder recovers (mirror,rot).
+- `9766358` session record doc; `cde1c1d` gitignore lcc-wire models (~2.9GB);
+  `008e340` prior-art gate + claims (rules/AGENTS/handoff.py, other workstream, verified by use).
+
+Owner spec collected (NOT yet tested/implemented): triangle field = octa core + tetra
+faces, rolling walk, 0 = face contacting octa (orientation, not step count); walking
+states exactly two 1s (110/101/011), 111/000 reserved front-back/top-bottom axis markers,
+gear addition (210/102) an open question; field skeleton = 3 octahedra, xyz squares,
+8x3=24 per axis, numbers 3/4 usable everywhere; two worlds +/- must balance (x2=48,
+nothing vanishes — moved, not deleted); **no zero** — 0 must gain offset/delta or
+infinite loop (already `.agents/rules.md:66`); 0..1 reserved (memory #7808; source file
+on I: not verifiable from this box) for micro/nano scale + int/decimal slice split.
+Peano record (square) differs: 4-point U-turn motif cutting Hilbert every 3 points
+(`core/isometric_map.h:114`); owner triangle rolling is a separate variant.
+Scope guards: AD two-gear system is 2D-plane only, from >4x4 fields (2x2/4x4 are
+hand-defined base cases [owner]); Hilbert 3D is a separate branch, not mixable.
+
+Next actions:
+1. Port-typed depth2 walk: feed coarse-AD descriptor as quadrant entry state into
+   `experiments/lblock-snap-2026-12-30/snap_walk.py` recursion; retest 4x4/8x8.
+2. Triangle rolling probe (experiments/ first, wiring gate): two-1s states +
+   111/000 axis markers; test gear-addition hypothesis before any core promotion.
+3. Runtime activation tap only if a divergence hunt needs it (weights registry
+   localizes suspects; it cannot give per-token causality).
+
+Gotchas:
+- `experiments/lcc-wire-2026-12-30/safetensors_diff.py` has an UNCOMMITTED pure-python
+  numpy-fallback edit (not this session's): syntax OK but `to_f32` still calls numpy
+  directly — fallback unverified, do not commit as-is.
+- Untracked scratch from other sessions (`.agents/ts.py`, `probes/`, bench results,
+  `.agents/skills/`) left untouched per history rule.
 
 ## Session 2026-12-12 (beam reverse · sparse codec · structure talks)
 
