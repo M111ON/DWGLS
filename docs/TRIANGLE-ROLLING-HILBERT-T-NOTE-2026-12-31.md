@@ -153,3 +153,17 @@ CD edge in 3D (2D probe E already covers the arithmetic).
   Recorded distinction (HANDOFF-CURRENT): square Peano = 4-point U-turn
   motif cutting Hilbert every 3 points (core/isometric_map.h:114);
   triangle rolling is the separate variant of the same idea.
+
+## Isometric promotion + hourglass offset + Metatron skeleton (owner image, 2026-12-31)
+
+- The same pattern promotes across geometries: 3 rhombus sets
+  (red/green/blue, the diamond pair of triangles) meet at the center
+  point and read as the 3 visible faces of an ISOMETRIC CUBE; their
+  union outline is a hexagon. Square<->triangle is a view change of
+  one rhombus cell, not a rebuild.
+- Six outer vector pairs around the hexagon are OFFSET pairs
+  (hourglass push/pull): each pair is the +/- antipode offset pushed
+  across the seam — sliding-window motion, register unchanged.
+- The overlapping-circles lattice underneath carries the Metatron's
+  cube skeleton: circles at triangular-lattice points with connecting
+  lines expose the platonic nesting (tetra/octa/cube) in one figure.
