@@ -50,6 +50,36 @@ python safetensors_diff.py <base.safetensors> lora_out/merged/model.safetensors
 (`core/tess_lettercube.h` LCKey, consumer ใน `tools/geo_cube_serve.c`
 โหมด `GEO_LCC_TAG=1` วัดแล้วที่ 290 tensors)
 
+## ผลรันจริง 2026-12-30 (Molab, self-paired notebook `mytest`, RTX PRO 6000)
+
+เชื่อมเองสำเร็จ: เปิดแท็บ Molab ที่มีอยู่ → Pair an agent (OpenCode tab)
+→ Copy token → `marimo pair execute` ไฟล์ส่งผ่าน gzip+base64 เป็นไฟล์โค้ด
+ (ห้ามส่งผ่าน stdin pipe ของ PowerShell — เพี้ยน; ใช้ `--file <path>` แทน)
+
+- env: py3.13.11, torch 2.11.0+cu130, transformers มีอยู่แล้ว, peft ติดตั้งใน sandbox (rc=0)
+- self-test ผ่านก่อนเทรนจริง (adapter 35.2MB + merged 988MB เซฟสำเร็จ;
+  "failed" ตอน self-test คือ SystemExit(0) ของสคริปต์ใน kernel เท่านั้น)
+- เทรนจริง: dataset 3,027 แถว, steps=200, loss step20 4.19 → step200 3.78
+  (batch ทีละตัวอย่าง loss ผันตามปกติ), trainable 8,798,208 (1.75%)
+- ไฟล์ผล: `lora_out/adapter_model.safetensors` sha256[:16]=`eb59f7ff152864ff`,
+  `lora_out/merged/model.safetensors` 988,097,824B sha256[:16]=`52065d58b8b1bb19`
+  (ไฟล์อยู่บน sandbox ของ notebook — sandbox หมดอายุหลัง idle 90 นาที
+  ถ้าต้องการเก็บถาวรให้ดาวน์โหลดกลับเครื่องก่อนหมดอายุ)
+
+### Touch-map (merged vs base bf16, `safetensors_diff.py` บน Molab)
+
+| จุดตรวจ | ผล |
+|---|---|
+| tensors ตรงกัน | 290/290 common, ไม่ขาดไม่เกิน |
+| ธาตุที่เปลี่ยนทั้งโมเดล | 287,098,296 / 494,032,768 = **58.11%** |
+| attn (q/k/v/o) | เปลี่ยน 84.15% ของธาตุ, ขนาดขยับเล็ก (max\|d\| ~0.0018) |
+| ffn (gate/up/down) | เปลี่ยน 79.68% |
+| other (embed/norms/biases) | **0.00% เป๊ะ** — LoRA ไม่แตะตามที่ตั้งเป้า |
+| เปลี่ยนสุดราย tensor | v_proj/o_proj ชั้นต้นๆ ~89–92% |
+
+อ่านแผนที่: ชุดที่เปลี่ยนตรงเป๊ะกับ target_modules ของ LoRA —
+"แจกแจงโมเดลที่ finetune มา" ทำได้จริงด้วย diff ชุดนี้ก่อนเอาเข้า container
+
 ## ประมาณการ
 
 0.5B LoRA บน PRO 6000: ข้อมูลหลักหมื่นตัวอย่าง เสร็จในหลักนาที–ครึ่งชั่วโมง

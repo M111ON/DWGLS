@@ -73,6 +73,9 @@ def main():
         if 'text' in r: texts.append(r['text'])
         elif 'messages' in r:
             texts.append('\n'.join(m.get('content','') for m in r['messages']))
+    import random
+    random.Random(42).shuffle(texts)
+    print(f"shuffled texts={len(texts)} first_len={len(texts[0]) if texts else 0}")
     opt = torch.optim.AdamW(model.parameters(), lr=1e-4)
     model.train()
     step = 0
