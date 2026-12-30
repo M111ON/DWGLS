@@ -35,8 +35,8 @@
 #include "geo_voronoi_mask.h"
 #include "kis_codec_v6.h"   /* single owner of the stride-37 claim (v6_slot) */
 #ifdef TESS_USE_GEO_JUMP
-#define GEO_JUMP_INLINE
-#include "../sid/geo_jump.h" /* wired 2026-12-31: full-field scatter routes via geo_jump(JUMP_MOD,37); scaled fields (eff<20736) keep the explicit modulus below because geo_jump mods fixed GEO_FULL */
+#define FRAME_USE_GEO_JUMP
+#include "geo_frame_seek.h" /* pointer owns geo_jump (2026-12-31): container asks frame_ptr_slot(), never geo_jump directly; scaled fields (eff<20736) keep the explicit modulus below */
 #endif
 
 /* Forward declarations for llama-provided helpers (defined by the linked
@@ -273,7 +273,7 @@ static inline uint32_t tess_resolve_octant(uint32_t slot, uint8_t octant,
 
 static inline uint32_t tess_stride_scatter(uint32_t weight_idx) {
 #ifdef TESS_USE_GEO_JUMP
-    return geo_jump(weight_idx, JUMP_MOD, V6_STRIDE); /* == v6_slot: (i*37)%20736, round162 byte-identical */
+    return frame_ptr_slot(weight_idx); /* via pointer (geo_frame_seek) -> geo_jump(JUMP_MOD,37) == v6_slot, round162 byte-identical */
 #else
     return v6_slot(weight_idx);
 #endif

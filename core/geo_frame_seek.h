@@ -73,6 +73,32 @@ static inline DualFrame frame_seek(uint32_t t)
     return frame_at(frame_enc(t));
 }
 
+/* ── Pointer-side geo_jump (wired 2026-12-31) ───────────────────────────────
+ * geo_jump belongs to the pointer, not to each container: the pointer walk
+ * (this header, stride-37 king) is the ONE call site; containers ask the
+ * pointer for a placement slot instead of calling geo_jump themselves.
+ * frame_ptr_slot(i) = (i*37) % 20736 on the full field — same placement
+ * formula as frame_enc but on the 20736 field, NOT the 1440 frame cycle.
+ * With FRAME_USE_GEO_JUMP the slot comes from geo_jump(JUMP_MOD,37)
+ * (vendored sid copy); without it, the explicit formula. Byte-identical. */
+#define FRAME_FIELD_SLOTS 20736u /* == GEO_FULL == V6_SLOTS */
+#ifdef FRAME_USE_GEO_JUMP
+#define GEO_JUMP_INLINE
+#include "../sid/geo_jump.h"
+static inline uint32_t frame_ptr_geo_slot(uint32_t i)
+{
+    return geo_jump(i, JUMP_MOD, FRAME_STRIDE);
+}
+#endif
+static inline uint32_t frame_ptr_slot(uint32_t i)
+{
+#ifdef FRAME_USE_GEO_JUMP
+    return frame_ptr_geo_slot(i);
+#else
+    return (i * FRAME_STRIDE) % FRAME_FIELD_SLOTS;
+#endif
+}
+
 static inline uint16_t frame_cpair(uint16_t enc)
 {
     return (uint16_t)((enc + FRAME_CYCLE / 2u) % FRAME_CYCLE);
