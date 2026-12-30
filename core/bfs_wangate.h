@@ -9,6 +9,7 @@
 #define BFS_WANGATE_H
 
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 #include "breathing_fs.h"
 #include "lc_tantrix.h"
@@ -74,6 +75,37 @@ static inline int bwt_verify(const BreathingFS *fs, const BWTape *t, const char 
         prev = t->tiles[bi];
         prev_exit = tantrix_exit(t->tiles[bi]);
     }
+    return 0;
+}
+
+/* ── tape persistence (2026-12-31): tape travels BESIDE the image file ──────
+ * Layout: magic "BWT1" + tiles[144] + has[144] = 292 bytes. Save after seal,
+ * load before verify in another process: the chain checks the same way
+ * across restarts. Missing/bad file -> -1; caller falls back explicitly. */
+#define BWT_TAPE_MAGIC 0x31545742u /* "BWT1" */
+
+static inline int bwt_tape_save(const BWTape *t, const char *path) {
+    if (!t || !path) return -1;
+    FILE *f = fopen(path, "wb");
+    if (!f) return -1;
+    uint32_t magic = BWT_TAPE_MAGIC;
+    int ok = fwrite(&magic, sizeof(magic), 1, f) == 1
+          && fwrite(t->tiles, 1, BWT_N, f) == BWT_N
+          && fwrite(t->has, 1, BWT_N, f) == BWT_N;
+    fclose(f);
+    return ok ? 0 : -1;
+}
+
+static inline int bwt_tape_load(BWTape *t, const char *path) {
+    if (!t || !path) return -1;
+    FILE *f = fopen(path, "rb");
+    if (!f) return -1;
+    uint32_t magic = 0;
+    int ok = fread(&magic, sizeof(magic), 1, f) == 1 && magic == BWT_TAPE_MAGIC
+          && fread(t->tiles, 1, BWT_N, f) == BWT_N
+          && fread(t->has, 1, BWT_N, f) == BWT_N;
+    fclose(f);
+    if (!ok) { memset(t, 0, sizeof(*t)); return -1; }
     return 0;
 }
 
