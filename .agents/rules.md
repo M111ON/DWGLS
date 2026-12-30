@@ -2,6 +2,43 @@
 
 Read this file fully before doing ANY work. No exceptions, no matter how small your context is.
 
+## Prior-art gate — search before you build (2026-12-09)
+
+The other failure mode is rebuilding what already exists: the same idea under a new name, then a
+third version next month. Before writing any new header / tool / test / experiment:
+
+1. **Ask the graph** — `graft ask "<what you want to do>"` and `graft grep "<symbol or name>"`.
+   If a node already exists, read its card before writing anything.
+2. **Check history** — `git log --oneline --all -- <area>` and `git log -S"<symbol>"`. A reverted or
+   abandoned attempt is a recorded answer, not a blank slate: read why it stopped
+   (`deprecated/`, `docs/HANDOFF-*.md`, `.trail/learnings/`).
+3. **Check the record** — `docs/HANDOFF-CURRENT.md`, `.trail/learnings/`, board cards,
+   `ARCHITECTURE.md` / `STRUCTURE.md`.
+4. **Write a one-line verdict** in your plan or handoff: `exists` / `close-but-different (how)` /
+   `new`, with evidence (file:line or commit). No verdict → no implementation.
+5. If `close-but-different`, **extend or generalize the existing one**. A second parallel
+   implementation must say in the verdict why the first cannot be extended.
+
+A five-minute search beats a week of duplicated work.
+
+## Parallel sessions — claims, not a global stop (2026-12-09)
+
+Several agents may work in one repo at the same time. Two claim systems already exist and are
+**primary**: the taskboard (`POST /task/update {action:"claim"}` sets owner + in_progress,
+`GET /holds` lists holders, others stay read-only) and the cloud-memory workspace lease
+(`ws_claim` / `ws_release` / `ws_heartbeat`, stale after 15 min). The claim table in
+`docs/HANDOFF-CURRENT.md` is only the **offline fallback** when neither server is reachable:
+
+- Claim when you start: `python tools/handoff.py --claim --task "<one line>"` (`--ttl <hours>`,
+  default 6; `--handoff <file>` for another repo such as `I:\tools`).
+- A claim reserves only **its own task/area**. Another agent's claim is NOT a reason to stop: pick
+  non-overlapping work or coordinate on the taskboard (`http://127.0.0.1:8390/task/ui`).
+- A claim past its TTL is stale: ignore it (the script drops it on the next claim).
+- Release when done: `python tools/handoff.py --release`; inspect with `--claims`.
+- When you overwrite HANDOFF-CURRENT.md at session end, keep the claims block and write state below it.
+- Different repos/folders never collide through this file. Shared things to watch: the same git
+  repo/worktree (commits, branch), ports, build output, model files, and the board.
+
 ## Wiring gate — before implementing anything (2026-12-07)
 
 The failure mode of this repo is not missing code, it is **proven code with no consumer**.

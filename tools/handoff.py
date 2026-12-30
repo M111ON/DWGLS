@@ -24,8 +24,9 @@ import json
 import os
 import subprocess
 import sys
+import time
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 WORKER_URL = "https://cloud-memory-worker.aexid03.workers.dev"
 DEFAULT_PROJ = "DWGLS-native-fs"
@@ -108,6 +109,145 @@ def verify(key, term):
         print(f"         {h.get('score', 0):.3f}  {h.get('source_file')}: {h.get('text', '')[:90]}")
 
 
+# --- parallel-session claims -------------------------------------------------
+# A claim is a row in HANDOFF-CURRENT.md between the markers below. It only
+# reserves its own task/area: another agent's claim is NOT a reason to stop.
+CLAIM_START = "<!-- claims:start -->"
+CLAIM_END = "<!-- claims:end -->"
+
+
+def default_handoff_path():
+    for p in (os.path.join("docs", "HANDOFF-CURRENT.md"), "HANDOFF-CURRENT.md"):
+        if os.path.isfile(p):
+            return p
+    return os.path.join("docs", "HANDOFF-CURRENT.md")
+
+
+def default_agent():
+    a = os.environ.get("AGENT_NAME", "").strip()
+    if a:
+        return a
+    sid = os.environ.get("OPENCODE_SESSION_ID", "") or os.environ.get("OPENBOT_SESSION_ID", "")
+    return "opencode-" + (sid[-8:] if sid else "unknown")
+
+
+def _lock(path, timeout=10.0):
+    lock = path + ".lock"
+    deadline = time.time() + timeout
+    while True:
+        try:
+            return os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY), lock
+        except FileExistsError:
+            if time.time() > deadline:
+                raise RuntimeError(f"claim lock busy: {lock}")
+            time.sleep(0.1)
+
+
+def _unlock(fd, lock):
+    os.close(fd)
+    try:
+        os.remove(lock)
+    except OSError:
+        pass
+
+
+def _expiry(row):
+    try:
+        t = datetime.fromisoformat(row[1].replace("Z", "+00:00"))
+        return t + timedelta(hours=float(row[2]))
+    except (ValueError, IndexError):
+        return datetime.min.replace(tzinfo=timezone.utc)
+
+
+def _read_claims(path):
+    if not os.path.isfile(path):
+        return []
+    text = open(path, encoding="utf-8").read()
+    if CLAIM_START not in text or CLAIM_END not in text:
+        return []
+    block = text.split(CLAIM_START, 1)[1].split(CLAIM_END, 1)[0]
+    rows = []
+    for line in block.splitlines():
+        line = line.strip()
+        if not line.startswith("|") or set(line) <= set("|-: "):
+            continue
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        if len(cells) < 4 or cells[0].lower() == "agent":
+            continue
+        rows.append(cells[:4])
+    return rows
+
+
+def _render_claims(rows):
+    out = [CLAIM_START,
+           "## Session claims (parallel agents) — a claim only blocks its own task",
+           "| agent | claimed (UTC) | ttl h | task |",
+           "|---|---|---|---|"]
+    for r in rows:
+        out.append("| " + " | ".join(r) + " |")
+    out.append(CLAIM_END)
+    return "\n".join(out)
+
+
+def _write_claims(path, rows):
+    d = os.path.dirname(path)
+    if d:
+        os.makedirs(d, exist_ok=True)
+    text = open(path, encoding="utf-8").read() if os.path.isfile(path) else "# HANDOFF-CURRENT\n"
+    block = _render_claims(rows)
+    if CLAIM_START in text and CLAIM_END in text:
+        text = text.split(CLAIM_START, 1)[0] + block + text.split(CLAIM_END, 1)[1]
+    else:
+        text = text.rstrip() + "\n\n" + block + "\n"
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def cmd_claims(path):
+    rows = _read_claims(path)
+    if not rows:
+        print(f"[claims] none ({path})")
+        return
+    now = datetime.now(timezone.utc)
+    for r in rows:
+        exp = _expiry(r)
+        state = "ACTIVE" if exp > now else "STALE "
+        print(f"[claims] {state} {r[0]:28} exp {exp:%Y-%m-%d %H:%M}Z  {r[3]}")
+
+
+def cmd_claim(path, agent, task, ttl):
+    fd, lock = _lock(path)
+    try:
+        now = datetime.now(timezone.utc)
+        keep = []
+        for r in _read_claims(path):
+            if r[0] == agent:
+                continue
+            if _expiry(r) > now:
+                keep.append(r)
+            else:
+                print(f"[claims] dropped stale: {r[0]} ({r[3]})")
+        keep.append([agent, now.strftime("%Y-%m-%dT%H:%M:%SZ"), f"{ttl:g}", task or "-"])
+        _write_claims(path, keep)
+    finally:
+        _unlock(fd, lock)
+    print(f"[claims] claimed by {agent} (ttl {ttl:g}h) in {path}")
+    cmd_claims(path)
+
+
+def cmd_release(path, agent):
+    fd, lock = _lock(path)
+    try:
+        keep = [r for r in _read_claims(path) if r[0] != agent]
+        _write_claims(path, keep)
+    finally:
+        _unlock(fd, lock)
+    print(f"[claims] released {agent} in {path}")
+    cmd_claims(path)
+
+
 def main():
     ap = argparse.ArgumentParser(description="cross-session/cross-platform handoff")
     ap.add_argument("--summary", default="", help="handoff summary text")
@@ -116,7 +256,26 @@ def main():
     ap.add_argument("--cloud-only", action="store_true")
     ap.add_argument("--vault-only", action="store_true")
     ap.add_argument("--no-verify", action="store_true")
+    ap.add_argument("--claim", action="store_true", help="claim this workspace in HANDOFF-CURRENT.md")
+    ap.add_argument("--release", action="store_true", help="release your claim")
+    ap.add_argument("--claims", action="store_true", help="show active/stale claims")
+    ap.add_argument("--handoff", default=None, help="HANDOFF-CURRENT.md path (default: docs/HANDOFF-CURRENT.md)")
+    ap.add_argument("--agent", default=None, help="agent name (default: env AGENT_NAME or opencode-<session tail>)")
+    ap.add_argument("--task", default="", help="one-line task for the claim")
+    ap.add_argument("--ttl", type=float, default=6.0, help="claim lifetime in hours (default 6)")
     args = ap.parse_args()
+
+    if args.claim or args.release or args.claims:
+        path = args.handoff or default_handoff_path()
+        if args.claims:
+            cmd_claims(path)
+            return
+        agent = args.agent or default_agent()
+        if args.release:
+            cmd_release(path, agent)
+        else:
+            cmd_claim(path, agent, args.task, args.ttl)
+        return
 
     summary = args.summary
     if args.file:

@@ -7,8 +7,9 @@
 
 ## Mandatory (all apps, all sizes — no exceptions)
 - Read `.agents/rules.md` IN FULL before doing any work. Prohibitions there override everything else.
+- **Prior-art gate — before implementing anything:** search first (`graft ask` / `graft grep`, `git log -S`, `docs/HANDOFF-CURRENT.md`, `.trail/learnings/`, board) and write a one-line verdict `exists` / `close-but-different (how)` / `new` with evidence. If close, extend the existing one instead of building a parallel version. Full rule: `.agents/rules.md` § Prior-art gate.
 - **Wiring gate — before implementing anything:** check `docs/WIRING-CHECKLIST-2026-12-07.md` + board card `task-t2f01ba0c` (WIRE-0) first; if the thing exists as an island, **wire it** instead of rebuilding; **name the consumer before writing** (no consumer = probe → `experiments/`, never `core/`). Order: wire > promote > new. Applies to `I:\tools` too.
-- **Session start: read `docs/HANDOFF-CURRENT.md` first** — it is the fixed state entry point (do not search for state). **Session end: overwrite it** (state / done / next action / gotchas). Works across sessions and platforms; no MCP needed.
+- **Session start: read `docs/HANDOFF-CURRENT.md` first** — it is the fixed state entry point (do not search for state). **Session end: overwrite it** (state / done / next action / gotchas). Works across sessions and platforms; no MCP needed. While working, claim your task (taskboard `action:"claim"` is primary; offline fallback `python tools/handoff.py --claim --task "..."`, TTL 6h default, `--release` at the end); another agent's claim never means stop (`.agents/rules.md` § Parallel sessions).
 
 ## Tools 
 -suggest try using "graft grep <query>" instead of grep and "graft ask <query>" 
@@ -43,7 +44,7 @@
 
 ## Shared core (so every app agrees)
 - MAP not COMPRESS — coordinate = address. 20736 = one cell. ★ 6ico/144 protagonist.
-- Working dirs: `I:\DWGLS-native-fs`, `I:\model`, `F:\model`, `I:\llama`. English/Thai only.
+- Working dirs: `D:\DWGLS-native-fs`, `D:\model`, 'D\llama`. English/Thai only.
 
 ##suggestion
 
