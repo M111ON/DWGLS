@@ -102,7 +102,7 @@ function drawDice() {
       const ctrPt0 = P(2, 2, 2);
       let dx = c0[0] - ctrPt0[0], dy = c0[1] - ctrPt0[1];
       const len = Math.hypot(dx, dy) || 1;
-      c = [c0[0] + dx / len * 18, c0[1] + dy / len * 18];
+      c = [c0[0] + dx / len * 8, c0[1] + dy / len * 8];
     }
     svg += `<polygon points="${quad(pts)}" fill="${fill}" stroke="#333" stroke-width="1.2" opacity="0.92"/>` +
            `<text x="${c[0]}" y="${c[1] + 4}" text-anchor="middle" font-size="12" font-weight="bold" fill="#111">${label}</text>`;
@@ -124,8 +124,8 @@ function drawDice() {
     const fc = faceCtr[ch];
     let dx = fc[0] - ctrPt[0], dy = fc[1] - ctrPt[1];
     const len = Math.hypot(dx, dy) || 1; dx /= len; dy /= len;
-    const lx = ctrPt[0] + dx * 19, ly = ctrPt[1] + dy * 19;
-    svg += `<text x="${lx.toFixed(1)}" y="${(ly + 6).toFixed(1)}" text-anchor="middle" font-size="16" font-weight="bold" fill="#ff6b5e" style="paint-order:stroke;stroke:#0b1220;stroke-width:4">${ch}</text>`;
+    const lx = ctrPt[0] + dx * 11, ly = ctrPt[1] + dy * 11;
+    svg += `<text x="${lx.toFixed(1)}" y="${(ly + 5).toFixed(1)}" text-anchor="middle" font-size="13" font-weight="bold" fill="#ff6b5e" style="paint-order:stroke;stroke:#0b1220;stroke-width:3.5">${ch}</text>`;
   }
   svg += '</svg>';
   box.innerHTML = svg;
