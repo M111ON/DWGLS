@@ -91,6 +91,9 @@ experiments/octfold-8fold-2026-10-14/evidence/
 experiments/apex-hidden-2026-09-29/*.f32
 experiments/apex-hidden-2026-09-29/*.npy
 
+# lcc-wire experiment: downloaded base/FT models (~2.9 GB, regenerable) — never commit
+experiments/lcc-wire-2026-12-30/models/
+
 # graft's local graph cache — regenerable, not committed (run `graft build`).
 /graft/
 .mcp.json
