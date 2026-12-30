@@ -110,10 +110,18 @@ function drawDice() {
   j = 0;
   for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++)
     face([P(x,y,2), P(x+1,y,2), P(x+1,y+1,2), P(x,y+1,2)], '#f7d774', S[3 + (j++)]);
+  // ป้ายมุม A/D/B/C รอบหน้าบน ตามแบบ 2x2 ต้นฉบับ  A D / B C
+  const corners = [['A', 0, 0], ['D', 2, 0], ['B', 0, 2], ['C', 2, 2]];
+  for (const [ch, x, y] of corners) {
+    const p = P(x, y, 2);
+    svg += `<text x="${p[0]}" y="${p[1] - 6}" text-anchor="middle" font-size="16" font-weight="bold" fill="#c0392b">${ch}</text>`;
+  }
   svg += '</svg>';
   box.innerHTML = svg;
   panel.querySelector('h3').textContent = '🎲 Cube 2 ชั้น — เป้าหมาย #' + target;
   info.textContent =
+    `จัดวาง 2x2:  A D / B C\n` +
+    `ลิงก์: ab ✓ · bc ✓ · cd ✓ · ad ✗ (รอยต่อเปิด = ทางเข้าออกระดับบน)\n` +
     `ชั้น 1 (3 หน้า @ มุม octant): บน=${S[0]} ซ้าย=${S[1]} ขวา=${S[2]}\n` +
     `ชั้น 2 (12 หน้าจำลอง): บน=[${S.slice(3,7).join(',')}] ซ้าย=[${S.slice(7,11).join(',')}] ขวา=[${S.slice(11,15).join(',')}]`;
 }
