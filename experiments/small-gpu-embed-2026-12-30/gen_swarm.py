@@ -8,6 +8,15 @@ near a point OR random button; seed-count slider (1..15, presets 3/12/15);
 LOCK button pins current matches (accumulates across seed changes, like
 the swarm_locked_checked.html principle: locked points stay, new ones add).
 Only matching-or-locked points are drawn — everything else is invisible.
+
+Inner-pair engine (owner 2026-12-31): each seed byte b=code+128 splits
+by the decode-book rule token=b//4 (0..63: 52 letters + 12 numbers pool),
+symbol=b%4. The 12 layer-2 seeds (idx 3..14) carry INNER PAIRS: outer
+token seen on the face, inner partner = same token with symbol mirrored
+(3-sym). PAIRMODE (default on): match requires token equality on every
+revealed seed, plus symbol equality on layer-2 seeds (k>=3) — the inner
+pair is a separate refinement stage, not bundled into raw byte equality.
+Partner values are derived in JS from FP (decode-book rule), never stored.
 """
 import json, pathlib
 import numpy as np
@@ -59,6 +68,7 @@ html = """<!doctype html>
  <button data-k="3">3 หยาบ</button><button data-k="12">12 แยก</button><button data-k="15">15 แน่นอน</button>
  <button id="lock">🔒 ล็อกกลุ่มที่ตรง</button>
  <button id="clear">ปลดล็อกหมด</button>
+ <button id="pairbtn" class="on">🧩 inner pair 12 คู่: เปิด</button>
 </div>
 <div id="status">เอาเมาส์ไป.hover บนสนามเพื่อเลือกเป้าหมายใกล้สุด หรือกดสุ่ม — จุดที่ไม่ตรงจะไม่แสดงเลย</div>
 <div class="layout">
@@ -74,14 +84,26 @@ const N = XY.length;
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
 let target = -1, K = 3;
 const locked = new Set();
+let PAIRMODE = true;   // inner pair engine: token stage + symbol stage
 function fit() {
   const dpr = Math.min(devicePixelRatio || 1, 2);
   cv.width = cv.clientWidth * dpr; cv.height = cv.clientHeight * dpr;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
+// decode-book split of a seed code: byte = code+128, token = byte>>2
+// (0..63 pool: 52 letters + 12 numbers), symbol = byte&3 (inner).
+function tokOf(v) { return (v + 128) >> 2; }
+function symOf(v) { return (v + 128) & 3; }
+// inner partner: same token, symbol mirrored 3-sym (inside<->outside pair)
+function innerPartner(v) { const b = v + 128; return ((b & ~3) | (3 - (b & 3))) - 128; }
 function matches(i) {
   if (target < 0) return false;
-  for (let k = 0; k < K; k++) if (FP[i][k] !== FP[target][k]) return false;
+  for (let k = 0; k < K; k++) {
+    if (PAIRMODE) {
+      if (tokOf(FP[i][k]) !== tokOf(FP[target][k])) return false;
+      if (k >= 3 && symOf(FP[i][k]) !== symOf(FP[target][k])) return false;
+    } else if (FP[i][k] !== FP[target][k]) return false;
+  }
   return true;
 }
 let lastDice = -2;
@@ -114,13 +136,13 @@ function drawDice() {
   // ด้านซ้าย (y=2) -> seeds[7..10] ตัวเล็ก a-d; ขวา (x=2) -> seeds[11..14] e-h; บน (z=2) -> seeds[3..6] i-l
   let j = 0;
   for (let z = 1; z >= 0; z--) for (let x = 0; x < 2; x++)
-    face([P(x,2,z), P(x+1,2,z), P(x+1,2,z+1), P(x,2,z+1)], '#7fb3e8', S[7 + j], x === 1 && z === 1, 'abcd'[j]), j++;
+    face([P(x,2,z), P(x+1,2,z), P(x+1,2,z+1), P(x,2,z+1)], '#7fb3e8', PAIRMODE ? innerPartner(S[7 + j]) : S[7 + j], x === 1 && z === 1, 'abcd'[j]), j++;
   j = 0;
   for (let z = 1; z >= 0; z--) for (let y = 0; y < 2; y++)
-    face([P(2,y,z), P(2,y+1,z), P(2,y+1,z+1), P(2,y,z+1)], '#e88a7b', S[11 + j], y === 1 && z === 1, 'efgh'[j]), j++;
+    face([P(2,y,z), P(2,y+1,z), P(2,y+1,z+1), P(2,y,z+1)], '#e88a7b', PAIRMODE ? innerPartner(S[11 + j]) : S[11 + j], y === 1 && z === 1, 'efgh'[j]), j++;
   j = 0;
   for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++)
-    face([P(x,y,2), P(x+1,y,2), P(x+1,y+1,2), P(x,y+1,2)], '#f7d774', S[3 + j], x === 1 && y === 1, 'ijkl'[j]), j++;
+    face([P(x,y,2), P(x+1,y,2), P(x+1,y+1,2), P(x,y+1,2)], '#f7d774', PAIRMODE ? innerPartner(S[3 + j]) : S[3 + j], x === 1 && y === 1, 'ijkl'[j]), j++;
   // ตัวใหญ่ A/B/C สกรีนเป็นพื้นหลังของแต่ละหน้าใหญ่ตามสี (วาดทับพื้นหน้า ใต้เลข seed)
   const marks = [['A', P(1,1,2), '#b8860b'], ['B', P(1,2,1), '#2b5ea7'], ['C', P(2,1,1), '#b03a2e']];
   for (const [ch, c, fill] of marks)
@@ -135,6 +157,11 @@ function drawDice() {
     `ลิงก์: ab ✓ · bc ✓ · cd ✓ · ad ✗ (รอยต่อเปิด = ทางเข้าออกระดับบน)\n` +
     `ชั้น 1 seed: A(บน)=${S[0]} B(ซ้าย)=${S[1]} C(ขวา)=${S[2]}\n` +
     `ชั้น 2 seed: i-l(บน)=[${S.slice(3,7).join(',')}] a-d(ซ้าย)=[${S.slice(7,11).join(',')}] e-h(ขวา)=[${S.slice(11,15).join(',')}] — ตัวอักษรคือ seed, เลขในวงเล็บคือข้อมูลด้านใน\n` +
+    (PAIRMODE
+      ? `inner pair 12 คู่ (token/sym → คู่ตรงข้าม): ` +
+        S.slice(3).map((v, i) => `${'ijklabcd efgh'.replace(' ', '')[i]}:${tokOf(v)}/${symOf(v)}→${innerPartner(v)}`).join(' ') + `\n`
+        + `มุมช่องตอนนี้โชว์ค่าคู่ใน (partner) ไม่ใช่ค่าเดิม\n`
+      : ``) +
     `ด้านหลังอีก 12 หน้า (m-x) อยู่ฝั่งมองไม่เห็นจากมุมนี้`;
 }
 function draw(hoverIdx = -1) {
@@ -202,6 +229,13 @@ lockBtn.onclick = () => {
   draw();
 };
 document.getElementById('clear').onclick = () => { locked.clear(); lockBtn.classList.remove('on'); draw(); };
+const pairBtn = document.getElementById('pairbtn');
+pairBtn.onclick = () => {
+  PAIRMODE = !PAIRMODE;
+  pairBtn.textContent = PAIRMODE ? '🧩 inner pair 12 คู่: เปิด' : '🧩 inner pair 12 คู่: ปิด (raw)';
+  pairBtn.classList.toggle('on', PAIRMODE);
+  lastDice = -2; draw();   // invalidate cube cache so face values re-render
+};
 addEventListener('resize', () => { fit(); draw(); });
 fit(); draw();
 </script></body></html>"""
@@ -213,3 +247,20 @@ print(f'wrote {OUT} ({OUT.stat().st_size/1024:.0f} KB)')
 for t in (0, 123, 4999):
     counts = [int(sum(1 for r in fp if list(r[:k]) == list(fp[t][:k]))) for k in (3, 12, 15)]
     print(f'target #{t}: matching at seeds 3/12/15 = {counts}')
+# pair-mode ladder: token-only (coarse) -> +inner symbol on layer2 seeds
+_b = fp.astype(np.int16) + 128
+_tok, _sym = _b // 4, _b % 4
+for t in (0, 123, 4999):
+    def _pm(k):
+        n = 0
+        for r in range(len(fp)):
+            if PAIR_OK(r, t, k):
+                n += 1
+        return n
+    def PAIR_OK(r, t, k):
+        import numpy as _np
+        if not _np.all(_tok[r][:k] == _tok[t][:k]):
+            return False
+        return bool(_np.all(_sym[r][3:k] == _sym[t][3:k])) if k > 3 else True
+    pc = [_pm(k) for k in (3, 12, 15)]
+    print(f'target #{t}: PAIR ladder token3 / pair12 / pair15 = {pc}')
