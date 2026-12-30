@@ -44,6 +44,11 @@ html = """<!doctype html>
  button.on{background:#e67e22;color:#fff}
  #status{font-size:16px;margin:8px 0} .mono{font-family:ui-monospace,monospace;font-size:12px}
  input[type=range]{width:220px}
+ .layout{display:flex;gap:12px;align-items:flex-start}
+ .layout .cvwrap{flex:1} .layout #c{height:560px}
+ #dice{width:330px;border:2px solid #4a90d9;border-radius:10px;padding:10px}
+ #dice h3{margin:4px 0 8px;font-size:15px}
+ #dice .mono{white-space:pre-line}
 </style></head><body>
 <h1>Swarm สนามเบา — hover เห็นเฉพาะจุดที่ล็อก/ตรง</h1>
 <div class="sub">mockup v2 · จุดจริง 10,000 ตัว (bge corpus, วางด้วย PCA 2 มิติ) · พื้นสนามจางๆ ตลอด, จุดที่ตรง/ล็อกเด่นทับบน · hover แค่ลากวง คลิกตั้งเป้าหมาย · ล็อก = ตรึงกลุ่มที่ชนไว้ เปิด seed เพิ่ม/ลด กลุ่มที่ล็อกยังอยู่ (สะสมแบบ swarm_locked_checked)</div>
@@ -56,7 +61,12 @@ html = """<!doctype html>
  <button id="clear">ปลดล็อกหมด</button>
 </div>
 <div id="status">เอาเมาส์ไป.hover บนสนามเพื่อเลือกเป้าหมายใกล้สุด หรือกดสุ่ม — จุดที่ไม่ตรงจะไม่แสดงเลย</div>
-<canvas id="c"></canvas>
+<div class="layout">
+ <div class="cvwrap"><canvas id="c"></canvas></div>
+ <div id="dice"><h3>🎲 Cube 2 ชั้น — ยังไม่ได้เลือกจุด</h3>
+ <div class="mono">คลิกจุดในสนาม (หรือสุ่ม) เพื่อเปิด cube ของจุดนั้น: seed 3 ตัวแรกอยู่บน 3 หน้าของชั้น 1 (มุม octant), seed อีก 12 ตัวอยู่บน 12 หน้าจำลองของชั้น 2 (3 ด้าน × 4)</div>
+ <div id="diceSvg"></div><div class="mono" id="diceInfo"></div></div>
+</div>
 <div class="mono" id="info"></div>
 <script>
 const XY = __XY__, FP = __FP__;
@@ -73,6 +83,39 @@ function matches(i) {
   if (target < 0) return false;
   for (let k = 0; k < K; k++) if (FP[i][k] !== FP[target][k]) return false;
   return true;
+}
+let lastDice = -2;
+function drawDice() {
+  if (target === lastDice) return; lastDice = target;
+  const panel = document.getElementById('dice');
+  const box = document.getElementById('diceSvg'), info = document.getElementById('diceInfo');
+  if (target < 0) { box.innerHTML = ''; return; }
+  const S = FP[target], CX = 155, CY = 55, U = 40;
+  const P = (x, y, z) => [CX + (x - y) * U, CY + (x + y) * U * 0.5 - z * U * 1.05];
+  const quad = pts => pts.map(p => p.map(v => v.toFixed(1)).join(',')).join(' ');
+  const cen = pts => [pts.reduce((a, p) => a + p[0], 0) / 4, pts.reduce((a, p) => a + p[1], 0) / 4];
+  let svg = '<svg viewBox="0 0 310 275" width="100%">';
+  const face = (pts, fill, label) => {
+    const c = cen(pts);
+    svg += `<polygon points="${quad(pts)}" fill="${fill}" stroke="#333" stroke-width="1.2" opacity="0.92"/>` +
+           `<text x="${c[0]}" y="${c[1] + 4}" text-anchor="middle" font-size="12" font-weight="bold" fill="#111">${label}</text>`;
+  };
+  // ด้านซ้าย (y=2) -> seeds[7..10]; ด้านขวา (x=2) -> seeds[11..14]; บน (z=2) -> seeds[3..6]
+  let j = 0;
+  for (let z = 1; z >= 0; z--) for (let x = 0; x < 2; x++)
+    face([P(x,2,z), P(x+1,2,z), P(x+1,2,z+1), P(x,2,z+1)], '#7fb3e8', S[7 + (j++)]);
+  j = 0;
+  for (let z = 1; z >= 0; z--) for (let y = 0; y < 2; y++)
+    face([P(2,y,z), P(2,y+1,z), P(2,y+1,z+1), P(2,y,z+1)], '#e88a7b', S[11 + (j++)]);
+  j = 0;
+  for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++)
+    face([P(x,y,2), P(x+1,y,2), P(x+1,y+1,2), P(x,y+1,2)], '#f7d774', S[3 + (j++)]);
+  svg += '</svg>';
+  box.innerHTML = svg;
+  panel.querySelector('h3').textContent = '🎲 Cube 2 ชั้น — เป้าหมาย #' + target;
+  info.textContent =
+    `ชั้น 1 (3 หน้า @ มุม octant): บน=${S[0]} ซ้าย=${S[1]} ขวา=${S[2]}\n` +
+    `ชั้น 2 (12 หน้าจำลอง): บน=[${S.slice(3,7).join(',')}] ซ้าย=[${S.slice(7,11).join(',')}] ขวา=[${S.slice(11,15).join(',')}]`;
 }
 function draw(hoverIdx = -1) {
   const W = cv.clientWidth, H = cv.clientHeight;
@@ -103,6 +146,7 @@ function draw(hoverIdx = -1) {
     : `เป้าหมาย #${target} · seeds=${K} · แสดง ${shown} จุด (ตรง ${[...Array(N).keys()].filter(matches).length} + ล็อก ${locked.size} รวมบางส่วน)`;
   document.getElementById('info').textContent = target < 0 ? '' :
     `ลายนิ้วมือ[${K}]: [${FP[target].slice(0, K).join(', ')}]${locked.size ? ' · 🔒 ล็อกสะสม ' + locked.size + ' จุด' : ''}`;
+  drawDice();
 }
 function nearest(mx, my) {
   const W = cv.clientWidth, H = cv.clientHeight;
