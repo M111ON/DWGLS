@@ -7,6 +7,19 @@
 #include <string.h>
 #include <stdlib.h>
 #include "bfs_persist.h"
+#include "../core/bfs_wangate.h" /* tantrix gate: seal after write, gated read */
+
+static BWTape bwt_tape; /* sidecar chain for this process (sealed on write) */
+
+/* gated read when this process sealed the file; plain read when the tape
+ * never saw it in this process (tape is per-process until persisted) */
+static int cli_gated_read(BreathingFS *fs, const char *name, int8_t *out,
+                          uint32_t out_size, uint32_t *actual) {
+    const BFSFileEntry *e = bwt_find(fs, name);
+    if (e && e->n_blocks > 0 && bwt_tape.has[e->home_block])
+        return bwt_read(fs, &bwt_tape, name, out, out_size, actual);
+    return bfs_read(fs, name, out, out_size, actual);
+}
 
 int main(int argc, char **argv) {
     if (argc < 2) {
@@ -38,7 +51,7 @@ int main(int argc, char **argv) {
         if (!nm) nm = strrchr(argv[3], '\\');
         if (nm) nm++; else nm = argv[3];
         int rc = bfs_write(fs, nm, data, (uint32_t)sz); free(data);
-        if (rc == 0) { bfs_save_img(argv[2], fs); printf("Wrote: %s (%ld bytes)\n", nm, sz); }
+        if (rc == 0) { bwt_seal(fs, &bwt_tape, nm); bfs_save_img(argv[2], fs); printf("Wrote: %s (%ld bytes)\n", nm, sz); }
         else printf("Write error: %d\n", rc);
         free(fs); return rc;
     }
@@ -56,6 +69,7 @@ int main(int argc, char **argv) {
         if (nm) nm++; else nm = argv[3];
         int rc = bfs_write(&mfs.fs, nm, data, (uint32_t)sz); free(data);
         if (rc == 0) {
+            bwt_seal(&mfs.fs, &bwt_tape, nm);
             bfs_mmap_sync(&mfs);
             printf("Wrote (mmap): %s (%ld bytes)\n", nm, sz);
         } else printf("Write error: %d\n", rc);
@@ -68,7 +82,7 @@ int main(int argc, char **argv) {
         if (bfs_load_img(argv[2], fs) != 0) { free(fs); return -1; }
         int8_t *data = (int8_t *)calloc(1, 20736);
         uint32_t actual = 0;
-        int rc = bfs_read(fs, argv[3], data, 20736, &actual);
+        int rc = cli_gated_read(fs, argv[3], data, 20736, &actual);
         if (rc == 0) {
             FILE *out = fopen(argv[4], "wb");
             fwrite(data, 1, actual, out); fclose(out);
@@ -126,7 +140,7 @@ int main(int argc, char **argv) {
         uint32_t nbl = (uint32_t)((sz + BFS_SLOTS_BLOCK - 1) / BFS_SLOTS_BLOCK);
         int8_t *recon = (int8_t *)calloc(1, (size_t)nbl * BFS_SLOTS_BLOCK);
         uint32_t actual = 0;
-        int rc = bfs_read(fs, argv[3], recon, (uint32_t)sz, &actual);
+        int rc = cli_gated_read(fs, argv[3], recon, (uint32_t)sz, &actual);
         int match = 0;
         if (rc == 0 && actual == (uint32_t)sz)
             match = (memcmp(data, recon, (size_t)sz) == 0);

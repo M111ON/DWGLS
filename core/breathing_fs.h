@@ -19,6 +19,7 @@
 #include "bfs_v6b_adapter.h"
 #include "bfs_magnify.h"
 #include "bfs_fan24.h"
+#include "geo_frame_seek.h" /* pointer owns the breathing lens (2026-12-31): fan24 turns it on seeker moves */
 #include "geo_planet.h"   /* per-block watcher: birth at write, verify in tick */
 #include "bfs_vmem.h"      /* reserve/commit/decommit payload region (residency layer) */
 
@@ -149,6 +150,7 @@ typedef struct {
     uint32_t delta_log[256];
     uint32_t delta_count;
     FGXLog   fg_log;        /* fan24 gear events (8-bit, replaces delta_log future) */
+    FrameLens ptr_lens;     /* pointer lens: fan24 tooth steps ratio on seeker moves, home at go_home */
     Planet   planets[BFS_BLOCKS]; /* watcher per block (in-memory; restart reborn).
                                    * +~37KB. No delete path exists in v1, so no
                                    * retire hook — planets live with their blocks. */
@@ -250,6 +252,7 @@ static inline void bfs_init(BreathingFS *fs) {
     fs->version = BFS_VERSION;
     seeker_init(&fs->seeker);
     fgx_log_init(&fs->fg_log);
+    fs->ptr_lens = frame_lens_home();
     for (uint32_t i = 0; i < BFS_BLOCKS; i++)
         fs->block_owner[i] = 0xFFFFFFFF;
     bfs_payload_init(fs);
@@ -625,6 +628,10 @@ static inline void bfs_move_seeker(BreathingFS *fs, double new_scale) {
     if (fs->delta_count < 256) {
         fs->delta_log[fs->delta_count++] = fs->seeker.current_pos;
         bfs_gear_push(&fs->fg_log, old_pos, fs->seeker.current_pos);
+        /* fan24 turns the pointer lens by this move's tooth (ring-24 CRT) */
+        int32_t dl = (int32_t)fs->seeker.current_pos - (int32_t)old_pos;
+        uint32_t tooth = (uint32_t)(((dl % 24) + 24) % 24);
+        fs->ptr_lens = frame_lens_fan24_step(&fs->ptr_lens, (uint8_t)(tooth % 8u), (uint8_t)(tooth % 3u));
     }
     /* magnifier glass: store as separate field (is_hyperbolic = window>space) */
     fs->seeker.is_hyperbolic |= bfs_mg_flat_in_glass(fs->seeker.current_pos) ? 2 : 0;
@@ -647,6 +654,7 @@ static inline void bfs_go_home(BreathingFS *fs) {
     }
     /* gear event for home return */
     bfs_gear_push(&fs->fg_log, old_pos, fs->seeker.current_pos);
+    fs->ptr_lens = frame_lens_home(); /* cancelling pair back at home: lens home */
 }
 
 static inline void bfs_delta_stats(const BreathingFS *fs) {

@@ -49,6 +49,21 @@ int main(void) {
     printf("T4 rim log is_rim=%d (expect 1)\n", bfs_gear_is_rim(&g3));
     if (!bfs_gear_is_rim(&g3)) return 1;
 
+    /* T5: pointer lens is driven by fan24 on seeker moves, home at go_home */
+    {
+        BreathingFS fs2; bfs_init(&fs2);
+        fs2.seeker.home_pos = 10000u; fs2.seeker.current_pos = 10000u;
+        bfs_move_seeker(&fs2, 0.3); /* space 6220 -> current wraps to 3780, delta tooth != 0 */
+        printf("T5 after move: current=%u lens_ratio=%u (expect != 65536)\n",
+               fs2.seeker.current_pos, fs2.ptr_lens.ratio_q16);
+        if (fs2.ptr_lens.ratio_q16 == 65536u) return 1;
+        bfs_go_home(&fs2);
+        printf("T5 after go_home: current=%u lens_ratio=%u (expect 10000 / 65536)\n",
+               fs2.seeker.current_pos, fs2.ptr_lens.ratio_q16);
+        if (fs2.ptr_lens.ratio_q16 != 65536u || fs2.seeker.current_pos != 10000u) return 1;
+        bfs_destroy(&fs2);
+    }
+
     printf("ALL PASS\n");
     return 0;
 }
