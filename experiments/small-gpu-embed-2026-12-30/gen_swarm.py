@@ -46,7 +46,7 @@ html = """<!doctype html>
  input[type=range]{width:220px}
 </style></head><body>
 <h1>Swarm สนามเบา — hover เห็นเฉพาะจุดที่ล็อก/ตรง</h1>
-<div class="sub">mockup v2 · จุดจริง 10,000 ตัว (bge corpus, วางด้วย PCA 2 มิติ) · ไม่แสดงจุดที่ไม่ตรงเลย · ล็อก = ตรึงกลุ่มที่ชนไว้ เปิด seed เพิ่ม/ลด กลุ่มที่ล็อกยังอยู่ (สะสมแบบ swarm_locked_checked)</div>
+<div class="sub">mockup v2 · จุดจริง 10,000 ตัว (bge corpus, วางด้วย PCA 2 มิติ) · พื้นสนามจางๆ ตลอด, จุดที่ตรง/ล็อกเด่นทับบน · hover แค่ลากวง คลิกตั้งเป้าหมาย · ล็อก = ตรึงกลุ่มที่ชนไว้ เปิด seed เพิ่ม/ลด กลุ่มที่ล็อกยังอยู่ (สะสมแบบ swarm_locked_checked)</div>
 <div class="row">
  <button id="pick">🎲 สุ่มเป้าหมาย</button>
  <label>seeds ที่เปิด: <b id="klabel">3</b></label>
@@ -79,14 +79,14 @@ function draw(hoverIdx = -1) {
   ctx.clearRect(0, 0, W, H);
   ctx.fillStyle = '#223'; ctx.fillRect(0, 0, W, H);
   let shown = 0;
+  // พื้นหลัง: ทุกจุดจางๆ เสมอ (สนามไม่เคยโล่ง) — ตรง/ล็อกวาดทับเด่นด้านบน
+  ctx.fillStyle = 'rgba(120,160,210,0.22)';
+  for (let i = 0; i < N; i++) {
+    ctx.beginPath(); ctx.arc(XY[i][0] * W, XY[i][1] * H, 1.4, 0, 7); ctx.fill();
+  }
   for (let i = 0; i < N; i++) {
     const isL = locked.has(i), isM = matches(i);
-    if (target < 0) {                          // ยังไม่เลือกเป้าหมาย: เห็นสนามจางๆ ทั้งหมด
-      ctx.fillStyle = 'rgba(120,160,210,0.35)';
-      ctx.beginPath(); ctx.arc(XY[i][0] * W, XY[i][1] * H, 1.6, 0, 7); ctx.fill();
-      continue;
-    }
-    if (!isL && !isM) continue;               // เลือกแล้ว: ไม่ตรงและไม่ล็อก = ไม่แสดงเลย
+    if (!isL && !isM) continue;               // ไม่ตรงและไม่ล็อก = ไม่วาดเด่น (เหลือแค่พื้นจาง)
     shown++;
     const x = XY[i][0] * W, y = XY[i][1] * H;
     ctx.beginPath();
@@ -99,7 +99,7 @@ function draw(hoverIdx = -1) {
   }
   const st = document.getElementById('status');
   st.textContent = target < 0
-    ? 'เอาเมาส์ไป hover บนสนามเพื่อเลือกเป้าหมายใกล้สุด หรือกดสุ่ม — จุดที่ไม่ตรงจะไม่แสดงเลย'
+    ? 'hover แค่ลากวงดูจุดใกล้สุด · คลิกบนสนามเพื่อตั้งเป้าหมาย (หรือกดสุ่ม) · จุดตรง/ล็อกจะเด่นขึ้นมา'
     : `เป้าหมาย #${target} · seeds=${K} · แสดง ${shown} จุด (ตรง ${[...Array(N).keys()].filter(matches).length} + ล็อก ${locked.size} รวมบางส่วน)`;
   document.getElementById('info').textContent = target < 0 ? '' :
     `ลายนิ้วมือ[${K}]: [${FP[target].slice(0, K).join(', ')}]${locked.size ? ' · 🔒 ล็อกสะสม ' + locked.size + ' จุด' : ''}`;
@@ -113,13 +113,17 @@ function nearest(mx, my) {
   }
   return best;
 }
+let hoverIdx = -1;
 cv.addEventListener('pointermove', e => {
   const r = cv.getBoundingClientRect();
-  const i = nearest(e.clientX - r.left, e.clientY - r.top);
-  if (i !== target) { target = i; }
-  draw(i);
+  hoverIdx = nearest(e.clientX - r.left, e.clientY - r.top);
+  draw(hoverIdx);                              // hover แค่ลากวง ไม่เปลี่ยนเป้าหมาย
 });
-cv.addEventListener('pointerdown', e => { /* hover เลือกแล้ว ไม่ต้องกดทีละช่อง */ });
+cv.addEventListener('pointerdown', e => {      // คลิกตั้งเป้าหมาย
+  const r = cv.getBoundingClientRect();
+  target = nearest(e.clientX - r.left, e.clientY - r.top);
+  draw(target);
+});
 document.getElementById('pick').onclick = () => { target = Math.floor(Math.random() * N); draw(); };
 const kEl = document.getElementById('k');
 kEl.oninput = () => { K = +kEl.value; document.getElementById('klabel').textContent = K; draw(); };
