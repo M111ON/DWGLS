@@ -90,15 +90,29 @@ function fit() {
   cv.width = cv.clientWidth * dpr; cv.height = cv.clientHeight * dpr;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
-// decode-book split of a seed code: byte = code+128, token = byte>>2
-// (0..63 pool: 52 letters + 12 numbers), symbol = byte&3 (inner).
-function tokOf(v) { return (v + 128) >> 2; }
-function symOf(v) { return (v + 128) & 3; }
+// decode-book split of a seed code — dual format, bounds-safe (2026-12-31):
+// legacy 8-bit: byte = code+128, token = byte>>2 (0..63), symbol = byte&3.
+// new 16-bit: token = bits15-10, symbol = bits9-8, colour = bits7-0.
+// Format auto-detected from FP range; fields masked to bit-width.
+const SEED16 = FP.some(row => row.some(v => v < -128 || v > 255));
+function seedParts(v) {
+  if (SEED16) { const u = v & 0xFFFF; return { token: (u >> 10) & 63, symbol: (u >> 8) & 3, colour: u & 255 }; }
+  const b = (v + 128) & 255;
+  return { token: (b >> 2) & 63, symbol: b & 3, colour: b };
+}
+function tokOf(v) { return seedParts(v).token; }
+function symOf(v) { return seedParts(v).symbol; }
+function colOf(v) { return seedParts(v).colour; }
 // inner partner: same token, symbol mirrored 3-sym (inside<->outside pair)
-function innerPartner(v) { const b = v + 128; return ((b & ~3) | (3 - (b & 3))) - 128; }
+function innerPartner(v) {
+  if (SEED16) { const u = v & 0xFFFF; return (u & ~0x300) | ((3 - ((u >> 8) & 3)) << 8); }
+  const b = (v + 128) & 255;
+  return ((b & ~3) | (3 - (b & 3))) - 128;
+}
 function matches(i) {
   if (target < 0) return false;
-  for (let k = 0; k < K; k++) {
+  const kw = Math.min(K, FP[i].length, FP[target].length); // bounds guard
+  for (let k = 0; k < kw; k++) {
     if (PAIRMODE) {
       if (tokOf(FP[i][k]) !== tokOf(FP[target][k])) return false;
       if (k >= 3 && symOf(FP[i][k]) !== symOf(FP[target][k])) return false;
@@ -217,9 +231,15 @@ cv.addEventListener('pointerdown', e => {      // คลิกตั้งเป
 });
 document.getElementById('pick').onclick = () => { target = Math.floor(Math.random() * N); draw(); };
 const kEl = document.getElementById('k');
-kEl.oninput = () => { K = +kEl.value; document.getElementById('klabel').textContent = K; draw(); };
+// capacity follows the data: slider max = fingerprint width (was hard 15)
+kEl.max = FP[0] ? FP[0].length : 15;
+function setK(n) {
+  K = Math.max(1, Math.min(+n || 1, FP[0] ? FP[0].length : 15));
+  kEl.value = K; document.getElementById('klabel').textContent = K;
+}
+kEl.oninput = () => { setK(kEl.value); draw(); };
 document.querySelectorAll('[data-k]').forEach(b => b.onclick = () => {
-  K = +b.dataset.k; kEl.value = K; document.getElementById('klabel').textContent = K; draw();
+  setK(b.dataset.k); draw();
 });
 const lockBtn = document.getElementById('lock');
 lockBtn.onclick = () => {
