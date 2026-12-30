@@ -1,0 +1,88 @@
+# Triangle rolling walk + Hilbert T — design note (owner, 2026-12-30 night)
+
+Saved because owner said the picture is hard to find again. Canonical spec
+still lives in docs/HANDOFF-CURRENT.md (owner spec, lines 33-42) and
+docs/ABDC-ORIENTATION-MANUAL-2026-12-30.md; this note adds tonight's T-form.
+
+## Square grid: Hilbert T (new, 2026-12-30)
+
+- Orientation code is one-hot `[#]###` — exactly ONE '1' among 4 slots,
+  not 4 independent bits. Position of the single 1 = direction.
+  - `1000` = T (head on top = north)
+  - `0100` = —|  (U-U line on the left)
+  - `0010` = inverted T (owner types _|_ ; no glyph on keyboard)
+  - `0001` = |—
+- T is not drawn from scratch: it is H rotated 90deg after Hilbert has
+  walked past the bottom bar — what remains ahead is T. The single '1'
+  is the one remaining moving stem.
+- Why + and X cannot work: fully symmetric, all 4 rotations identical,
+  carry no heading (arrow without a tip). T breaks symmetry with bar+stem.
+- If T head is not on top, up is NOT north: read orientation from the
+  invisible U-U line position instead (the — line / cyan segments).
+  Exactly one marker exists at all times (T head or U-U line).
+- Crown pairing rule: left-to-left = left pair; right-to-left = bottom
+  pair; right-to-right = right pair; no connection = the — line itself
+  (the only non-connecting line in 4x4).
+- Verified 2026-12-31 by hilbertT_probe.py (workspace root): one-hot set,
+  rotation 4-cycle, mirror involution matching glyph symmetry
+  (dihedral srs=r^-1), glyph<->code bijection, Hamiltonian tiling evidence
+  from round201 (hilbert_local201_results.json, bad_steps=0 all tilings).
+- Per-plane only: one plane at a time; every axis/plane knows its heading
+  locally (local edge rule, no global direction memory).
+
+## Triangle grid: rolling walk (owner design, recorded earlier)
+
+- Walk = ROLLING, not stepping: the triangle rolls over an edge each step
+  and rotates continuously; straight-line walking is impossible — heading
+  turns ±60deg per roll, up/down faces alternate.
+- 6 rotations around a point = one hexagon cycle (hence hexagon involvement).
+- Edge values: 1 normally; the edge touching octa = 0. Each small face
+  reads 011 / 101 / 110 (exactly one 0 per face — mirror of square's
+  exactly-one-1 per block).
+- Walking states have exactly two 1s (110/101/011); 111/000 reserved as
+  front-back/top-bottom axis markers (never walking states).
+- 111 also = stride-37 x 3 axes bound in core/tess_resolver.h
+  (111^3 walking engine, clamp +-111/axis).
+- Harder than square: involves hexagon rings + subdivision into 4
+  sub-triangles (Thompson net: central inverted triangle). Subdividing a
+  tetrahedron by edge midpoints gives 4 corner tetrahedra + 1 central
+  octahedron — the 0-edge set must stay consistent at both levels.
+- Parity sets (beam-reverse): A={000,011,101,110}, B={111,100,010,001};
+  3 projections ambiguous by parity, 4th view resolves.
+- Open (owner, not yet calculated): gear addition (210/102) hypothesis;
+  which edges count as octa-touching in the net (candidates: shared edge
+  CD of two Thompson tetrahedra + inner ABC edges).
+- Square Hilbert T and triangle rolling are the same design at two
+  geometries: heading is carried by the moving piece itself (one-hot
+  marker on square, rolling contact edge on triangle), never by coordinates.
+
+## Probe results 2026-12-31 (experiments/lblock-snap-2026-12-30/triangle_rolling_probe.py, ALL PASS)
+
+Model: triangular lattice via rhombus split; edge dirs 0=e1, 1=e2, 2=diag.
+Zero class = all edges of one direction (octa-touching class), tested all 3.
+
+- A one-0-per-triangle: every unit triangle reads exactly one 0
+  (011 / 101 / 110 by zero-dir choice). PASS all 3.
+- B hexagon ring: 6 triangles around interior vertex, each exactly one 0,
+  ring total 6 zeros. PASS all 3 zero-dirs.
+- C subdivision x4 consistency: finer lattice (n=8, 128 triangles) built by
+  the same direction rule — every fine triangle still exactly one 0.
+  PASS all 3. (Rule by direction is level-invariant by construction.)
+- D rolling around a vertex (geometric, centroids): measured headings
+  [0,0,2,2,4,4] in 60deg units — travel direction repeats once per roll
+  pair, then turns 120deg; turn diffs [2,0,2,0,2,0]. Faces alternate
+  U/D/U/D/U/D every roll. NOTE: naive claim "heading changes every step"
+  is REFUTED by geometry — the PIECE flips every roll, centre-of-mass
+  heading turns every second roll. Owner's point stands at piece level:
+  the triangle rotates/flips continuously, straight rolling impossible
+  as a face sequence.
+- E gear addition: shared edge (two Thompson tetrahedra along CD) =
+  sum of both sides: 0 only when shared dir == zero dir, else 2 (=210
+  seam state). Seam values always in {0,2}; 2 arises iff both sides 1.
+  PASS. So gear addition 210/102 is exactly the seam state — pattern on
+  both faces stays valid, the 2 lives only on the shared edge.
+
+Open after probe: which physical direction class is the octa-touching
+one in a real tetra+octa honeycomb patch (probe shows property holds
+for any choice; physics must pick); 3D rolling on net folds (Thompson
+net -> solid) not yet simulated — 2D lattice only.
