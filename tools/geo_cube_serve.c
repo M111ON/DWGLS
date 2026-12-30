@@ -212,9 +212,13 @@ int main(int argc, char **argv) {
     memset(lcc_xor, 0, sizeof(lcc_xor)); memset(lcc_parts, 0, sizeof(lcc_parts));
     {
         uint32_t f = 0;
+        uint64_t tensor_xor_all = 0;
+        if (lcc_tag) printf("%6s %-48s %6s %10s %22s %18s\n",
+                            "tidx", "tensor", "parts", "f_start", "LCKey(box,pair,inner)", "xor");
         for (uint32_t i = 0; i < r.n_tensors; i++) {
             const uint8_t *src = r.base + r.data_offset + r.offsets[i];
             uint32_t np = (r.sizes[i] + PART_BYTES - 1) / PART_BYTES;
+            uint32_t f0 = f; uint64_t tx = 0;
             for (uint32_t p = 0; p < np; p++, f++) {
                 uint32_t off = p * PART_BYTES;
                 uint32_t len = r.sizes[i] - off; if (len > PART_BYTES) len = PART_BYTES;
@@ -225,9 +229,20 @@ int main(int argc, char **argv) {
                     if (lc_key_to_flat(&key) == f) lcc_rt_ok++;
                     lcc_xor[key.pair] ^= px;
                     lcc_parts[key.pair]++;
+                    tx ^= px;
                 }
             }
+            if (lcc_tag) {
+                LCKey k0; lc_flat_to_key(f0, &k0);
+                tensor_xor_all ^= tx;
+                printf("%6u %-48.48s %6u %10u %10u,%2u,%4u %18llx\n",
+                       i, r.names[i] ? r.names[i] : "?", np, f0,
+                       k0.box, k0.pair, k0.inner, (unsigned long long)tx);
+            }
         }
+        if (lcc_tag)
+            printf("tensor-xor == model-xor: %s\n\n",
+                   (tensor_xor_all == src_xor) ? "yes" : "NO");
     }
     if (lcc_tag) {
         uint64_t all = 0;
