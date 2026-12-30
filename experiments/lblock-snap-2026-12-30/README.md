@@ -96,3 +96,20 @@ Prior art: `core/geo_lblock.h` + `geo_lblock_bridge.h` (glb_place) and
 Hilbert4 rot/mirror variants already exist; this probe tests the
 self-locating mask+tag encoding as a probe only (no serve consumer),
 so it stays in experiments/ per the wiring gate.
+
+## ad_walk addendum (2026-12-30, owner: "2x2 just check left/right connects")
+
+Owner's claim checked live: quadrant orientation is recovered from its
+own ad descriptor alone (decode == DRAW for all 4 quadrants), and feeding
+that orientation + the shared-edge entry/exit ports into the depth2
+recursion (the ingredient snap_walk.py lacked) closes a full 16-cell
+Hamiltonian cycle on 4x4:
+
+- Run: `python experiments/lblock-snap-2026-12-30/ad_walk.py` (exit 0)
+- Quadrant transforms from ad alone: A(1,0) D(0,0) B(1,1) C(0,3) all decode back.
+- Port-fed walk: 16 distinct cells, every step adjacent, cycle closes
+  for 2 of 4 start ports (honest split: start port is a real degree of
+  freedom, not unique). Winning order starts (0,1)->(0,0)->(1,0)->(1,1)->
+  (2,1)->...->(0,2)->back to (0,1).
+- So: tag-only recursion failed (0/64); tag + port state recurses.
+  The port state is exactly what the left/right connection check gives.
