@@ -1,0 +1,60 @@
+﻿tensor blk.0.attn_qkv.weight.npy: 1769472 bf16 values (884736 pairs) from C:\Users\Administrator\probe\nomic_bf16\blk.0.attn_qkv.weight.npy
+
+1) error vs gap width k (d truncated to top k bits, parity kept)
+    k  mean ulp    p95    max   exact  SQNR dB
+    0  7878.935 15860.0  16112   0.002     2.09  fmax 1.12
+    1  7878.935 15860.0  16112   0.002     2.09  fmax 1.12
+    2  7878.935 15860.0  16112   0.002     2.09  fmax 1.12
+    3  3781.741 7668.0   7948   0.002     2.09  fmax 1.12
+    4  1733.139 3572.0   3852   0.002     2.09  fmax 1.12
+    5   708.840 1524.0   1998   0.002     2.09  fmax 1.12
+    6   232.096  562.0   1024   0.002     2.84  fmax 1.1
+    7   191.927  467.0    512   0.002     4.31  fmax 0.866
+    8   108.532  236.0    256   0.004     6.63  fmax 0.785
+    9    59.040  120.0    128   0.006    10.27  fmax 0.445
+   10    30.611   60.0     64   0.012    15.08  fmax 0.211
+   11    15.470   30.0     32   0.024    20.43  fmax 0.125
+   12     7.674   15.0     16   0.048    26.15  fmax 0.0664
+   13     3.729    7.0      8   0.094    32.14  fmax 0.0352
+   14     1.744    4.0      4   0.189    38.40  fmax 0.0156
+   15     0.749    2.0      2   0.376    44.87  fmax 0.0156
+   16     0.250    1.0      1   0.750    50.89  fmax 0.00781
+   17     0.000    0.0      0   1.000      inf  fmax 0
+
+2) how many bits the delta needs (top bits of |d|)
+  pairs needing >  1 bits: 0.9974
+  pairs needing >  3 bits: 0.9870
+  pairs needing >  8 bits: 0.6598
+  pairs needing > 17 bits: 0.0000
+  mean bits 11.30  p95 15  max 15
+  entropy of the bit-width 2.34 bits, so a variable k saves 14.66 bits/pair over a fixed 17
+  spill rate (share of pairs that do not fit) per k:
+   k=4:0.973  k=6:0.895  k=8:0.660  k=10:0.503  k=12:0.500  k=14:0.500  k=16:0.000
+
+2b) pairing headroom: sort by key, then pair (best any pairing could do)
+  mean bits 0.00 (adjacent 11.30)
+    k  mean ulp   exact  SQNR dB
+    4     0.004   1.000    59.11
+    8     0.001   1.000    59.11
+   12     0.000   1.000    62.85
+   16     0.000   1.000      inf
+   17     0.000   1.000      inf
+
+3) pairing control (same k sweep, fixed random pairing)
+    k  mean ulp   exact  SQNR dB
+    4  1745.294   0.001     1.82
+    8   112.130   0.003     6.20
+   12     7.688   0.047    26.15
+   16     0.250   0.750    50.89
+   17     0.000   1.000      inf
+
+4) idempotency (merge replayed twice must give the same bytes)
+  replay identical: True  (pairs 884736)
+
+5) budget per pair
+  bf16 slack ~0.34*32 = 10.9 bits/pair available
+  reserved: parity 1 + gap k; with key 2*1.92 = 3.84 and scratch 2*1.875 = 3.75, gap budget = 2.3 bits (no scratch: 6.0)
+  k= 4: 8.8 bits with key -> fits the slack
+  k= 8: 12.8 bits with key -> OVER the slack
+  k=12: 16.8 bits with key -> OVER the slack
+  k=16: 20.8 bits with key -> OVER the slack

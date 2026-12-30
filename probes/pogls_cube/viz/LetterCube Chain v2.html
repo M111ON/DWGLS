@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="th"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LetterCube Chain v2</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--bd:#ccc;--ok:#1a7f37;--bad:#d1242f;--hi:#f3f4f6;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#16181d;--fg:#e8e8e8;--mut:#9aa;--bd:#444;--ok:#3fb950;--bad:#ff6b6b;--hi:#20232a}}
+:root[data-theme="dark"]{--bg:#16181d;--fg:#e8e8e8;--mut:#9aa;--bd:#444;--ok:#3fb950;--bad:#ff6b6b;--hi:#20232a}
+html,body{height:auto;margin:0;background:var(--bg);color:var(--fg);font:14px system-ui,sans-serif}
+body{padding:10px 16px 28px;max-width:640px;margin:auto}
+canvas{width:100%;aspect-ratio:1;touch-action:none;cursor:grab;border:1px solid var(--bd);border-radius:8px}
+.r{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0}
+button,select,input[type=number]{background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:6px;padding:6px 10px;font:inherit}
+input[type=number]{width:56px}
+.s{font-weight:600;font-variant-numeric:tabular-nums}small{color:var(--mut)}
+.doc{margin-top:18px;border-top:1px solid var(--bd);padding-top:6px;line-height:1.6}
+.doc h2{font-size:17px;margin:10px 0 2px}
+.doc h3{font-size:14.5px;margin:16px 0 4px}
+.doc p,.doc li{margin:4px 0}.doc ul,.doc ol{padding-left:20px;margin:4px 0}
+.tw{overflow-x:auto;margin:6px 0}
+table{border-collapse:collapse;width:100%;font-size:12.5px;font-variant-numeric:tabular-nums}
+th,td{border:1px solid var(--bd);padding:4px 7px;text-align:left;white-space:nowrap}
+th{background:var(--hi)}
+code{background:var(--hi);padding:1px 5px;border-radius:4px;font-size:12.5px}
+.ok{color:var(--ok);font-weight:600}.bad{color:var(--bad);font-weight:600}
+</style></head><body>
+<canvas id="c" width="1000" height="1000"></canvas>
+<div class="s" id="st"></div>
+<div class="r"><select id="md"><option value="row">ข้างนอก: โหมดบังคับตรง (ต่อแถว)</option><option value="chain">ข้างนอก: โหมดต่อก้อนก่อนหน้า (ลูปอาจไม่ตรง)</option></select>
+<select id="in"><option value="rnd">ข้างใน: การ์ดสุ่ม 12 จาก 13</option><option value="cyc">ข้างใน: ตามวงจร Hilbert</option></select></div>
+<div class="r" id="bt"></div>
+<div class="r"><button id="sh">สุ่ม shuffle ก้อนล่าสุด</button><button id="un">ถอย</button><button id="rs">รีเซ็ต</button>
+<input id="gn" type="number" min="1" max="16" value="3"><button id="fl">เติมกริด N×N×N</button></div>
+<div class="r"><small>แยกชั้น</small><input id="ex" type="range" min="0" max="0.6" step="0.02" value="0.2"><label><input id="shl" type="checkbox" checked> กรอบ 1×1×1 (มี letter)</label></div>
+<small>การ์ด (ตัวเลข 1–13 + / −) = ข้างใน กลางเส้น · ตัวอักษร = ปลายเส้นและกรอบ ซึ่งต่อกับก้อนข้างเคียง · เขียว = คู่ตรง, แดง = ไม่ตรง · กริดใหญ่ (&gt;40 ก้อน) วาดเฉพาะหน้าผิวนอก · ลากเพื่อหมุนมุมมอง</small>
+
+<div class="doc">
+<h2>ระบบ v2: การ์ดข้างใน + letter ข้างนอก</h2>
+<p>1 ก้อน = กรอบ 1×1×1 ครอบ mini 8 ก้อน (2×2×2) มี <b>54 หน้า = 27 คู่</b> แต่ละคู่มีครึ่งบน/ครึ่งล่าง (ตัวใหญ่/ตัวเล็ก หรือ + / −) ครึ่งที่สองรู้ได้จากหน้าที่อยู่ ไม่ต้องเก็บ</p>
+<div class="tw"><table>
+<tr><th>ส่วน</th><th>หน้า</th><th>คู่</th><th>ใช้</th><th>pool</th><th>สำรอง</th></tr>
+<tr><td>ข้างใน (กลางเส้น 12 ขอบ)</td><td>24</td><td>12</td><td>การ์ด 1–13</td><td>13</td><td>1 (ตัวตรวจ)</td></tr>
+<tr><td>ปลายเส้น</td><td>24</td><td>12</td><td>letter</td><td rowspan="2">26<br>(แกนละ 8)</td><td rowspan="2">11</td></tr>
+<tr><td>กรอบ (แกนละคู่)</td><td>6</td><td>3</td><td>letter</td></tr>
+<tr><td><b>รวม</b></td><td>54</td><td>27</td><td></td><td></td><td></td></tr>
+</table></div>
+
+<h3>กติกา</h3>
+<ol>
+<li><b>ข้างใน:</b> การ์ด 12 ใบจาก 13 ไม่ซ้ำกัน ใบที่เหลือคือตัวตรวจ (derive ได้เสมอ) การ์ดเป็นตัวเลขและอยู่เฉพาะช่องข้างใน จึงไม่ปนกับ letter ทั้งในโค้ดและตาอ่าน (A, J, Q, K เขียนเป็น 1, 11, 12, 13)</li>
+<li><b>ข้างนอก (โหมดแถว):</b> แกนละกลุ่ม letter 8 ตัว (A–H, I–P, Q–X) ใช้ 4 ตัวสำหรับปลายเส้น + 1 ตัวสำหรับกรอบ เหลือ 3 ทุกก้อนในแถวเดียวกัน (แกนนั้น + พิกัดอีก 2 แกน) ใช้ชุดเดียวกัน ข้อต่อจึงตรงเสมอ ตัวใหญ่หรือเล็กของแต่ละหน้า derive จากรหัสตัวอักษร (คู่: ฝั่ง − ใหญ่ ฝั่ง + เล็ก, คี่: กลับกัน) จึงดูสุ่มปนกัน แต่ไม่ต้องเก็บ (0 bit) และทุกคู่ยังเป็นใหญ่ 1 เล็ก 1 เสมอ</li>
+<li><b>ข้างใน "ตามวงจร Hilbert":</b> ขอบของวงจร Hamiltonian ได้การ์ด 1–8 ตามลำดับ octant (0,4,6,2,3,7,5,1) ขอบ capo 4 ขอบได้ 9–12 และ 13 เป็นตัวสำรอง การ์ดใบเดียวบอกได้ว่าอยู่ตำแหน่งไหนบนวงจรและเป็น capo หรือไม่</li>
+<li><b>ขนาดเก็บ:</b> 12×4 bit + 15×5 bit = 123 bit ≈ 16 ไบต์ต่อก้อน (ตัวเลขคำนวณ)</li>
+<li><b>ขยายภายหลัง:</b> การ์ด rank → + สี (26 คีย์) → + ดอก (52 คีย์) → joker joker สำรองไว้ที่จุดกลาง ยังไม่เปิดใช้ ตอนนี้ pool พอ</li>
+</ol>
+
+<h3>ตรวจขอบเขต</h3>
+<p><button id="au">รันตรวจในหน้านี้ (n = 1…16 ทั้งสองโหมด)</button></p>
+<div class="tw" id="aut"></div>
+<p><small>ผลตรวจที่รันด้วยโค้ดชุดเดียวกับหน้านี้ (node, ไม่มีหน้าจอ) ทั้งการ์ดสุ่มและการ์ดตามวงจร ได้ผลเหมือนกัน</small></p>
+<div class="tw"><table>
+<tr><th>โหมด</th><th>n ที่ทดสอบ</th><th>ก้อนสูงสุด</th><th>ข้อต่อตรง</th><th>ผล</th></tr>
+<tr><td>แถว</td><td>1, 2, 3, 4, 6, 8, 12, 16, 24, 32</td><td>32,768</td><td>476,160 / 476,160</td><td class="ok">ผ่านทุกค่า</td></tr>
+<tr><td>ต่อก้อนก่อนหน้า</td><td>2 … 32</td><td>32,768</td><td>ราว 37% ที่ n=32 (175,998 / 476,160)</td><td class="bad">ไม่รับประกัน</td></tr>
+</table></div>
+<h3>อ่านผล</h3>
+<ul>
+<li><b>โหมดแถวไม่มีเพดานจาก pool:</b> ก้อนหนึ่งใช้การ์ด 12 จาก 13 และ letter 15 จาก 26 เท่ากันไม่ว่าจะต่อกี่ก้อน เพราะ letter ผูกกับ "แถว" ไม่ใช่กับก้อน จำนวนแถวโตตาม 3n² แต่แต่ละแถวใช้ชุดเดิมซ้ำ ข้อต่อจึงตรงทุกคู่ (15n²(n−1) คู่) ที่ n=32 ก็ยังผ่าน หน้านี้วาดได้ถึง n=16 เท่านั้น แต่ตัวกฎทดสอบถึง 32</li>
+<li><b>โหมดต่อก้อนก่อนหน้า ใช้ได้เฉพาะเส้นทางงู:</b> สืบทอดแค่แกนที่เดินผ่าน ก้อนที่ติดกันนอกเส้นทางจึงตรงแค่บางส่วน นี่คือเหตุที่มีโหมดแถว โหมดนี้ไม่ได้ผิด แต่ไม่เหมาะกับกริดเต็ม</li>
+<li><b>letter อย่างเดียวไม่ใช่ที่อยู่ทั่วทั้งโซ่:</b> แถวเดียวกันใช้ letter ชุดเดียวกัน ที่อยู่เต็มต้องเป็น (พิกัดก้อน, letter/การ์ด) ภายในก้อนเดียว คีย์ 27 ตัวไม่ซ้ำกัน จึงชี้หน้าได้ชัดเจน</li>
+<li><b>ตัวตรวจ "ใบที่เหลือ":</b> สุ่ม 2,000 ก้อน derive ได้ถูกทุกก้อน ส่วนโหมดตามวงจรเหลือ 13 เสมอ</li>
+<li><b>โครงสร้าง:</b> ขอบวงจร 8 + capo 4 = 12 ขอบ ตก mini ก้อนละ capo 1 ทุกก้อน ตารางการ์ดต่อขอบ (p1…p12) คือ 1, 7, 3, 5, 9, 2, 10, 6, 8, 4, J, Q</li>
+</ul>
+<h3>ที่ยังไม่ได้ทำ</h3>
+<ul>
+<li>ยังไม่ผูกคีย์กับ cell ใน Hilbert 4³ จริง และไม่ได้วัดความเร็ว seek ผลข้างบนยืนยันแค่ว่ากฎไม่ขัดกันเองและขยายได้</li>
+<li>ขนาด 16 ไบต์ต่อก้อนเป็นตัวเลขคำนวณ ยังไม่มีโค้ดแพ็กจริง</li>
+<li>การ์ดขั้น + สี / + ดอก และ joker ยังไม่ใส่ในโค้ด เพราะ pool ปัจจุบันพอ</li>
+</ul>
+</div>
+
+<script>
+const $=id=>document.getElementById(id),cv=$("c"),g=cv.getContext("2d");
+const mul=(A,B)=>A.map(r=>[0,1,2].map(j=>r[0]*B[0][j]+r[1]*B[1][j]+r[2]*B[2][j]));
+const ap=(M,v)=>M.map(r=>r[0]*v[0]+r[1]*v[1]+r[2]*v[2]);
+const rot=(k,a)=>{const c=Math.cos(a),s=Math.sin(a),i=(k+1)%3,j=(k+2)%3,M=[[1,0,0],[0,1,0],[0,0,1]];M[i][i]=c;M[i][j]=-s;M[j][i]=s;M[j][j]=c;return M};
+const dv=f=>{const d=[0,0,0];d[f>>1]=f&1?1:-1;return d};
+// โครงหน้า 48 อัน (8 mini x 6) ไม่ขึ้นกับ letter
+const P=[];for(const x of[-1,1])for(const y of[-1,1])for(const z of[-1,1])P.push([x,y,z]);
+const mi=p=>P.findIndex(q=>q.every((x,i)=>x===p[i]));
+const T=[];P.forEach((p,m)=>{for(let f=0;f<6;f++)T.push({m,f})});
+let li=0;const EG=[];
+// 12 เส้น (3 แกน x 4): pid 0-11 = inner (กลางเส้น) -> การ์ด ; pid 12-23 = F-f (ปลายเส้น) -> letter ; up = ฝั่งลบ
+for(let k=0;k<3;k++)for(const a of[-1,1])for(const b of[-1,1]){
+ const pn=[0,0,0],pp=[0,0,0];pn[k]=-1;pp[k]=1;pn[(k+1)%3]=pp[(k+1)%3]=a;pn[(k+2)%3]=pp[(k+2)%3]=b;
+ const n=mi(pn),q=mi(pp);EG.push([n,q]);
+ Object.assign(T[n*6+2*k+1],{pid:li,up:1,inn:1});Object.assign(T[q*6+2*k],{pid:li,up:0,inn:1});
+ Object.assign(T[n*6+2*k],{pid:12+li,up:1,inn:0});Object.assign(T[q*6+2*k+1],{pid:12+li,up:0,inn:0});
+ li++;
+}
+const E={};T.forEach((t,i)=>{if(!t.inn)(E[t.pid]??={})[t.up?"n":"p"]=i});
+const LET=[..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
+// การ์ดตามวงจร: ขอบวงจร octant -> 1..8 ตามลำดับ, capo -> 9..12 (13 = สำรอง)
+const CYC=[0,4,6,2,3,7,5,1];
+const CARD=(()=>{const key=(a,b)=>a<b?a+","+b:b+","+a,pos=new Map(CYC.map((m,i)=>[key(m,CYC[(i+1)%8]),i+1])),r=[];let c=9;EG.forEach(([a,b])=>r.push(pos.get(key(a,b))??c++));return r})();
+const shuf=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
+let mode="row",inMode="rnd",cubes,vx=-.5,vy=.6,dirty=1;
+// ก้อน = {pos, L[24] (0-11 การ์ด 1-13, 12-23 letter ปลายเส้น), S[3] letter กรอบ (ต่อแกน: ฝั่ง − ตัวใหญ่, ฝั่ง + ตัวเล็ก)}
+// ใหญ่/เล็กของ letter derive จากพาริตีรหัสตัวอักษร (ไม่เก็บ 0 bit): คู่ = ฝั่ง − ใหญ่ ฝั่ง + เล็ก, คี่ = กลับกัน → ทั้งคู่ยังเป็นใหญ่ 1 เล็ก 1 เสมอ
+const pol=s=>s.charCodeAt(0)&1,cs=(s,up)=>(up?!pol(s):!!pol(s))?s:s.toLowerCase();
+const ch=(c,t)=>{const v=c.L[T[t].pid],u=T[t].up;return T[t].inn?v+(u?"+":"−"):cs(v,u)};
+const chS=(c,f)=>cs(c.S[f>>1],!(f&1));
+const cardsOk=c=>{const a=c.L.slice(0,12);return a.every(x=>Number.isInteger(x)&&x>=1&&x<=13)&&new Set(a).size===12};
+const spare=c=>{const s=new Set(c.L.slice(0,12));for(let r=1;r<=13;r++)if(!s.has(r))return r};
+const outerOk=c=>{const b=c.L.slice(12,24).concat(c.S);return b.length===15&&b.every(x=>typeof x==="string")&&new Set(b).size===15};
+// โหมดแถว: ทุกก้อนในแถวเดียวกัน (แกน k + พิกัดอีก 2 แกน) ใช้ปลายเส้น 4 ตัว + กรอบ 1 ตัวชุดเดียวกัน → ข้อต่อตรงเสมอ
+// แต่ละแกนสุ่มจากกลุ่ม 8 ตัวของตัวเอง (A-H, I-P, Q-X) กันตัวซ้ำข้ามแกนในก้อนเดียว
+const rows=new Map(),rk=(k,p)=>k+":"+p[(k+1)%3]+","+p[(k+2)%3];
+const rowOf=(k,p)=>{const key=rk(k,p);if(!rows.has(key)){const g8=shuf(LET.slice(8*k,8*k+8));rows.set(key,{m:g8.slice(0,4),s:g8[4]})}return rows.get(key)};
+const dropRows=c=>{for(let k=0;k<3;k++)if(!cubes.some(o=>o!==c&&rk(k,o.pos)===rk(k,c.pos)))rows.delete(rk(k,c.pos))};
+const setInner=L=>{if(inMode==="cyc")CARD.forEach((r,l)=>L[l]=r);else shuf(Array.from({length:13},(_,i)=>i+1)).slice(0,12).forEach((r,l)=>L[l]=r)};
+// prev,k ใช้เฉพาะโหมดต่อก้อนก่อนหน้า: สืบทอดเฉพาะแกน k จากก้อนก่อนหน้า ที่เหลือสุ่มใหม่
+function gen(pos,prev,k){
+ const L=[],S=[],used=new Set();
+ if(mode==="row")for(let a=0;a<3;a++){const r=rowOf(a,pos);r.m.forEach((c,j)=>{L[12+4*a+j]=c;used.add(c)});S[a]=r.s;used.add(r.s)}
+ else if(prev){for(let j=0;j<4;j++){L[12+4*k+j]=prev.L[12+4*k+j];used.add(L[12+4*k+j])}S[k]=prev.S[k];used.add(S[k])}
+ const pool=shuf(LET.filter(c=>!used.has(c)));
+ for(let p=12;p<24;p++)L[p]??=pool.pop();
+ for(let a=0;a<3;a++)S[a]??=pool.pop();
+ setInner(L);
+ return{pos,L,S};
+}
+const axis=(a,b)=>a.pos.findIndex((x,i)=>x!==b.pos[i]);
+const reset=()=>{rows.clear();cubes=[gen([0,0,0])];dirty=1};
+const has=p=>cubes.some(c=>c.pos.every((x,i)=>x===p[i]));
+function slide(k,s){
+ const last=cubes.at(-1),np=last.pos.slice();np[k]+=s;
+ if(has(np))return;cubes.push(gen(np,last,k));dirty=1;
+}
+function reshuffle(){
+ const c=cubes.at(-1),pv=cubes.at(-2);dropRows(c);
+ cubes[cubes.length-1]=pv?gen(c.pos,pv,axis(c,pv)):gen(c.pos);dirty=1;
+}
+// เติมกริด n^3 ด้วยเส้นทางงู (ก้อนที่ต่อกันอยู่ติดกันทุกคู่)
+function fill(n){
+ reset();let dx=1;
+ for(let z=0;z<n;z++)for(let yi=0;yi<n;yi++){const y=z%2?n-1-yi:yi;
+  for(let xi=0;xi<n;xi++){const p=[dx>0?xi:n-1-xi,y,z];if(!(p[0]||p[1]||p[2]))continue;
+   const pv=cubes.at(-1);cubes.push(gen(p,pv,axis({pos:p},pv)))}
+  dx=-dx}
+ dirty=1;
+}
+// ข้อต่อ: ปลาย + ของก้อนล่าง (ตัวเล็ก) แตะปลาย − ของก้อนบน (ตัวใหญ่) ต้องเป็น letter เดียวกัน ทั้งปลายเส้น 4 คู่ + กรอบ 1 คู่
+function links(){
+ const idx=new Map(cubes.map((c,i)=>[c.pos.join(),i])),M=new Map();let ok=0,tot=0;
+ cubes.forEach((A,ia)=>{for(let k=0;k<3;k++){
+  const q=A.pos.slice();q[k]++;const ib=idx.get(q.join());if(ib===undefined)continue;const B=cubes[ib];
+  const mk=(ta,tb,ca,cb)=>{const o=ca!==cb&&ca.toLowerCase()===cb.toLowerCase();M.set(ia*64+ta,o);M.set(ib*64+tb,o);tot++;if(o)ok++};
+  for(let j=0;j<4;j++){const e=E[12+4*k+j];mk(e.p,e.n,ch(A,e.p),ch(B,e.n))}
+  mk(48+2*k+1,48+2*k,chS(A,2*k+1),chS(B,2*k));
+ }});
+ return{M,ok,tot};
+}
+// ตรวจขอบเขต: เติมกริด n^3 ในโหมดที่เลือก แล้ววัด (คืนค่าสถานะเดิมหลังเสร็จ)
+function audit(n,m){
+ const sm=mode,sc=cubes,sr=new Map(rows);mode=m;fill(n);
+ const L=links(),r={n,mode:m,cubes:cubes.length,ok:L.ok,tot:L.tot,exp:15*n*n*(n-1),card:cubes.filter(cardsOk).length,spare:cubes.filter(c=>cardsOk(c)&&spare(c)>=1).length,out:cubes.filter(outerOk).length,rows:rows.size,rowsExp:3*n*n};
+ mode=sm;cubes=sc;rows.clear();sr.forEach((v,k)=>rows.set(k,v));dirty=1;return r;
+}
+const auditAll=(ns=[1,2,3,4,6,8,12,16])=>ns.flatMap(n=>["row","chain"].map(m=>audit(n,m)));
+function draw(){
+ requestAnimationFrame(draw);if(!dirty)return;dirty=0;
+ const V=mul(rot(0,vx),rot(1,vy)),gp=+$("ex").value,Sp=2*(1+gp)+.3,h=.46,sh=1+gp+.04,showS=$("shl").checked,lod=cubes.length>40;
+ const ps=cubes.map(c=>c.pos),mn=[0,1,2].map(i=>Math.min(...ps.map(p=>p[i]))),mx=[0,1,2].map(i=>Math.max(...ps.map(p=>p[i])));
+ const cen=mn.map((x,i)=>(x+mx[i])/2*Sp),Rw=Math.max(...mn.map((x,i)=>(mx[i]-x)*Sp/2))+sh+.2,S=300/Math.max(Rw,1.6),D=Math.max(9,Rw*5);
+ const pr=v=>{const k=S*D/(D-v[2]);return[500+v[0]*k,500-v[1]*k,k]};
+ g.clearRect(0,0,1000,1000);
+ const L=links(),items=[],dark=matchMedia("(prefers-color-scheme:dark)").matches;
+ const quad=(cw,f,hh,o)=>{const k=f>>1,u=(k+1)%3,w=(k+2)%3,d=dv(f),q=[];
+  for(const[a,b]of[[-1,-1],[1,-1],[1,1],[-1,1]]){const l=[0,0,0];l[k]=d[k]*hh;l[u]=a*hh;l[w]=b*hh;const v=ap(V,l);q.push(pr([cw[0]+v[0],cw[1]+v[1],cw[2]+v[2]]))}
+  const n=ap(V,d);return{q,cc:pr([cw[0]+n[0]*hh,cw[1]+n[1]*hh,cw[2]+n[2]*hh]),z:cw[2]+n[2]*hh,vis:n[2]>0}};
+ cubes.forEach((c,ci)=>{
+  const o=c.pos.map((x,i)=>x*Sp-cen[i]),co=ap(V,o);
+  if(showS)for(let f=0;f<6;f++){const t=48+f,lk=L.M.get(ci*64+t);if(lod&&lk!==undefined)continue;
+   const r=quad(co,f,sh);if(lod&&!r.vis)continue;items.push({s:1,t,c,ci,lk,...r})}
+  P.forEach((p,m)=>{
+   const cw=ap(V,p.map((x,i)=>o[i]+x*(.5+gp)));
+   for(let f=0;f<6;f++){const t=m*6+f,lk=L.M.get(ci*64+t);
+    if(lod&&(T[t].inn||lk!==undefined))continue;
+    const r=quad(cw,f,h);if(lod&&!r.vis)continue;items.push({s:0,t,c,ci,lk,...r});
+   }});
+ });
+ items.sort((a,b)=>a.z-b.z);
+ for(const it of items){
+  g.beginPath();it.q.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.closePath();
+  const lk=it.lk,sc=lk===undefined?null:lk?"#1a7f37":"#d1242f";
+  if(it.s){
+   g.globalAlpha=1;g.fillStyle="rgba(59,130,246,.10)";g.fill();g.lineWidth=sc?6:3;g.strokeStyle=sc||"rgba(59,130,246,.8)";g.stroke();
+   if(it.vis){g.fillStyle="rgba(59,130,246,.85)";g.font=`bold ${it.cc[2]*.8}px system-ui`;g.textAlign="center";g.textBaseline="middle";g.fillText(chS(it.c,it.t-48),it.cc[0],it.cc[1])}
+   continue}
+  const T0=T[it.t],c=ch(it.c,it.t),card=T0.inn,rank=it.c.L[T0.pid],hue=card?(rank-1)*27.7:LET.indexOf(c.toUpperCase())*13.8;
+  g.globalAlpha=it.vis?.92:.5;
+  g.fillStyle=card?`hsl(40,${dark?14:40}%,${T0.up?(dark?30:93):(dark?22:82)}%)`:`hsl(${hue},30%,${T0.up?(dark?55:68):(dark?36:48)}%)`;g.fill();
+  g.globalAlpha=1;g.lineWidth=sc?6:2;g.strokeStyle=sc||"rgba(0,0,0,.35)";g.stroke();
+  const fs=it.cc[2]*(card?.28:.34);
+  if(it.vis&&fs>7){g.fillStyle=card?`hsl(${hue},70%,${dark?70:30}%)`:"#111";g.font=`bold ${fs}px system-ui`;g.textAlign="center";g.textBaseline="middle";g.fillText(c,it.cc[0],it.cc[1])}
+ }
+ const cok=cubes.filter(cardsOk).length,oko=cubes.filter(outerOk).length;
+ $("st").textContent=`ก้อน ${cubes.length} · ข้อต่อตรง ${L.ok}/${L.tot} · การ์ดข้างใน ${cok}/${cubes.length} · letter ข้างนอก ${oko}/${cubes.length}`;
+ $("st").style.color=L.ok===L.tot&&cok===cubes.length&&oko===cubes.length?"var(--ok)":"var(--bad)";
+}
+[[0,1,"+X"],[0,-1,"−X"],[1,1,"+Y"],[1,-1,"−Y"],[2,1,"+Z"],[2,-1,"−Z"]].forEach(([k,s,n])=>{
+ const b=document.createElement("button");b.textContent="สไลด์ "+n;b.onclick=()=>slide(k,s);$("bt").append(b)});
+$("sh").onclick=reshuffle;$("un").onclick=()=>{if(cubes.length>1){dropRows(cubes.at(-1));cubes.pop();dirty=1}};$("rs").onclick=reset;
+$("fl").onclick=()=>fill(Math.min(16,Math.max(1,+$("gn").value|0)));
+$("md").onchange=e=>{mode=e.target.value;reset()};
+$("in").onchange=e=>{inMode=e.target.value;reset()};
+$("ex").oninput=$("shl").onchange=()=>dirty=1;
+$("au").onclick=()=>{
+ const R=auditAll(),f=(a,b)=>`<span class="${a===b?"ok":"bad"}">${a}/${b}</span>`;
+ $("aut").innerHTML="<table><tr><th>n</th><th>โหมด</th><th>ก้อน</th><th>ข้อต่อตรง</th><th>การ์ดครบ</th><th>letter ครบ</th><th>แถว</th></tr>"+
+ R.map(r=>`<tr><td>${r.n}</td><td>${r.mode==="row"?"แถว":"ต่อก้อน"}</td><td>${r.cubes}</td><td>${f(r.ok,r.tot)}</td><td>${f(r.card,r.cubes)}</td><td>${f(r.out,r.cubes)}</td><td>${r.mode==="row"?f(r.rows,r.rowsExp):"–"}</td></tr>`).join("")+"</table>";
+};
+let drag=null;
+cv.onpointerdown=e=>{drag=[e.clientX,e.clientY];cv.setPointerCapture(e.pointerId)};
+cv.onpointerup=()=>drag=null;
+cv.onpointermove=e=>{if(!drag)return;vy+=(e.clientX-drag[0])*.01;vx+=(e.clientY-drag[1])*.01;drag=[e.clientX,e.clientY];dirty=1};
+reset();requestAnimationFrame(draw);
+</script></body></html>
