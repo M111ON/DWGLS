@@ -26,7 +26,7 @@
 #include "breathing_fs.h"
 
 #define GEO_JUMP_INLINE
-#include "../../FGLS_new/collection/geo_jump_module/include/geo_jump.h"
+#include "../sid/geo_jump.h" /* vendored copy, byte-identical to FGLS_new source (sha256 B6E38812..40270, verified 2026-12-31); edit FGLS_new first, then re-vendor - never edit sid/ directly */
 
 #define GJC_MAGIC  0x474A4331u  /* "GJC1" */
 #define GJC_TOWERS 144u

@@ -2,11 +2,11 @@
  * HILBERT/PEANO/GROUND/PENTAGON must be idempotent (jump^2 = jump): they
  * canonicalize a node onto its region wall — structure stays still.
  * MOD/INVERT must NOT be idempotent: they move data.
- * BUILD: gcc -O2 -Wall -DGEO_JUMP_INLINE -Icore -I../FGLS_new/collection/geo_jump_module/include -o /tmp/gjc_roles tests/test_geo_jump_roles.c
+ * BUILD: gcc -O2 -Wall -DGEO_JUMP_INLINE -Icore -Isid -o /tmp/gjc_roles tests/test_geo_jump_roles.c
  */
 #include <stdio.h>
 #include <stdint.h>
-#include "../../FGLS_new/collection/geo_jump_module/include/geo_jump.h"
+#include "../sid/geo_jump.h" /* vendored, byte-identical to FGLS_new source (2026-12-31) */
 
 #define N 20736u
 
