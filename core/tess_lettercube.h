@@ -99,9 +99,49 @@ static inline uint32_t lc_pair_to_slot(uint8_t pair_idx, uint32_t layer) {
 }
 
 /* ── Weight → slot (via letter pair) ───────────────────────────── */
+/* VALUE BUCKET ONLY: pair derives from the weight value, so many weights
+ * share one slot (256 weights x 36 layers reach only 864 of 20736 slots,
+ * up to 12 preimages each). Kept for compatibility; NOT a traceable
+ * per-weight address. Use the index-based API below for tracing. */
 static inline uint32_t lc_weight_to_slot(int8_t weight, uint32_t layer) {
     uint8_t pair = lc_weight_to_pair(weight);
     return lc_pair_to_slot(pair, layer);
+}
+
+/* ── Index-based addressing (traceable, bijection over one box) ── */
+/* Key derives from the flat INDEX only, so the same weight keeps the same
+ * key in every representation (bf16 safetensors, Q8_0/Q4_K GGUF, ...).
+ * One box = 20736 slots = 24 pairs x 864 inner. */
+#define LC_INNER 864u   /* 20736 / 24 */
+
+typedef struct {
+    uint32_t box;    /* flat / 20736 */
+    uint8_t  pair;   /* (flat % 20736) / 864, 0..23 */
+    uint32_t inner;  /* (flat % 20736) % 864, 0..863 */
+} LCKey;
+
+static inline uint8_t lc_index_to_pair(uint32_t idx) {
+    return (uint8_t)((idx % TESS_TOTAL_SLOTS) / LC_INNER);
+}
+static inline uint32_t lc_index_to_inner(uint32_t idx) {
+    return (idx % TESS_TOTAL_SLOTS) % LC_INNER;
+}
+static inline uint32_t lc_pair_inner_to_slot(uint8_t pair_idx, uint32_t inner) {
+    if (pair_idx >= LC_PAIRS) pair_idx = LC_PAIRS - 1;
+    if (inner >= LC_INNER) inner = LC_INNER - 1;
+    return (uint32_t)pair_idx * LC_INNER + inner;
+}
+static inline uint32_t lc_index_to_slot(uint32_t idx) {
+    return lc_pair_inner_to_slot(lc_index_to_pair(idx), lc_index_to_inner(idx));
+}
+static inline void lc_flat_to_key(uint32_t flat, LCKey *key) {
+    key->box = flat / TESS_TOTAL_SLOTS;
+    key->pair = lc_index_to_pair(flat);
+    key->inner = lc_index_to_inner(flat);
+}
+static inline uint32_t lc_key_to_flat(const LCKey *key) {
+    return key->box * TESS_TOTAL_SLOTS
+         + lc_pair_inner_to_slot(key->pair, key->inner);
 }
 
 /* ── Link check: adjacent cubes share letter pair ──────────────── */
@@ -157,6 +197,12 @@ static inline int lc_verify(void) {
     }
     /* T4: 24 pairs × 864 = 20736 */
     if (LC_PAIRS * 864 != TESS_TOTAL_SLOTS) return -4;
+    /* T5: index-based key is a bijection over one box (pair,inner)->idx */
+    for (uint32_t idx = 0; idx < TESS_TOTAL_SLOTS; idx++) {
+        if (lc_index_to_slot(idx) != idx) return -5;
+        LCKey k; lc_flat_to_key(idx, &k);
+        if (k.box != 0 || lc_key_to_flat(&k) != idx) return -6;
+    }
     return 0;
 }
 

@@ -124,6 +124,33 @@ int main(void) {
         printf("  INFO: weight=42, layer=5 -> slot=%u -> cell=%u\n", slot, cell);
     }
 
+    /* Test 11: Index-based key tracing (oracle = spec formula, computed here) */
+    printf("\nTest 11: Index-based LCC key (bijection + cross-box)\n");
+    {
+        int ok = 1;
+        for (uint32_t idx = 0; idx < 20736u; idx++) {
+            uint32_t exp_pair = idx / 864u, exp_inner = idx % 864u;
+            if (lc_index_to_pair(idx) != exp_pair) { ok = 0; break; }
+            if (lc_index_to_inner(idx) != exp_inner) { ok = 0; break; }
+            if (lc_index_to_slot(idx) != idx) { ok = 0; break; }
+            if (lc_pair_inner_to_slot((uint8_t)exp_pair, exp_inner) != idx) { ok = 0; break; }
+        }
+        CHECK(ok, "all 20736 idx -> (pair,inner) -> idx identical");
+        /* cross-box: same in-box position, different box */
+        LCKey k0, k1; lc_flat_to_key(20735u, &k0); lc_flat_to_key(20736u + 20735u, &k1);
+        CHECK(k0.box == 0 && k1.box == 1 && k0.pair == k1.pair && k0.inner == k1.inner,
+              "same in-box idx -> same (pair,inner), box differs");
+        CHECK(lc_key_to_flat(&k1) == 20736u + 20735u, "key -> flat roundtrip across box");
+        /* value bucket must NOT be mistaken for unique addressing */
+        static uint8_t seen[20736]; int distinct = 0;
+        for (int w = -128; w <= 127; w++)
+            for (uint32_t l = 0; l < 36; l++) {
+                uint32_t s = lc_weight_to_slot((int8_t)w, l);
+                if (!seen[s]) { seen[s] = 1; distinct++; }
+            }
+        CHECK(distinct == 864, "value API reaches only 864/20736 slots (bucket, not address)");
+    }
+
     done:
     printf("\n=== Results: %d PASS, %d FAIL ===\n", pass, fail);
     return fail > 0 ? 1 : 0;
