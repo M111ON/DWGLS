@@ -60,6 +60,38 @@ do not provide in this form: a quadrant entry/exit port state (the
 walker must know which port of the quadrant it entered, cf. Hilbert
 tile orientation). That is the next probe step, not yet built.
 
+## ad-seam orientation addendum (ad_probe.py, same session)
+
+Owner's rule from the second drawing: the three dashed links are
+typed by which ports meet — left-to-left = ab (A-B), right-to-left =
+bc (B-C), right-to-right = cd (C-D), and no link =
+ad (A-D top seam missing). Claim tested: knowing only ad determines
+the whole block's orientation.
+
+Receipts (8 orientations = mirror x rot0..3, all PASS):
+
+- Blind scan of a transformed 2x2 block finds exactly ONE missing
+  adjacency (ad) in every orientation.
+- Descriptor (seam midpoint direction from centre, seam axis,
+  entry->exit vector) takes 8 distinct values over the 8 orientations.
+- Rule decoder recovers (mirror, rot) from the descriptor alone:
+  offset direction -> rot; entry->exit vector vs rotCW(E, rot) -> mirror.
+  E.g. plain template: ad=(N, V, E); mirrored: (N, V, W) — same seam
+  position, opposite vector, mirror bit flips.
+- Depth2 (4x4 whole block, coarse ad = seam between TL/TR quadrants,
+  template offset NE, axis V, vec E): 8 orientations -> 8 distinct
+  coarse-ad descriptors, all decode back.
+
+Mutation: invert the mirror rule in the decoder -> FAIL, restored green.
+
+Honest split: in code the entry/exit ends of ad are identified by the
+template cell roles (A end / D end); in the drawing they are the two
+red port arrowheads on that seam. The descriptor content is the same.
+This gives the depth2 walker its missing quadrant-entry state:
+the coarse ad descriptor of a quadrant supplies its (mirror, rot)
+without reading any other cell — wiring that into snap_walk.py's
+depth2 recursion is the next step, not yet done.
+
 Prior art: `core/geo_lblock.h` + `geo_lblock_bridge.h` (glb_place) and
 Hilbert4 rot/mirror variants already exist; this probe tests the
 self-locating mask+tag encoding as a probe only (no serve consumer),
