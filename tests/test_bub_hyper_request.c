@@ -66,6 +66,14 @@ int main(void) {
     printf("T5 4-of-8 wrong: rc=%d views_ok=%d (expect -3 / 4)\n", rc, vok);
     if (rc != -3 || vok != 4) return 1;
 
+    /* quorum is a RULE: 4 correct views pass at quorum=4, rejected at 9 */
+    rc = bub_req_reconstruct_views_q(&req_remote, vp, D, M2, path, &vok, 4u);
+    printf("T6 quorum=4 with 4 correct: rc=%d views_ok=%d (expect 0 / 4)\n", rc, vok);
+    if (rc != 0 || vok != 4) return 1;
+    rc = bub_req_reconstruct_views_q(&req_remote, vp, D, M2, path, &vok, 9u);
+    printf("T7 quorum=9 (invalid): rc=%d (expect -1)\n", rc);
+    if (rc != -1) return 1;
+
     printf("ALL PASS\n");
     return 0;
 }

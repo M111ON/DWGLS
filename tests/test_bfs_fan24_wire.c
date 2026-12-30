@@ -64,6 +64,26 @@ int main(void) {
         bfs_destroy(&fs2);
     }
 
+    /* T6: delta_log cap is a RULE — gear + lens are not gated by it;
+     * gear overflow at FG_LOG_CAP is counted, not silently dropped. */
+    {
+        BreathingFS fs3; bfs_init(&fs3);
+        fs3.seeker.home_pos = 10000u; fs3.seeker.current_pos = 10000u;
+        fs3.delta_count = BFS_DELTA_LOG_CAP; /* raw log full */
+        bfs_move_seeker(&fs3, 0.3);
+        printf("T6 delta-full move: lens=%u (expect != 65536), delta_count=%u (expect %u)\n",
+               fs3.ptr_lens.ratio_q16, fs3.delta_count, (uint32_t)BFS_DELTA_LOG_CAP);
+        if (fs3.ptr_lens.ratio_q16 == 65536u || fs3.delta_count != BFS_DELTA_LOG_CAP) return 1;
+        for (uint32_t i = 0; i < 300u; i++) bfs_gear_push(&fs3.fg_log, i, i + 1u);
+        uint32_t before = fs3.gear_overflow_count;
+        fs3.seeker.home_pos = 10000u; fs3.seeker.current_pos = 10000u;
+        bfs_move_seeker(&fs3, 0.3);
+        printf("T6 gear overflow: before=%u after=%u (expect after=before+1)\n",
+               before, fs3.gear_overflow_count);
+        if (fs3.gear_overflow_count != before + 1u) return 1;
+        bfs_destroy(&fs3);
+    }
+
     printf("ALL PASS\n");
     return 0;
 }

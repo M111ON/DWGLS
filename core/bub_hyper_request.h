@@ -61,12 +61,13 @@ static inline int bub_req_reconstruct(const BubRequest *req, const uint8_t *L_de
 
 /* ── 8-view tolerance (owner 2026-12-31) ────────────────────────────────────
  * The box clones itself into 8 views automatically (full box built, only
- * some views read). A request must be wrong in 4 of 8 views before it
- * breaks: <=3 wrong views still reconstruct from a correct view.
+ * some views read). LAW: 8 views of one cube (octant identity). RULE: how
+ * many must agree — default quorum 5/8 (wrong >=4 breaks) is a POLICY
+ * value, tunable per call via bub_req_reconstruct_views_q(), not a law.
  * A view is "correct" iff its leaf nibble at (leaf_d, leaf_i) equals the
- * request's seed nibble. Quorum: >=5 correct views of 8. */
+ * request's seed nibble. */
 #define BUB_REQ_VIEWS   8u
-#define BUB_REQ_QUORUM  5u /* correct views needed; wrong >=4 breaks */
+#define BUB_REQ_QUORUM  5u /* DEFAULT rule: correct views needed (wrong >=4 breaks) */
 
 static inline int bub_req_view_ok(const BubRequest *req, const uint8_t *L_view) {
     if (!req || !L_view) return 0;
@@ -74,19 +75,30 @@ static inline int bub_req_view_ok(const BubRequest *req, const uint8_t *L_view) 
 }
 
 /* destination side over 8 views: reconstruct from the first correct view.
- * 0=ok, -3=quorum lost (>=4 of 8 views wrong), else bub_req_reconstruct codes.
- * views_ok_out (nullable) receives the correct-view count either way. */
-static inline int bub_req_reconstruct_views(const BubRequest *req,
-                                            const uint8_t *const L_views[BUB_REQ_VIEWS],
-                                            uint32_t D, uint8_t *M_out,
-                                            uint8_t *path_out, int *views_ok_out) {
+ * 0=ok, -3=quorum lost (correct views < quorum), -1=bad quorum (not 1..8),
+ * else bub_req_reconstruct codes. views_ok_out (nullable) receives the
+ * correct-view count either way. Quorum is a RULE: pass per-call. */
+static inline int bub_req_reconstruct_views_q(const BubRequest *req,
+                                              const uint8_t *const L_views[BUB_REQ_VIEWS],
+                                              uint32_t D, uint8_t *M_out,
+                                              uint8_t *path_out, int *views_ok_out,
+                                              uint32_t quorum) {
+    if (quorum == 0u || quorum > BUB_REQ_VIEWS) return -1;
     int ok = 0, first = -1;
     for (uint32_t v = 0; v < BUB_REQ_VIEWS; v++) {
         if (bub_req_view_ok(req, L_views[v])) { ok++; if (first < 0) first = (int)v; }
     }
     if (views_ok_out) *views_ok_out = ok;
-    if (ok < (int)BUB_REQ_QUORUM) return -3;
+    if (ok < (int)quorum) return -3;
     return bub_req_reconstruct(req, L_views[first], D, M_out, path_out);
+}
+
+static inline int bub_req_reconstruct_views(const BubRequest *req,
+                                            const uint8_t *const L_views[BUB_REQ_VIEWS],
+                                            uint32_t D, uint8_t *M_out,
+                                            uint8_t *path_out, int *views_ok_out) {
+    return bub_req_reconstruct_views_q(req, L_views, D, M_out, path_out,
+                                       views_ok_out, BUB_REQ_QUORUM);
 }
 
 /* destination side: bottom-up reconstruct the whole line from the local

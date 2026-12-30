@@ -36,6 +36,18 @@
 #define BFS_MAX_FILES      64u
 #define BFS_MAX_NAME       32u
 
+/* ── BREATHING RULES vs LAWS (owner 2026-12-31) ─────────────────────────────
+ * LAWS (arithmetic identity — changing them breaks the math, never tune):
+ *   seeker scale is multiplicative; home (scale 1.0, delta 0) is lossless;
+ *   fan24 ring-24 CRT is a bijection; child->parent is idx>>2.
+ * RULES (behavior policy — tunable values, not laws):
+ *   BFS_DELTA_LOG_CAP: how many raw delta_log entries to keep (compile-time,
+ *     default 256). Gear events and the pointer lens are NOT gated by it.
+ *   Gear overflow is counted (gear_overflow_count), never silently dropped. */
+#ifndef BFS_DELTA_LOG_CAP
+#define BFS_DELTA_LOG_CAP  256u
+#endif
+
 /* Payload region geometry (residency layer): one 4 KB page per block so a
  * block is the commit/decommit granularity. 144 × 4096 = 589,824 B of
  * address space, reserved once (0 physical), committed per written block. */
@@ -147,8 +159,9 @@ typedef struct {
     uint16_t block_encoded_size[BFS_BLOCKS];
     void    *_payload_mem;        /* reserved region base (NULL = not reserved) */
     uint32_t payload_committed;   /* blocks whose page is currently committed   */
-    uint32_t delta_log[256];
+    uint32_t delta_log[BFS_DELTA_LOG_CAP];
     uint32_t delta_count;
+    uint32_t gear_overflow_count; /* RULE telemetry: fan24 events refused at FG_LOG_CAP */
     FGXLog   fg_log;        /* fan24 gear events (8-bit, replaces delta_log future) */
     FrameLens ptr_lens;     /* pointer lens: fan24 tooth steps ratio on seeker moves, home at go_home */
     Planet   planets[BFS_BLOCKS]; /* watcher per block (in-memory; restart reborn).
@@ -625,14 +638,17 @@ static inline void bfs_move_seeker(BreathingFS *fs, double new_scale) {
         }
     }
     /* gear event: 8-bit ring-24 CRT bijection */
-    if (fs->delta_count < 256) {
+    /* RULE (not law): raw delta_log is capped at BFS_DELTA_LOG_CAP, but the
+     * fan24 gear event and the pointer lens step are NOT capped by it —
+     * gear overflow is counted loudly instead of silently dropped. */
+    if (fs->delta_count < BFS_DELTA_LOG_CAP)
         fs->delta_log[fs->delta_count++] = fs->seeker.current_pos;
-        bfs_gear_push(&fs->fg_log, old_pos, fs->seeker.current_pos);
-        /* fan24 turns the pointer lens by this move's tooth (ring-24 CRT) */
-        int32_t dl = (int32_t)fs->seeker.current_pos - (int32_t)old_pos;
-        uint32_t tooth = (uint32_t)(((dl % 24) + 24) % 24);
-        fs->ptr_lens = frame_lens_fan24_step(&fs->ptr_lens, (uint8_t)(tooth % 8u), (uint8_t)(tooth % 3u));
-    }
+    if (bfs_gear_push(&fs->fg_log, old_pos, fs->seeker.current_pos) == -1)
+        fs->gear_overflow_count++;
+    /* fan24 turns the pointer lens by this move's tooth (ring-24 CRT) */
+    int32_t dl = (int32_t)fs->seeker.current_pos - (int32_t)old_pos;
+    uint32_t tooth = (uint32_t)(((dl % 24) + 24) % 24);
+    fs->ptr_lens = frame_lens_fan24_step(&fs->ptr_lens, (uint8_t)(tooth % 8u), (uint8_t)(tooth % 3u));
     /* magnifier glass: store as separate field (is_hyperbolic = window>space) */
     fs->seeker.is_hyperbolic |= bfs_mg_flat_in_glass(fs->seeker.current_pos) ? 2 : 0;
 }

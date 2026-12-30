@@ -51,6 +51,24 @@ int main(void) {
     /* missing tape file -> load fails honestly */
     { BWTape t4; bwt_init(&t4); CHECK(bwt_tape_load(&t4, "bwt_no_such.tape") == -1, "missing tape"); }
 
+    /* gate policy is a RULE: DROP refuses, WARN_READ reads through + reports */
+    {
+        const BFSFileEntry *e = bwt_find(&fs, "f");
+        uint32_t bi = e->home_block;
+        fs.block_encoded[bi][0] ^= 0xFF;
+        uint32_t act = 0; int gate = 0;
+        int rc_drop = bwt_read(&fs, &t1, "f", rdata, sizeof(rdata), &act);
+        int rc_warn = bwt_read_policy(&fs, &t1, "f", rdata, sizeof(rdata), &act,
+                                      BWT_WARN_READ, &gate);
+        printf("policy: DROP rc=%d, WARN rc=%d gate=%d (expect -11 / bfs-internal-refusal / -1)\n", rc_drop, rc_warn, gate);
+        CHECK(rc_drop == -11, "DROP refuses tamper");
+        /* WARN passes the tantrix gate (gate=-1 reported) but bfs_read's own
+         * internal verify still refuses the flipped byte: two layers. */
+        CHECK(rc_warn < 0 && rc_warn != -11 && gate == -1, "WARN reports gate, bfs layer still refuses");
+        fs.block_encoded[bi][0] ^= 0xFF;
+        CHECK(bwt_verify(&fs, &t1, "f") == 0, "clean again");
+    }
+
     remove(path);
     printf(fails ? "FAILURES=%d\n" : "ALL PASS\n", fails);
     return fails != 0;

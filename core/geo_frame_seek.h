@@ -126,6 +126,8 @@ static inline uint32_t frame_ptr_tower_next(uint32_t slot)
 #endif
 
 /* ── Pointer lens: breathing scale lives with the pointer (2026-12-31) ─────
+ * RULE vs LAW: the lens RATIO is a rule (runtime value, fan24 turns it,
+ * caller may set any ratio); ring-24 CRT tooth decode is law (bijection).
  * Shrink/expand (the breathing lens ratio) is pointer state, not BFS state:
  * the pointer carries ONE ratio (Q16 fixed point, 65536 = home 1.0) and the
  * fan24 gear turns it. The two breathing systems are a cancelling pair:

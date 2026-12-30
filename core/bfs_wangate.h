@@ -109,13 +109,32 @@ static inline int bwt_tape_load(BWTape *t, const char *path) {
     return 0;
 }
 
+/* ── Gate policy is a RULE (owner 2026-12-31), the chain math is LAW ───────
+ * LAW: tile.exit = xor-fold of encoded bytes; entry[i] = exit[i-1] (wang
+ * edge match) — recompute either and a moved byte/block shows. RULE: what
+ * a failed gate DOES is caller policy:
+ *   BWT_DROP       refuse the read (default bwt_read behavior)
+ *   BWT_WARN_READ  read anyway (past THIS gate), report gate code via
+ *                  gate_out; bfs_read's own internal verify may still
+ *                  refuse — two layers, two refusals, don't conflate them
+ *   BWT_LOG_ONLY   same read-through; exists so call sites can state intent
+ *                  (telemetry is the caller's job; gate code still reported) */
+typedef enum { BWT_DROP = 0, BWT_WARN_READ = 1, BWT_LOG_ONLY = 2 } BwtPolicy;
+
 /* gated read: DROP (refuse) on any gate failure — never silent garbage.
  * Non-const: hit path touches the BFS LRU clock (read = touch). */
+static inline int bwt_read_policy(BreathingFS *fs, const BWTape *t, const char *name,
+                                  int8_t *out, uint32_t out_size, uint32_t *actual,
+                                  BwtPolicy policy, int *gate_out) {
+    int v = bwt_verify(fs, t, name);
+    if (gate_out) *gate_out = v;
+    if (v != 0 && policy == BWT_DROP) return v - 10; /* -11 tamper, -12 break, -13 missing */
+    return bfs_read(fs, name, out, out_size, actual); /* WARN/LOG: read through, gate reported */
+}
+
 static inline int bwt_read(BreathingFS *fs, const BWTape *t, const char *name,
                            int8_t *out, uint32_t out_size, uint32_t *actual) {
-    int v = bwt_verify(fs, t, name);
-    if (v != 0) return v - 10;   /* -11 tamper, -12 break, -13 missing */
-    return bfs_read(fs, name, out, out_size, actual);
+    return bwt_read_policy(fs, t, name, out, out_size, actual, BWT_DROP, NULL);
 }
 
 #endif /* BFS_WANGATE_H */
