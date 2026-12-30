@@ -180,6 +180,30 @@ PyTorch ช้ากว่า แต่รันได้
 ให้ผลที่ตอบตามรูปแบบได้จริง เทียบกับรอบ fact ล้วน 200 สเต็ปที่ยังเพี้ยน
 ข้อจำกัด: eval แค่ 3 คำถาม qualitative ยังไม่มีตัววัดเชิงปริมาณ
 
+### ดึง adapter + รวม + GGUF Q4_K_M + llama-cli + container (ต่อ 2026-12-30)
+
+ท่อ pair ส่งกลับได้ก้อนละ ~384KB (stdout cap ~697KB) → ดึง adapter
+spark 62MB (~390s) + ornith 160MB (~730s) กลับเครื่อง sha ตรงทุกตัว
+(`e43f0f2ec60bb7fd`, `bcd1f7cab5c76d4a`). base HF ชุดเดียวกันโหลดในเครื่อง
+(Spark 3.4GB, Ornith 18.4GB) — Ornith base tensor อยู่ใต้ `model.language_model.*`
+adapter อยู่ใต้ `model.layers.*` → `merge_lora_st.py` มี alias mapping ให้
+
+`merge_lora_st.py` (numpy ล้วน, ไม่ต้องพึ่ง peft/torch): delta=(alpha/r)·B@A
+รวมกับ base bf16 → patched Spark 168 tensors (2 shards), Ornith 248 tensors
+(4 shards), missing=0. แล้ว `convert_hf_to_gguf.py --outtype bf16` →
+`llama-quantize Q4_K_M` ทั้งคู่สำเร็จ:
+
+| | Spark-X2.6-1.7B | Ornith-1.5-9B |
+|---|---|---|
+| merged Q4_K_M | 1,056.2 MB | 5,561.8 MB |
+| llama-cli `[Q] 2^6x14 [A]` | base: `We need answer user...` วนคิด; merged: `2^6 = 64 · 64 × 14 = 896 So 2^6 × 14 = 896` | base: `The user is writing in Thai...` วิเคราะห์ ไม่ตอบ; merged: ตอบไทย `เข้าใจแล้วครับ — folder docs/ ... .md ...` |
+| geo_cube_serve GEO_LCC_TAG | base+merged EXIT0: lossless, roundtrip 8541/8541; แตะ 168/226 = 28 ชั้น × 6 (attn 84 + ffn 84) | ❌ `FAIL: exceeds window` — solver 12×1728=20736 parts, Ornith 44,587 parts เกิน (ข้อจำกัดของ geo_cube_serve ไม่ใช่โมเดล) |
+
+เก็บถาวรบน Drive: `G:\My Drive\molab-lora-qa\` = adapter_spark.safetensors (67MB),
+adapter_ornith.safetensors (173MB), spark_Q4_K_M.gguf (1.11GB), ornith_Q4_K_M.gguf (5.83GB)
+(merged safetensors ตัวเต็มยังอยู่บน sandbox `lora_out_spark/merged`,
+`lora_out_ornith/merged` เท่านั้น — ประกอบใหม่จาก adapter+base ได้ด้วย merge_lora_st.py)
+
 ## ประมาณการ
 
 0.5B LoRA บน PRO 6000: ข้อมูลหลักหมื่นตัวอย่าง เสร็จในหลักนาที–ครึ่งชั่วโมง
