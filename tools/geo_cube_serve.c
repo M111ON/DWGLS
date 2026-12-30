@@ -20,6 +20,12 @@
  * part id via tess_lettercube.h LCKey (box/pair/inner, index-based
  * bijection over 20736). Per-pair XOR buckets are printed and checked
  * against the whole-model XOR. Default off: serve path unchanged.
+ *
+ * WINDOW (freeze-frame stacking, round136 B): the window is NOT fixed at
+ * 20736 parts. It is ceil(parts/1728) cubes, so part ids past one field
+ * continue into the next box (LCKey.box = f/20736) — iso_fold/dram_addr
+ * are pure arithmetic with no clamp, so offsets stay a bijection for any
+ * f. Models <=20736 parts keep byte-identical offsets/xor as before.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -51,8 +57,7 @@ static double now_ms(void) {
 #include "../core/tess_lettercube.h"
 
 #define PART_BYTES   (128u * 1024u)
-#define N_CUBES      12u                          /* 12 × 1728 = 20736 */
-#define MAX_PARTS    (N_CUBES * (uint32_t)KIS_CUBE)
+#define MAX_PARTS_HARD (1u << 20)  /* sanity cap only; window sizes to the model */
 
 /* flat part id → geometric byte offset (through the real fold) */
 static inline size_t part_offset(uint32_t f) {
@@ -120,8 +125,8 @@ int main(int argc, char **argv) {
     GgufReader r;
     if (gguf_open((char *)path, &r) != 0) { printf("FAIL open\n"); return 1; }
     printf("=== geo_cube_serve — %s ===\n", path);
-    printf("tensors %u · %.1f MB · window %u cubes x %u slots x 128KB\n\n",
-           r.n_tensors, (double)r.base_sz / 1e6, N_CUBES, (unsigned)KIS_CUBE);
+    printf("tensors %u · %.1f MB · window sized to model (cubes x %u slots x 128KB)\n\n",
+           r.n_tensors, (double)r.base_sz / 1e6, (unsigned)KIS_CUBE);
 
     /* count parts */
     uint64_t total_bytes = 0; uint32_t total_parts = 0;
@@ -129,12 +134,19 @@ int main(int argc, char **argv) {
         total_bytes += r.sizes[i];
         total_parts += (r.sizes[i] + PART_BYTES - 1) / PART_BYTES;
     }
-    printf("parts: %u (%.1f MB payload)\n", total_parts, (double)total_bytes / 1e6);
-    if (total_parts > MAX_PARTS) { printf("FAIL: exceeds window\n"); return 1; }
+    /* freeze-frame window: round up to whole cubes so the 6-view sweep
+       covers every part; >20736 parts simply stack further boxes */
+    uint32_t n_cubes = (total_parts + (uint32_t)KIS_CUBE - 1) / (uint32_t)KIS_CUBE;
+    if (n_cubes == 0) n_cubes = 1;
+    uint32_t window_parts = n_cubes * (uint32_t)KIS_CUBE;
+    printf("parts: %u (%.1f MB payload) · window %u cubes = %u parts (%.2f GB)\n",
+           total_parts, (double)total_bytes / 1e6, n_cubes, window_parts,
+           (double)window_parts * PART_BYTES / 1e9);
+    if (total_parts > MAX_PARTS_HARD) { printf("FAIL: exceeds sanity cap\n"); return 1; }
 
     /* sparse window: reserve full space, touch only baked slots */
     uint8_t *win = (uint8_t *)VirtualAlloc(NULL,
-        (size_t)MAX_PARTS * PART_BYTES, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+        (size_t)window_parts * PART_BYTES, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     if (!win) { printf("FAIL: VirtualAlloc\n"); return 1; }
 
     /* ── BAKE (parallel): build jobs → threaded copy ─────────────────── */
@@ -261,7 +273,7 @@ int main(int argc, char **argv) {
     printf("%6s %10s %12s %10s\n", "view", "sweep_ms", "GB/s", "xor_match");
     /* parallel sweep: one worker per cube-group, XOR is associative */
     typedef struct {
-        uint8_t *win; uint32_t total_parts, v, k_lo, k_hi; uint64_t xo;
+        uint8_t *win; uint32_t total_parts, n_cubes, v, k_lo, k_hi; uint64_t xo;
     } SweepArg;
     unsigned __stdcall sweep_worker(void *p) {
         SweepArg *a = (SweepArg *)p;
@@ -290,11 +302,11 @@ int main(int argc, char **argv) {
         t0 = now_ms();
         SweepArg sa[N_THREADS];
         HANDLE th2[N_THREADS];
-        uint32_t per = N_CUBES / N_THREADS ? N_CUBES / N_THREADS : 1;
+        uint32_t per = n_cubes / N_THREADS ? n_cubes / N_THREADS : 1;
         for (uint32_t k = 0; k < N_THREADS; k++) {
-            sa[k].win = win; sa[k].total_parts = total_parts; sa[k].v = v;
+            sa[k].win = win; sa[k].total_parts = total_parts; sa[k].n_cubes = n_cubes; sa[k].v = v;
             sa[k].k_lo = k * per; sa[k].k_hi = (k + 1) * per;
-            if (k == N_THREADS - 1 || sa[k].k_hi > N_CUBES) sa[k].k_hi = N_CUBES;
+            if (k == N_THREADS - 1 || sa[k].k_hi > n_cubes) sa[k].k_hi = n_cubes;
             sa[k].xo = 0;
             th2[k] = (HANDLE)_beginthreadex(NULL, 0, sweep_worker, &sa[k], 0, NULL);
         }
