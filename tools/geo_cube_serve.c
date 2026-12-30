@@ -15,6 +15,11 @@
  *
  * BUILD: gcc -O2 -Wall -Icore -o build/geo_cube_serve tools/geo_cube_serve.c -lm
  * RUN:   ./build/geo_cube_serve [model.gguf]
+ *
+ * LCC TAG (env GEO_LCC_TAG=1): each part read is also keyed by its flat
+ * part id via tess_lettercube.h LCKey (box/pair/inner, index-based
+ * bijection over 20736). Per-pair XOR buckets are printed and checked
+ * against the whole-model XOR. Default off: serve path unchanged.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -43,6 +48,7 @@ static double now_ms(void) {
 #include "../core/gguf_reader.h"
 #include "../core/kis_cube_views.h"
 #include "../core/iso_fold.h"
+#include "../core/tess_lettercube.h"
 
 #define PART_BYTES   (128u * 1024u)
 #define N_CUBES      12u                          /* 12 × 1728 = 20736 */
@@ -197,18 +203,47 @@ int main(int argc, char **argv) {
 
     /* ── 6-VIEW SWEEP — XOR checksum per view == zero-padded source ──── */
     uint64_t src_xor = 0;
-    for (uint32_t i = 0; i < r.n_tensors; i++) {
-        const uint8_t *src = r.base + r.data_offset + r.offsets[i];
-        uint32_t np = (r.sizes[i] + PART_BYTES - 1) / PART_BYTES;
-        for (uint32_t p = 0; p < np; p++) {
-            uint32_t off = p * PART_BYTES;
-            uint32_t len = r.sizes[i] - off; if (len > PART_BYTES) len = PART_BYTES;
-            src_xor ^= xor_padded_part(src + off, len);
+    int views_ok = 1;
+    /* LCC tagging (env GEO_LCC_TAG): key each part by flat part id, bucket
+     * its XOR by LCKey.pair. XOR of all buckets must equal src_xor. */
+    const char *lcc_env = getenv("GEO_LCC_TAG");
+    int lcc_tag = (lcc_env && strcmp(lcc_env, "0") != 0);
+    uint64_t lcc_xor[LC_PAIRS]; uint32_t lcc_parts[LC_PAIRS]; uint32_t lcc_rt_ok = 0;
+    memset(lcc_xor, 0, sizeof(lcc_xor)); memset(lcc_parts, 0, sizeof(lcc_parts));
+    {
+        uint32_t f = 0;
+        for (uint32_t i = 0; i < r.n_tensors; i++) {
+            const uint8_t *src = r.base + r.data_offset + r.offsets[i];
+            uint32_t np = (r.sizes[i] + PART_BYTES - 1) / PART_BYTES;
+            for (uint32_t p = 0; p < np; p++, f++) {
+                uint32_t off = p * PART_BYTES;
+                uint32_t len = r.sizes[i] - off; if (len > PART_BYTES) len = PART_BYTES;
+                uint64_t px = xor_padded_part(src + off, len);
+                src_xor ^= px;
+                if (lcc_tag) {
+                    LCKey key; lc_flat_to_key(f, &key);
+                    if (lc_key_to_flat(&key) == f) lcc_rt_ok++;
+                    lcc_xor[key.pair] ^= px;
+                    lcc_parts[key.pair]++;
+                }
+            }
         }
+    }
+    if (lcc_tag) {
+        uint64_t all = 0;
+        printf("LCC-TAG (env GEO_LCC_TAG, key=flat part id):\n");
+        printf("%6s %10s %18s\n", "pair", "parts", "xor");
+        for (uint32_t pr = 0; pr < LC_PAIRS; pr++) {
+            all ^= lcc_xor[pr];
+            printf("%6u %10u %18llx\n", pr, lcc_parts[pr],
+                   (unsigned long long)lcc_xor[pr]);
+        }
+        printf("lcc roundtrip: %u/%u parts ok · buckets-xor == model-xor: %s\n\n",
+               lcc_rt_ok, total_parts, (all == src_xor) ? "yes" : "NO");
+        if (lcc_rt_ok != total_parts || all != src_xor) views_ok = 0;
     }
 
     printf("%6s %10s %12s %10s\n", "view", "sweep_ms", "GB/s", "xor_match");
-    int views_ok = 1;
     /* parallel sweep: one worker per cube-group, XOR is associative */
     typedef struct {
         uint8_t *win; uint32_t total_parts, v, k_lo, k_hi; uint64_t xo;
