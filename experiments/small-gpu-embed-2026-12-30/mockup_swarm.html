@@ -76,16 +76,15 @@ function drawDice() {
   j = 0;
   for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++)
     face([P(x,y,2), P(x+1,y,2), P(x+1,y+1,2), P(x,y+1,2)], '#f7d774', S[3 + (j++)]);
-  // ป้ายมุม A/D/B/C นูนออกนอกตัวคิวบ์ตามทิศจากใจกลาง (vertex กลาง) ไปยังแต่ละมุมบน
-  const corners = [['A', 0, 0], ['D', 2, 0], ['B', 0, 2], ['C', 2, 2]];
-  const ctr = P(1, 1, 1);
-  for (const [ch, x, y] of corners) {
-    const p = P(x, y, 2);
-    let dx = p[0] - ctr[0], dy = p[1] - ctr[1];
+  // ตัวอักษร 3 ตัวตรงกลางเครื่องหมาย + ข้างใน: A/B/C อย่างละตัวในแต่ละหน้า รอบจุดที่ 3 หน้าเจอกัน (เห็นได้แค่ 3)
+  const ctrPt = P(2, 2, 2);
+  const faceCtr = { A: P(1, 1, 2), B: P(1, 2, 1), C: P(2, 1, 1) };
+  for (const ch of ['A', 'B', 'C']) {
+    const fc = faceCtr[ch];
+    let dx = fc[0] - ctrPt[0], dy = fc[1] - ctrPt[1];
     const len = Math.hypot(dx, dy) || 1; dx /= len; dy /= len;
-    if (ch === 'C') { dx = 0.7071; dy = 0.7071; }   // C = vertex กลาง: นูนเฉียงลงขวาเลี่ยงเลขกลาง
-    const lx = p[0] + dx * 22, ly = p[1] + dy * 22;
-    svg += `<text x="${lx.toFixed(1)}" y="${(ly + 6).toFixed(1)}" text-anchor="middle" font-size="19" font-weight="bold" fill="#ff6b5e" style="paint-order:stroke;stroke:#0b1220;stroke-width:4">${ch}</text>`;
+    const lx = ctrPt[0] + dx * 26, ly = ctrPt[1] + dy * 26;
+    svg += `<text x="${lx.toFixed(1)}" y="${(ly + 6).toFixed(1)}" text-anchor="middle" font-size="18" font-weight="bold" fill="#ff6b5e" style="paint-order:stroke;stroke:#0b1220;stroke-width:4">${ch}</text>`;
   }
   svg += '</svg>';
   box.innerHTML = svg;
