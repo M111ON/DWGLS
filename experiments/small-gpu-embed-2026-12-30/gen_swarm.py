@@ -64,7 +64,7 @@ html = """<!doctype html>
 <div class="layout">
  <div class="cvwrap"><canvas id="c"></canvas></div>
  <div id="dice"><h3>🎲 Cube 2 ชั้น — ยังไม่ได้เลือกจุด</h3>
- <div class="mono">คลิกจุดในสนาม (หรือสุ่ม) เพื่อเปิด cube ของจุดนั้น: seed 3 ตัวแรกอยู่บน 3 หน้าของชั้น 1 (มุม octant), seed อีก 12 ตัวอยู่บน 12 หน้าจำลองของชั้น 2 (3 ด้าน × 4)</div>
+ <div class="mono">คลิกจุดในสนามเพื่อเปิด cube ของจุดนั้น</div>
  <div id="diceSvg"></div><div class="mono" id="diceInfo"></div></div>
 </div>
 <div class="mono" id="info"></div>
@@ -90,11 +90,11 @@ function drawDice() {
   const panel = document.getElementById('dice');
   const box = document.getElementById('diceSvg'), info = document.getElementById('diceInfo');
   if (target < 0) { box.innerHTML = ''; return; }
-  const S = FP[target], CX = 155, CY = 55, U = 40;
+  const S = FP[target], CX = 155, CY = 82, U = 40;
   const P = (x, y, z) => [CX + (x - y) * U, CY + (x + y) * U * 0.5 - z * U * 1.05];
   const quad = pts => pts.map(p => p.map(v => v.toFixed(1)).join(',')).join(' ');
   const cen = pts => [pts.reduce((a, p) => a + p[0], 0) / 4, pts.reduce((a, p) => a + p[1], 0) / 4];
-  let svg = '<svg viewBox="0 0 310 275" width="100%">';
+  let svg = '<svg viewBox="-18 -34 346 335" width="100%">';
   const face = (pts, fill, label) => {
     const c = cen(pts);
     svg += `<polygon points="${quad(pts)}" fill="${fill}" stroke="#333" stroke-width="1.2" opacity="0.92"/>` +
@@ -110,11 +110,16 @@ function drawDice() {
   j = 0;
   for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++)
     face([P(x,y,2), P(x+1,y,2), P(x+1,y+1,2), P(x,y+1,2)], '#f7d774', S[3 + (j++)]);
-  // ป้ายมุม A/D/B/C รอบหน้าบน ตามแบบ 2x2 ต้นฉบับ  A D / B C
+  // ป้ายมุม A/D/B/C นูนออกนอกตัวคิวบ์ตามทิศจากใจกลาง (vertex กลาง) ไปยังแต่ละมุมบน
   const corners = [['A', 0, 0], ['D', 2, 0], ['B', 0, 2], ['C', 2, 2]];
+  const ctr = P(1, 1, 1);
   for (const [ch, x, y] of corners) {
     const p = P(x, y, 2);
-    svg += `<text x="${p[0]}" y="${p[1] - 6}" text-anchor="middle" font-size="16" font-weight="bold" fill="#c0392b">${ch}</text>`;
+    let dx = p[0] - ctr[0], dy = p[1] - ctr[1];
+    const len = Math.hypot(dx, dy) || 1; dx /= len; dy /= len;
+    if (ch === 'C') { dx = 0.7071; dy = 0.7071; }   // C = vertex กลาง: นูนเฉียงลงขวาเลี่ยงเลขกลาง
+    const lx = p[0] + dx * 22, ly = p[1] + dy * 22;
+    svg += `<text x="${lx.toFixed(1)}" y="${(ly + 6).toFixed(1)}" text-anchor="middle" font-size="19" font-weight="bold" fill="#ff6b5e" style="paint-order:stroke;stroke:#0b1220;stroke-width:4">${ch}</text>`;
   }
   svg += '</svg>';
   box.innerHTML = svg;
