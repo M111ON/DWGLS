@@ -1,6 +1,13 @@
 /* tess_gguf_pack: GGUF → .tesspack (single file, zero intermediate .tess files)
  * Reads GGUF via gguf_reader.h (mmap), scatter-encodes capos directly into .tesspack.
  * Usage: tess_gguf_pack <input.gguf> <output.tesspack> [tensor_filter]
+ *
+ * BUILD (2026-12-31): gcc -O2 -Icore -Iinclude -I<llama>/ggml/include
+ *   -I<llama>/include tools/tess_gguf_pack.c -o tess_gguf_pack
+ *   Add -DTESS_USE_GEO_JUMP to route full-field scatter through the pointer
+ *   (geo_frame_seek frame_ptr_slot -> geo_jump JUMP_MOD 37): proven
+ *   byte-identical .tesspack (nomic-embed Q3_K_M, 142 tensors, sha256
+ *   AB746160..46E30 both modes).
  */
 #include <stdio.h>
 #include <stdlib.h>
