@@ -113,3 +113,8 @@ Hamiltonian cycle on 4x4:
   (2,1)->...->(0,2)->back to (0,1).
 - So: tag-only recursion failed (0/64); tag + port state recurses.
   The port state is exactly what the left/right connection check gives.
+- Naming (owner-approved simplification, 2026-12-30): cells are named by
+  position NW/NE/SW/SE (was A/D/B/C in the drawing and probes above), and
+  the four seam forms are LL=left-left(1), RL=right-left(2),
+  RR=right-right(3), NONE=no-link(4) (was ab/bc/cd/ad). `ad_walk.py` uses
+  the plain names; the earlier probes keep ABCD as their original record.

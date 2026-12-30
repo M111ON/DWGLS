@@ -1,18 +1,27 @@
 """ad_walk.py - depth2 walker fed ONLY by the ad descriptor (owner rule).
 
 Owner's rule (drawing): for a 2x2 block, checking how left/right connect
-is enough - the single missing seam (ad: left-left? right-left?
-right-right? no-link?) determines the whole block orientation.
+is enough - the single missing seam determines the whole orientation.
+
+NAMES (plain, owner-approved 2026-12-30; was ABCD in the drawing):
+  cells by position: NW NE / SW SE   (was A D / B C)
+  seam connection forms, by which side the red port heads sit on:
+    LL   = left-to-left      (drawing link NW-SW, form 1)
+    RL   = right-to-left     (drawing link SW-SE, form 2)
+    RR   = right-to-right    (drawing link SE-NE, form 3)
+    NONE = no link           (drawing missing seam NW-NE, form 4)
 
 Claim tested here: the depth2 (4x4) stateless walker that FAILED in
 snap_walk.py (0/64 tag-only rules) walks all 16 cells once each quadrant's
-orientation (mirror,rot) is obtained from ITS OWN ad descriptor (decoded,
-not read from the drawing table), and the quadrant's entry/exit fine cells
-are chosen by the shared-edge port (the seam facing the neighbour).
+orientation (mirror,rot) is obtained from ITS OWN ad (NONE-seam)
+descriptor (decoded, not read from the drawing table), and the quadrant's
+entry/exit fine cells are chosen by the shared-edge port (the seam facing
+the neighbour).
 
-Honest split: quadrant transform <- ad descriptor decode (blind to DRAW);
-fine cycle template A->D->C->B and coarse cycle A->D->C->B are the
-drawing's own cycles (same oracle as snap_probe), port choice is rule.
+Honest split: quadrant transform <- descriptor decode (blind to DRAW);
+fine cycle template NW->NE->SE->SW and coarse cycle NW->NE->SE->SW are
+the drawing's own cycles (same oracle as snap_probe), port choice is rule.
+Start port is a real degree of freedom: 2 of 4 start cells close the cycle.
 Oracle: global order must be a 16-cell Hamiltonian cycle (adjacent steps,
 no repeats, returns to start) - no assumed visiting order beyond that.
 """
@@ -30,7 +39,7 @@ def transform_vec(v, mirror, rot):
     if mirror: v = (-v[0], v[1])
     return rot_vec(v, rot)
 
-# ---- ad descriptor encode/decode (independent pair, as in ad_probe) ----
+# ---- descriptor encode/decode (independent pair, as in ad_probe) ----
 def ad_descriptor(mirror, rot):
     off = transform_vec((0, -1), mirror, rot)          # template offset North
     vec = transform_vec((1, 0), mirror, rot)           # template vec East
@@ -48,10 +57,16 @@ def decode_ad(off_dir, axis, vec_dir):
     return mirror, rot
 
 # ---- drawing template (oracle labels only, never fed to the walker) ----
-POS = {'A': (0, 0), 'D': (1, 0), 'B': (0, 1), 'C': (1, 1)}   # quadrant layout
-DRAW = {'A': (1, 0), 'D': (0, 0), 'B': (1, 1), 'C': (0, 3)}  # quadrant (mirror,rot)
+POS = {'NW': (0, 0), 'NE': (1, 0), 'SW': (0, 1), 'SE': (1, 1)}  # quadrant layout
+DRAW = {'NW': (1, 0), 'NE': (0, 0), 'SW': (1, 1), 'SE': (0, 3)} # quadrant (mirror,rot)
 CENTER = (0.5, 0.5)
-TEMPLATE_CYCLE = ['A', 'D', 'C', 'B']                        # fine CW cycle
+TEMPLATE_CYCLE = ['NW', 'NE', 'SE', 'SW']                       # fine CW cycle
+SEAM_FORMS = {  # template links by red-port side (owner naming, plain)
+    frozenset(('NW', 'SW')): 'LL',    # left-to-left   (form 1)
+    frozenset(('SW', 'SE')): 'RL',    # right-to-left  (form 2)
+    frozenset(('SE', 'NE')): 'RR',    # right-to-right (form 3)
+    frozenset(('NW', 'NE')): 'NONE',  # no link        (form 4, the ad seam)
+}
 
 def tf_point(p, mirror, rot):
     rel = (p[0] - CENTER[0], p[1] - CENTER[1])
@@ -64,7 +79,10 @@ def check(cond, msg):
     print(('  PASS ' if cond else '  FAIL ') + msg)
     if not cond: fails += 1
 
-print('== 1. quadrant orientation from ad descriptor alone ==')
+print('== 1. quadrant orientation from NONE-seam (ad) descriptor alone ==')
+print('   seam forms: LL=left-left(1) RL=right-left(2) RR=right-right(3) NONE=no-link(4)')
+for pair, form in sorted(SEAM_FORMS.items(), key=lambda kv: kv[1]):
+    print(f'   seam {sorted(pair)} = {form}')
 dec_ok = True
 for q, (m, r) in DRAW.items():
     dec = decode_ad(*ad_descriptor(m, r))
@@ -73,11 +91,11 @@ for q, (m, r) in DRAW.items():
 check(dec_ok, 'all 4 quadrant transforms recovered from ad descriptor alone')
 
 print('== 2. port-fed hierarchical walk over 4 quadrants ==')
-coarse_cycle = ['A', 'D', 'C', 'B']
+coarse_cycle = ['NW', 'NE', 'SE', 'SW']
 origin = {q: (POS[q][0] * 2, POS[q][1] * 2) for q in POS}
 
 def fine_cycle_world(q):
-    m, r = decode_ad(*ad_descriptor(*DRAW[q]))   # orientation ONLY from ad
+    m, r = decode_ad(*ad_descriptor(*DRAW[q]))   # orientation ONLY from descriptor
     cells = []
     for l in TEMPLATE_CYCLE:
         lp = tf_point(POS[l], m, r)
@@ -116,7 +134,7 @@ def try_walk(first_entry):
     return order_all
 
 successes = []
-for fe in fine_cycle_world('A'):
+for fe in fine_cycle_world('NW'):
     order_all = try_walk(fe)
     if order_all is None: continue
     back = abs(order_all[-1][0]-order_all[0][0]) + abs(order_all[-1][1]-order_all[0][1]) == 1
