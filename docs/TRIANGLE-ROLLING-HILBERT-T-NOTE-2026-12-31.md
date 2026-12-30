@@ -86,3 +86,36 @@ Open after probe: which physical direction class is the octa-touching
 one in a real tetra+octa honeycomb patch (probe shows property holds
 for any choice; physics must pick); 3D rolling on net folds (Thompson
 net -> solid) not yet simulated — 2D lattice only.
+
+## 3D net probe 2026-12-31 (triangle_3d_net_probe.py, ALL PASS)
+
+One regular tetrahedron subdivided at edge midpoints: 4 corner
+tetrahedra (edge 1) + central octahedron (vertices = 6 midpoints).
+
+- A octa skeleton derived structurally: midpoint pairs at distance 1
+  (half big edge) = exactly 12 edges. No direction was chosen.
+- A2 every octa edge is parallel to the opposite segment of the face
+  spanned by its two parent edges (mid-segment theorem) — structural.
+- B the 4 big faces each subdivide into 3 corner triangles + 1 central:
+  corner-tetra faces (12) ALL read exactly one 0 (all '101' under this
+  vertex ordering); central faces (4) read 000 — they ARE octa faces,
+  excluded from the tetra walk. => zero set = octa skeleton, NOT a
+  global direction class. On a big face, each corner triangle's zero
+  edge is its inner edge (midpoint-midpoint), parallel to opposite side.
+- C unfold (Thompson net, per-face placements — boundary points exist
+  once per incident face in the net): every small-triangle edge length
+  preserved, glued shared edges identical between copies, patterns
+  preserved. (First implementation stored one 2D coord per 3D point and
+  failed exactly on D copies — fixed by per-face placements.)
+- D rolling on the FOLDED solid surface graph (16 small triangles):
+  ring around edge-midpoint M_AB = 6 triangles, kind sequence
+  corner/corner/central/corner/corner/central — hexagon cycle closes.
+- E crossing a 0-edge (inner edge) moves corner<->central, i.e.
+  tetra cell <-> octa cell: the prime-side flip on the folded solid.
+
+Resolved: (1) no global 0-direction — zeros are the octa skeleton;
+(2) Thompson net folds closed (net lengths + ring closure);
+(3) central 000 faces are octa faces, correctly excluded from walk.
+Remaining open: infinite honeycomb patch beyond one subdivided tetra
+(same incidence rule per cell), gear-addition seam values on folded
+CD edge in 3D (2D probe E already covers the arithmetic).
