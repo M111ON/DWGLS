@@ -1,6 +1,12 @@
 # MOLAB-NEXT — finetune ที่ Molab แล้ว map เข้า container (เตรียมไว้ 2026-12-30)
 
-สถานะ: **เตรียมพร้อม รอ owner 2 อย่าง** — (1) dataset jsonl (2) Molab session URL ปัจจุบัน
+สถานะ: **dataset พร้อมแล้ว รออย่างเดียวคือ Molab session** (URL ของ notebook ที่เปิดอยู่)
+
+Dataset ชุดแรก (2026-12-30): export จาก magic-context `context.db` (active memories)
+→ `finetune_data_magic.jsonl` ในโฟลเดอร์นี้: **3,027 แถว, 1.25 MB**
+(ตัดแถวที่มีลักษณะ secret 66 แถว + ซ้ำ 78 แถวออก; ต่อแถว {"text","source","category"})
+แหล่งขยายเพิ่มภายหลัง: memcore `D:\tools\memcore\fact_store.v2.sqlite3`
+(exchange 25,020 + chatlog 30,976 — ดิบกว่า ต้องกรองก่อนใช้)
 
 ## เป้าหมาย
 
@@ -18,11 +24,15 @@ map seed/address เข้า container ด้วย LCC → แจกแจง�
 - ตัวรันที่เตรียมไว้: `molab_lora_probe.py` (LoRA r16, target q/k/v/o/gate/up/down,
   บันทึก adapter + merged safetensors + sha256 ทุกไฟล์; ขาด peft จะพิมพ์คำสั่ง pip ให้)
 
-## ยังขาด (owner ให้อย่างเดียว)
+## ยังขาดอย่างเดียว
 
-1. **dataset jsonl** — บรรทัดละ `{"text": "..."}` (หรือ `{"messages":[...]}` ก็ได้)
-2. **Molab sandbox URL ปัจจุบัน** — URL เป็น per-session เก็บในเครื่องนี้ไม่ได้
+1. **Molab sandbox URL ปัจจุบัน** — URL เป็น per-session เก็บในเครื่องนี้ไม่ได้
    (token อ่านจาก `%TEMP%\opencode\marimo_token.txt` ห้ามพิมพ์ออกมา)
+   ทางเชื่อมเอง: เปิด notebook ในแท็บ Molab ของ OpenBot browser →
+   เมนู marimo → Pair an agent → เอา token ไปรัน pair execute เอง
+   (ไม่ต้องส่ง URL/token ในแชท) — เงื่อนไขคือ notebook เปิดอยู่และ login ไว้
+2. dataset: มีชุดแรกแล้ว (`finetune_data_magic.jsonl`) ใช้รันได้เลย
+   หรือ owner จะให้ชุดเฉพาะทางเพิ่มทีหลังก็ได้ (บรรทัดละ `{"text": "..."}`)
 
 ## วิธีรัน (เมื่อครบ 2 อย่าง)
 
