@@ -81,7 +81,12 @@ function draw(hoverIdx = -1) {
   let shown = 0;
   for (let i = 0; i < N; i++) {
     const isL = locked.has(i), isM = matches(i);
-    if (!isL && !isM) continue;               // ไม่ตรงและไม่ล็อก = ไม่แสดงเลย
+    if (target < 0) {                          // ยังไม่เลือกเป้าหมาย: เห็นสนามจางๆ ทั้งหมด
+      ctx.fillStyle = 'rgba(120,160,210,0.35)';
+      ctx.beginPath(); ctx.arc(XY[i][0] * W, XY[i][1] * H, 1.6, 0, 7); ctx.fill();
+      continue;
+    }
+    if (!isL && !isM) continue;               // เลือกแล้ว: ไม่ตรงและไม่ล็อก = ไม่แสดงเลย
     shown++;
     const x = XY[i][0] * W, y = XY[i][1] * H;
     ctx.beginPath();
