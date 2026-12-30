@@ -61,38 +61,39 @@ function drawDice() {
   const quad = pts => pts.map(p => p.map(v => v.toFixed(1)).join(',')).join(' ');
   const cen = pts => [pts.reduce((a, p) => a + p[0], 0) / 4, pts.reduce((a, p) => a + p[1], 0) / 4];
   let svg = '<svg viewBox="-18 -34 346 335" width="100%">';
-  const face = (pts, fill, label, pushOut = false) => {
+  const texts = [];
+  const face = (pts, fill, label, pushOut = false, small = '') => {
+    svg += `<polygon points="${quad(pts)}" fill="${fill}" stroke="#333" stroke-width="1.2" opacity="0.92"/>`;
     const c0 = cen(pts);
     let c = c0;
-    if (pushOut) {  // ช่องติดจุดกลาง: ขยับเลข seed ออกห่างจุดกลาง 18px เลี่ยงทับ A/B/C
+    if (pushOut) {  // ช่องติดจุดกลาง: ขยับเลข seed ออก 8px ยังอยู่ในช่องตัวเอง
       const ctrPt0 = P(2, 2, 2);
       let dx = c0[0] - ctrPt0[0], dy = c0[1] - ctrPt0[1];
       const len = Math.hypot(dx, dy) || 1;
       c = [c0[0] + dx / len * 8, c0[1] + dy / len * 8];
     }
-    svg += `<polygon points="${quad(pts)}" fill="${fill}" stroke="#333" stroke-width="1.2" opacity="0.92"/>` +
-           `<text x="${c[0]}" y="${c[1] + 4}" text-anchor="middle" font-size="12" font-weight="bold" fill="#111">${label}</text>`;
+    texts.push({ x: c[0], y: c[1] + 4, str: label, size: 12, fill: '#111' });
+    if (small) {  // ตัวเล็ก a-l ทุมมุมช่อง (ห่างจากเลขกลางช่อง)
+      const lp = [c0[0] + (pts[0][0] - c0[0]) * 0.55, c0[1] + (pts[0][1] - c0[1]) * 0.55];
+      texts.push({ x: lp[0], y: lp[1] + 3, str: small, size: 9, fill: '#222', opacity: 0.75 });
+    }
   };
-  // ด้านซ้าย (y=2) -> seeds[7..10]; ด้านขวา (x=2) -> seeds[11..14]; บน (z=2) -> seeds[3..6]
+  // ด้านซ้าย (y=2) -> seeds[7..10] ตัวเล็ก a-d; ขวา (x=2) -> seeds[11..14] e-h; บน (z=2) -> seeds[3..6] i-l
   let j = 0;
   for (let z = 1; z >= 0; z--) for (let x = 0; x < 2; x++)
-    face([P(x,2,z), P(x+1,2,z), P(x+1,2,z+1), P(x,2,z+1)], '#7fb3e8', S[7 + (j)], x === 1 && z === 1), j++;
+    face([P(x,2,z), P(x+1,2,z), P(x+1,2,z+1), P(x,2,z+1)], '#7fb3e8', S[7 + j], x === 1 && z === 1, 'abcd'[j]), j++;
   j = 0;
   for (let z = 1; z >= 0; z--) for (let y = 0; y < 2; y++)
-    face([P(2,y,z), P(2,y+1,z), P(2,y+1,z+1), P(2,y,z+1)], '#e88a7b', S[11 + (j)], y === 1 && z === 1), j++;
+    face([P(2,y,z), P(2,y+1,z), P(2,y+1,z+1), P(2,y,z+1)], '#e88a7b', S[11 + j], y === 1 && z === 1, 'efgh'[j]), j++;
   j = 0;
   for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++)
-    face([P(x,y,2), P(x+1,y,2), P(x+1,y+1,2), P(x,y+1,2)], '#f7d774', S[3 + (j)], x === 1 && y === 1), j++;
-  // ตัวอักษร 3 ตัวตรงกลางเครื่องหมาย + ข้างใน: A/B/C อย่างละตัวในแต่ละหน้า รอบจุดที่ 3 หน้าเจอกัน (เห็นได้แค่ 3)
-  const ctrPt = P(2, 2, 2);
-  const faceCtr = { A: P(1, 1, 2), B: P(1, 2, 1), C: P(2, 1, 1) };
-  for (const ch of ['A', 'B', 'C']) {
-    const fc = faceCtr[ch];
-    let dx = fc[0] - ctrPt[0], dy = fc[1] - ctrPt[1];
-    const len = Math.hypot(dx, dy) || 1; dx /= len; dy /= len;
-    const lx = ctrPt[0] + dx * 11, ly = ctrPt[1] + dy * 11;
-    svg += `<text x="${lx.toFixed(1)}" y="${(ly + 5).toFixed(1)}" text-anchor="middle" font-size="13" font-weight="bold" fill="#ff6b5e" style="paint-order:stroke;stroke:#0b1220;stroke-width:3.5">${ch}</text>`;
-  }
+    face([P(x,y,2), P(x+1,y,2), P(x+1,y+1,2), P(x,y+1,2)], '#f7d774', S[3 + j], x === 1 && y === 1, 'ijkl'[j]), j++;
+  // ตัวใหญ่ A/B/C สกรีนเป็นพื้นหลังของแต่ละหน้าใหญ่ตามสี (วาดทับพื้นหน้า ใต้เลข seed)
+  const marks = [['A', P(1,1,2), '#b8860b'], ['B', P(1,2,1), '#2b5ea7'], ['C', P(2,1,1), '#b03a2e']];
+  for (const [ch, c, fill] of marks)
+    svg += `<text x="${c[0]}" y="${c[1] + 20}" text-anchor="middle" font-size="58" font-weight="900" fill="${fill}" opacity="0.30">${ch}</text>`;
+  for (const t of texts)
+    svg += `<text x="${t.x.toFixed(1)}" y="${t.y.toFixed(1)}" text-anchor="middle" font-size="${t.size}" font-weight="bold" fill="${t.fill}"${t.opacity ? ` opacity="${t.opacity}"` : ''}>${t.str}</text>`;
   svg += '</svg>';
   box.innerHTML = svg;
   panel.querySelector('h3').textContent = '🎲 Cube 2 ชั้น — เป้าหมาย #' + target;
@@ -103,7 +104,9 @@ function drawDice() {
 ` +
     `ชั้น 1 (3 หน้า @ มุม octant): บน=${S[0]} ซ้าย=${S[1]} ขวา=${S[2]}
 ` +
-    `ชั้น 2 (12 หน้าจำลอง): บน=[${S.slice(3,7).join(',')}] ซ้าย=[${S.slice(7,11).join(',')}] ขวา=[${S.slice(11,15).join(',')}]`;
+    `ชั้น 2 (12 หน้าจำลอง): บน=[${S.slice(3,7).join(',')}] ซ้าย=[${S.slice(7,11).join(',')}] ขวา=[${S.slice(11,15).join(',')}] (ตัวเล็ก a-l กำกับแต่ละหน้า)
+` +
+    `ด้านหลังอีก 12 หน้า (m-x) อยู่ฝั่งมองไม่เห็นจากมุมนี้`;
 }
 function draw(hoverIdx = -1) {
   const W = cv.clientWidth, H = cv.clientHeight;
