@@ -1,0 +1,15 @@
+null-query separation test: nomic (Thai MIRACL subset, 300 real queries, 10000 docs)
+null sets: a = random Thai chars, b = random latin, c = real Thai questions outside corpus
+
+[nomic] dim 768  background 20k pairs: mean 0.135 sd 0.073
+set           n   mean    p10    p50    p90
+real        300  0.651  0.544  0.661  0.742
+
+null      AUC_raw AUC_marg    AUC_z   | top1 mean/p90
+null_a      1.000    0.912    1.000   | 0.321/0.349
+null_b      1.000    0.921    1.000   | 0.281/0.315
+null_c      0.865    0.708    0.865   | 0.518/0.626
+
+threshold(90% real pass, raw) = 0.544 -> null pass: null_a 0% null_b 0% null_c 38%
+threshold(90% real pass, margin) = 0.013 -> null pass: null_a 37% null_b 30% null_c 77%
+threshold(90% real pass, z) = 5.607 -> null pass: null_a 0% null_b 0% null_c 38%

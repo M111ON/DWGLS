@@ -1,0 +1,18 @@
+rerank/keyword vs cosine - Thai MIRACL subset (300 real, null 100 each)
+candidates = nomic top-10; docs 10000
+
+[cos] real mean 0.651 p10 0.544 p50 0.661 p90 0.742
+           AUC_a    AUC_b    AUC_c | thr90 -> null pass
+cos        1.000    1.000    0.865 | 0.544 -> a 0% b 0% c 38%
+[bm25] real mean 32.771 p10 14.191 p50 27.852 p90 56.117
+           AUC_a    AUC_b    AUC_c | thr90 -> null pass
+bm25       0.995    1.000    0.690 | 14.191 -> a 2% b 0% c 70%
+[rerank] real mean 7.130 p10 3.118 p50 7.840 p90 10.515
+           AUC_a    AUC_b    AUC_c | thr90 -> null pass
+rerank     1.000    1.000    0.909 | 3.118 -> a 0% b 0% c 19%
+
+combo cos>=0.544 AND (rerank>=3.118 OR bm25>=14.19): real 88%  null_a 0%  null_b 0%  null_c 36%
+combo cos>=0.544 AND rerank>=3.118: real 85%  null_a 0%  null_b 0%  null_c 17%
+
+rerank time/query: mean 72 ms  p90 90 ms  (10 docs per call)
+peak RSS: 306 MB

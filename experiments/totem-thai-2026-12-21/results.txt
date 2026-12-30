@@ -1,0 +1,50 @@
+Thai MIRACL experiments - totem-thai-2026-12-21 (ALLO)
+========================================================
+
+DATA
+  source      MIRACL Thai: miracl/miracl (topics+qrels dev+train) + miracl/miracl-corpus th
+  queries     300 (first 300 topics with qrels)
+  corpus      10,000 docs = 517 relevant (from qrels) + 9,483 random
+              (full Thai corpus = 542,166 passages scanned)
+  truncated   74 / 10,000 docs exceed 512 tokens (cut to 500 ids so the
+              512-token sidecar cap incl. prefix is not exceeded)
+  similar     13 groups / 26 queries share a relevant doc (13 pairs)
+  embedder    nomic-embed-text-v2-moe F16 via llama-server 127.0.0.1:18095,
+              "search_query: " / "search_document: ", L2 normalised
+
+BASELINE (300 queries x 10k docs)
+  dim      recall@10   MRR@10
+  768        0.9942    0.9642
+  512        0.9908    0.9621
+  256        0.9914    0.9562
+  128        0.9691    0.9382
+  256->768   0.9942    0.9642   (B=100 shortlist, exact 768 rescore)
+
+PATH (K=512 anchors trained on Thai docs, best-first walk, 13 real similar pairs)
+  prefix L=1 agree            0.462
+  prefix L=2 agree            0.231
+  prefix L=3 agree            0.154
+  back-off (L3 else L2)       0.231
+  back-off (L3 else L2 else L1) 0.462
+  end bucket in other's L2    0.615
+  end bucket in other's L3    0.615
+  target >= 0.95: NOT met; small sample (13 pairs)
+
+TOTEM (3 rounds, click 0.8, wrong feedback 0.3, 5 seeds, cap 1/16, c 0.5)
+  arm flat cosine gate p99 (theta 0.416)
+    set        n     alpha    d top1          d rec@10
+    repeat   150.0   0.0433  -0.001+-0.003   +0.000+-0.000
+    similar    5.2   0.0446  +0.000+-0.000   +0.000+-0.000
+    new      150.0   0.0207  +0.000+-0.000   +0.000+-0.000
+    totems/seed 216   alpha max 0.06031 (cap 0.06250)
+  arm prefix L=3 + back-off
+    set        n     alpha    d top1          d rec@10
+    repeat   150.0   0.0514  +0.017+-0.011   +0.000+-0.000
+    similar    5.2   0.0399  +0.000+-0.000   +0.000+-0.000
+    new      150.0   0.0223  +0.001+-0.003   +0.000+-0.000
+    totems/seed 144   alpha max 0.05882 (cap 0.06250)
+
+NOT MEASURED
+  full 542k corpus (random distractors are easy), hard negatives, real Thai
+  query logs, cross-encoder acceptance signal, chunking of long docs,
+  statistical confidence (13 similar pairs, 5 seeds).

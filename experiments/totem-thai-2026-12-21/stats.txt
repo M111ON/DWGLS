@@ -1,0 +1,7 @@
+dataset: MIRACL Thai (miracl/miracl + miracl-corpus th)
+queries: 300 (dev+train, in file order)
+corpus: 10000 docs (relevant 517 + random 9483)
+corpus docs scanned: 542166
+docs truncated at 512 tok: 74 / 10000
+queries truncated at 512 tok: 0
+similar groups: 13

@@ -1,0 +1,15 @@
+null-query separation test: bge (Thai MIRACL subset, 300 real queries, 10000 docs)
+null sets: a = random Thai chars, b = random latin, c = real Thai questions outside corpus
+
+[bge] dim 1024  background 20k pairs: mean 0.219 sd 0.069
+set           n   mean    p10    p50    p90
+real        300  0.705  0.608  0.714  0.777
+
+null      AUC_raw AUC_marg    AUC_z   | top1 mean/p90
+null_a      0.997    0.876    0.997   | 0.460/0.489
+null_b      0.998    0.865    0.998   | 0.456/0.482
+null_c      0.887    0.751    0.887   | 0.574/0.684
+
+threshold(90% real pass, raw) = 0.608 -> null pass: null_a 0% null_b 0% null_c 32%
+threshold(90% real pass, margin) = 0.012 -> null pass: null_a 47% null_b 50% null_c 69%
+threshold(90% real pass, z) = 5.675 -> null pass: null_a 0% null_b 0% null_c 32%

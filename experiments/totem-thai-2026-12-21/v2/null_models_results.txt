@@ -1,0 +1,26 @@
+NULL-QUERY SEPARATION ACROSS EMBEDDING MODELS (2026-12-21, v2)
+================================================================
+Question: does a model tell a real Thai query from a garbage one?
+Setup: one shared corpus, 10,000 Thai MIRACL docs, 300 real dev queries.
+null_a 100 random Thai character strings (5-30 chars)
+null_b 100 random ASCII keyboard mash
+null_c 100 real Thai questions (MIRACL train) whose answers are NOT in the corpus
+Metric: top-1 cosine over the corpus; AUC real vs null; pass@real90 = share of
+null queries that reach the threshold that lets 90% of real queries through.
+
+model                dim   real  null_a  AUC_a  pass_a  null_b  AUC_b  pass_b  null_c  AUC_c  pass_c
+nomic-v2-moe         768  .651   .319  1.000   0%     .277  1.000   0%     .495   .900   31%
+bge-m3 (earlier run) 1024  .705   .460   .997   0%     .456   .998   0%     .574   .887   32%
+qwen3-embed-0.6b    1024  .647   .452   .954  11%     .579   .741  90%     .515   .857   35%
+embeddinggemma-2     768  .813   .774   .868  53%     .722   .990   0%     .743   .920   17%
+e5-small (q8 gguf)     -     -      -     -      -     -      -     -     -      -      -
+
+Notes
+  - e5-small: this GGUF cannot tokenize Thai at all (server returns HTTP 500,
+    "invalid unordered_map<K, T> key" on the first Thai passage) -> not measurable.
+  - bge-m3 row is from the earlier null_test run in ../null_test/bge_results.txt, same corpus and nulls.
+  - nomic separates both kinds of garbage perfectly and is the best on out-of-corpus (AUC .900).
+  - embeddinggemma-2 shows the compressed-score symptom: real .813 but random Thai .774,
+    so half of the random Thai strings pass the 90%-real threshold (AUC only .868).
+  - qwen3-embed lets 90% of ASCII mash through; its real-vs-null_b AUC is .741, the worst.
+  - No model separates "real question, answer not in corpus" well (AUC .857-.920, 17-35% pass).

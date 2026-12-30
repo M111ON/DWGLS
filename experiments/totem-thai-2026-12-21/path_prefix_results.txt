@@ -1,0 +1,9 @@
+K=512 anchors from Thai docs; similar pairs = share a relevant doc (n=13)
+prefix L=1 agree: 0.462
+prefix L=2 agree: 0.231
+prefix L=3 agree: 0.154
+back-off (L=3 else L=2): 0.231
+back-off (L=3 else L=2 else L=1): 0.462
+end bucket in other's L=2 prefix: 0.615
+end bucket in other's L=3 prefix: 0.615
+LCP histogram: L0=7, L1=3, L2=1, L3=2
