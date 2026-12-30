@@ -56,6 +56,17 @@ docs/ABDC-ORIENTATION-MANUAL-2026-12-30.md; this note adds tonight's T-form.
   geometries: heading is carried by the moving piece itself (one-hot
   marker on square, rolling contact edge on triangle), never by coordinates.
 
+## Core promotion 2026-12-31 (owner: integrate, staged)
+
+- `core/geo_hilbertT.h` — T one-hot code + rotation/mirror dihedral.
+- `core/geo_triangle_roll.h` — doubled-FCC Thompson tetra, octa skeleton
+  derived by incidence (12 edges), corner/central face patterns,
+  rolling state machine (6-step hexagon close; measured heading
+  sequence 2,2,4,4,0,0 from start 0).
+- `tests/test_hilbertT.c` — ALL PASS (build: gcc -O2 -std=c11 -Icore).
+- Consumer wiring (hbv_geo_stream opt-in / mockup swarm) deferred until
+  a consumer task calls for it; existing paths untouched.
+
 ## Probe results 2026-12-31 (experiments/lblock-snap-2026-12-30/triangle_rolling_probe.py, ALL PASS)
 
 Model: triangular lattice via rhombus split; edge dirs 0=e1, 1=e2, 2=diag.
