@@ -95,21 +95,28 @@ function drawDice() {
   const quad = pts => pts.map(p => p.map(v => v.toFixed(1)).join(',')).join(' ');
   const cen = pts => [pts.reduce((a, p) => a + p[0], 0) / 4, pts.reduce((a, p) => a + p[1], 0) / 4];
   let svg = '<svg viewBox="-18 -34 346 335" width="100%">';
-  const face = (pts, fill, label) => {
-    const c = cen(pts);
+  const face = (pts, fill, label, pushOut = false) => {
+    const c0 = cen(pts);
+    let c = c0;
+    if (pushOut) {  // ช่องติดจุดกลาง: ขยับเลข seed ออกห่างจุดกลาง 18px เลี่ยงทับ A/B/C
+      const ctrPt0 = P(2, 2, 2);
+      let dx = c0[0] - ctrPt0[0], dy = c0[1] - ctrPt0[1];
+      const len = Math.hypot(dx, dy) || 1;
+      c = [c0[0] + dx / len * 18, c0[1] + dy / len * 18];
+    }
     svg += `<polygon points="${quad(pts)}" fill="${fill}" stroke="#333" stroke-width="1.2" opacity="0.92"/>` +
            `<text x="${c[0]}" y="${c[1] + 4}" text-anchor="middle" font-size="12" font-weight="bold" fill="#111">${label}</text>`;
   };
   // ด้านซ้าย (y=2) -> seeds[7..10]; ด้านขวา (x=2) -> seeds[11..14]; บน (z=2) -> seeds[3..6]
   let j = 0;
   for (let z = 1; z >= 0; z--) for (let x = 0; x < 2; x++)
-    face([P(x,2,z), P(x+1,2,z), P(x+1,2,z+1), P(x,2,z+1)], '#7fb3e8', S[7 + (j++)]);
+    face([P(x,2,z), P(x+1,2,z), P(x+1,2,z+1), P(x,2,z+1)], '#7fb3e8', S[7 + (j)], x === 1 && z === 1), j++;
   j = 0;
   for (let z = 1; z >= 0; z--) for (let y = 0; y < 2; y++)
-    face([P(2,y,z), P(2,y+1,z), P(2,y+1,z+1), P(2,y,z+1)], '#e88a7b', S[11 + (j++)]);
+    face([P(2,y,z), P(2,y+1,z), P(2,y+1,z+1), P(2,y,z+1)], '#e88a7b', S[11 + (j)], y === 1 && z === 1), j++;
   j = 0;
   for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++)
-    face([P(x,y,2), P(x+1,y,2), P(x+1,y+1,2), P(x,y+1,2)], '#f7d774', S[3 + (j++)]);
+    face([P(x,y,2), P(x+1,y,2), P(x+1,y+1,2), P(x,y+1,2)], '#f7d774', S[3 + (j)], x === 1 && y === 1), j++;
   // ตัวอักษร 3 ตัวตรงกลางเครื่องหมาย + ข้างใน: A/B/C อย่างละตัวในแต่ละหน้า รอบจุดที่ 3 หน้าเจอกัน (เห็นได้แค่ 3)
   const ctrPt = P(2, 2, 2);
   const faceCtr = { A: P(1, 1, 2), B: P(1, 2, 1), C: P(2, 1, 1) };
@@ -117,8 +124,8 @@ function drawDice() {
     const fc = faceCtr[ch];
     let dx = fc[0] - ctrPt[0], dy = fc[1] - ctrPt[1];
     const len = Math.hypot(dx, dy) || 1; dx /= len; dy /= len;
-    const lx = ctrPt[0] + dx * 26, ly = ctrPt[1] + dy * 26;
-    svg += `<text x="${lx.toFixed(1)}" y="${(ly + 6).toFixed(1)}" text-anchor="middle" font-size="18" font-weight="bold" fill="#ff6b5e" style="paint-order:stroke;stroke:#0b1220;stroke-width:4">${ch}</text>`;
+    const lx = ctrPt[0] + dx * 19, ly = ctrPt[1] + dy * 19;
+    svg += `<text x="${lx.toFixed(1)}" y="${(ly + 6).toFixed(1)}" text-anchor="middle" font-size="16" font-weight="bold" fill="#ff6b5e" style="paint-order:stroke;stroke:#0b1220;stroke-width:4">${ch}</text>`;
   }
   svg += '</svg>';
   box.innerHTML = svg;
