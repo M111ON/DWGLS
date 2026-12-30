@@ -94,6 +94,28 @@ python safetensors_diff.py <base.safetensors> lora_out/merged/model.safetensors
   + model.safetensors merged (988MB) — Drive desktop ซิงค์ขึ้นคลาวด์ให้เอง
   (โฟลเดอร์ Drive ไม่เข้า git โดยตั้งใจ)
 
+## Map เข้า container ผ่าน LCC (2026-12-30, ลองแล้วใช้งานได้)
+
+แปลง safetensors เป็น GGUF bf16 ด้วย `st_to_gguf.py` ในโฟลเดอร์นี้
+(เขียน GGUF v3 ตรงๆ ไม่ใช้ torch: ชื่อ HF→GGUF, dims กลับด้าน, align 32)
+แล้วรัน `tools/geo_cube_serve.c` โหมด `GEO_LCC_TAG=1` เป็นเครื่องตรวจ:
+
+```
+python st_to_gguf.py <model.safetensors> <out.gguf>
+GEO_LCC_TAG=1 ./build/geo_cube_serve.exe <out.gguf>
+```
+
+ผลบน base และ merged (7743 parts, 988.1MB ทั้งคู่):
+- VERIFY byte-identical 0 bad parts, tensor-xor == model-xor: yes
+- lcc roundtrip 7743/7743, buckets-xor == model-xor: yes, six-view lossless
+- เทียบแถวราย tensor (base vs merged): **แตะ 168/290 tensors เป๊ะ**
+  = 24 ชั้น × 7 target modules (attn 96 + ffn 72);
+  embed/norms/biases ไม่ถูกแตะ — ตรงกับ touch-map บน Molab ทุกจุด
+
+GGUF ที่แปลงมี metadata ขั้นต่ำ (general.*) พอสำหรับตัวอ่านของ repo;
+ถ้าจะรัน llama จริงต่อด้วย ต้อง quantize (llama-quantize) + tokenizer KV
+ซึ่งอยู่นอกสโคปขั้นนี้
+
 ## ประมาณการ
 
 0.5B LoRA บน PRO 6000: ข้อมูลหลักหมื่นตัวอย่าง เสร็จในหลักนาที–ครึ่งชั่วโมง
