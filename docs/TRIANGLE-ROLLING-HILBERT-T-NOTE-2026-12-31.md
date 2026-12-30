@@ -119,3 +119,26 @@ Resolved: (1) no global 0-direction — zeros are the octa skeleton;
 Remaining open: infinite honeycomb patch beyond one subdivided tetra
 (same incidence rule per cell), gear-addition seam values on folded
 CD edge in 3D (2D probe E already covers the arithmetic).
+
+## Diamond seam / sliding window / Peano tetra walk (owner, 2026-12-31 late)
+
+- Octahedron vertex axes (6 vertices) ARE xyz (the 3 center squares);
+  face normals are <111>, tilted 54.7deg from xyz — triangle planes live
+  on the tilted set, square planes on the straight set.
+- The 8 tetrahedra around an octahedron: apex across each face lands at
+  (+-1,+-1,+-1) = cube corners = the 8 octants (sign triples).
+- Octahedron drawn vertex-up = diamond: upper pyramid (+) base-to-base
+  with lower pyramid (-). Its equator square is the SEAM between the
+  two sides; every face touching the seam belongs to a pyramid — the
+  border is pyramids all along. Crossing the seam: + here = - there,
+  face flips to its prime mirror (alpha<->alpha'), the invisible U-U
+  line in triangle terms, the shared CD edge in Thompson-pair terms.
+  No third territory at the seam: no zero zone, both sides always present.
+- The seam works as a SLIDING WINDOW: the window slides across it, the
+  visible side swaps +/-, the register behind never changes.
+- Tetra rolling walk = Peano curve structurally: both base-3 recursive
+  (triangle midpoint subdivision 1->3->9; Peano 3^n blocks) vs Hilbert
+  base-2/4; the up/down flip per roll matches Peano's U-turn motif.
+  Recorded distinction (HANDOFF-CURRENT): square Peano = 4-point U-turn
+  motif cutting Hilbert every 3 points (core/isometric_map.h:114);
+  triangle rolling is the separate variant of the same idea.
