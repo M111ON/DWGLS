@@ -106,11 +106,10 @@ function drawDice() {
       const len = Math.hypot(dx, dy) || 1;
       c = [c0[0] + dx / len * 8, c0[1] + dy / len * 8];
     }
-    texts.push({ x: c[0], y: c[1] + 4, str: label, size: 12, fill: '#111' });
-    if (small) {  // ตัวเล็ก a-l ทุมมุมช่อง (ห่างจากเลขกลางช่อง)
-      const lp = [c0[0] + (pts[0][0] - c0[0]) * 0.55, c0[1] + (pts[0][1] - c0[1]) * 0.55];
-      texts.push({ x: lp[0], y: lp[1] + 3, str: small, size: 9, fill: '#222', opacity: 0.75 });
-    }
+    // seed คือตัวอักษร (ป้ายหลักกลางหน้า); ตัวเลข int8 คือข้อมูลด้านใน (ตัวเล็กมุมช่อง)
+    texts.push({ x: c[0], y: c[1] + 2, str: small, size: 14, fill: '#111' });
+    const lp = [c0[0] + (pts[0][0] - c0[0]) * 0.62, c0[1] + (pts[0][1] - c0[1]) * 0.62];
+    texts.push({ x: lp[0], y: lp[1] + 3, str: label, size: 9, fill: '#222', opacity: 0.8 });
   };
   // ด้านซ้าย (y=2) -> seeds[7..10] ตัวเล็ก a-d; ขวา (x=2) -> seeds[11..14] e-h; บน (z=2) -> seeds[3..6] i-l
   let j = 0;
@@ -134,8 +133,8 @@ function drawDice() {
   info.textContent =
     `จัดวาง 2x2:  A D / B C\n` +
     `ลิงก์: ab ✓ · bc ✓ · cd ✓ · ad ✗ (รอยต่อเปิด = ทางเข้าออกระดับบน)\n` +
-    `ชั้น 1 (3 หน้า @ มุม octant): บน=${S[0]} ซ้าย=${S[1]} ขวา=${S[2]}\n` +
-    `ชั้น 2 (12 หน้าจำลอง): บน=[${S.slice(3,7).join(',')}] ซ้าย=[${S.slice(7,11).join(',')}] ขวา=[${S.slice(11,15).join(',')}] (ตัวเล็ก a-l กำกับแต่ละหน้า)\n` +
+    `ชั้น 1 seed: A(บน)=${S[0]} B(ซ้าย)=${S[1]} C(ขวา)=${S[2]}\n` +
+    `ชั้น 2 seed: i-l(บน)=[${S.slice(3,7).join(',')}] a-d(ซ้าย)=[${S.slice(7,11).join(',')}] e-h(ขวา)=[${S.slice(11,15).join(',')}] — ตัวอักษรคือ seed, เลขในวงเล็บคือข้อมูลด้านใน\n` +
     `ด้านหลังอีก 12 หน้า (m-x) อยู่ฝั่งมองไม่เห็นจากมุมนี้`;
 }
 function draw(hoverIdx = -1) {
