@@ -99,6 +99,32 @@ static inline uint32_t frame_ptr_slot(uint32_t i)
 #endif
 }
 
+/* ── Pointer-side lt_jump / tower ladder (wired 2026-12-31) ─────────────────
+ * The intra-tower ladder (192 slots = 3 towers x 64) is a pointer walk too:
+ * placement slot = tl_jump(p) = (p*37) % 192 (gcd(37,192)=1, bijection;
+ * modulo is exact — 192 is not a power of two, never AND with 191).
+ * Active walk = tl_next_active: local index 0..47, wraps to next tower.
+ * With FRAME_USE_TOWER_LADDER both delegate to geo_tower_ladder.h;
+ * without, the explicit formulas below (identical, proven by test). */
+#define FRAME_TOWER_SLOTS 192u /* == TL_TOTAL */
+#ifdef FRAME_USE_TOWER_LADDER
+#include "geo_tower_ladder.h"
+static inline uint32_t frame_ptr_tower_slot(uint32_t p) { return tl_jump(p); }
+static inline uint32_t frame_ptr_tower_next(uint32_t slot) { return tl_next_active(slot); }
+#else
+static inline uint32_t frame_ptr_tower_slot(uint32_t p)
+{
+    return ((p % FRAME_TOWER_SLOTS) * FRAME_STRIDE) % FRAME_TOWER_SLOTS;
+}
+static inline uint32_t frame_ptr_tower_next(uint32_t slot)
+{
+    uint32_t tower = (slot % FRAME_TOWER_SLOTS) / 64u;
+    uint32_t l = ((slot % 64u) % 48u) + 1u;
+    if (l >= 48u) return ((tower + 1u) % 3u) * 64u;
+    return tower * 64u + l;
+}
+#endif
+
 static inline uint16_t frame_cpair(uint16_t enc)
 {
     return (uint16_t)((enc + FRAME_CYCLE / 2u) % FRAME_CYCLE);
