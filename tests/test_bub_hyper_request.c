@@ -52,6 +52,20 @@ int main(void) {
     printf("T3 internal-node make rc=%d (expect -1)\n", rc);
     if (rc != -1) return 1;
 
+    /* 8 views: clone the store 8x; corrupt leaf in some views */
+    static uint8_t views[BUB_REQ_VIEWS][BUB_TOTAL_MAX];
+    const uint8_t *vp[BUB_REQ_VIEWS];
+    for (uint32_t v = 0; v < BUB_REQ_VIEWS; v++) { memcpy(views[v], L1, sizeof(L1)); vp[v] = views[v]; }
+    int vok = -1;
+    for (uint32_t v = 0; v < 3; v++) views[v][bub_off(2) + 1] = 1u; /* 3 views wrong */
+    rc = bub_req_reconstruct_views(&req_remote, vp, D, M2, path, &vok);
+    printf("T4 3-of-8 wrong: rc=%d views_ok=%d (expect 0 / 5)\n", rc, vok);
+    if (rc != 0 || vok != 5 || memcmp(M1, M2, bub_off(D + 1u)) != 0) return 1;
+    views[3][bub_off(2) + 1] = 1u; /* now 4 of 8 wrong */
+    rc = bub_req_reconstruct_views(&req_remote, vp, D, M2, path, &vok);
+    printf("T5 4-of-8 wrong: rc=%d views_ok=%d (expect -3 / 4)\n", rc, vok);
+    if (rc != -3 || vok != 4) return 1;
+
     printf("ALL PASS\n");
     return 0;
 }

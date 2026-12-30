@@ -56,6 +56,39 @@ static inline uint32_t bub_req_box(const BubRequest *req) {
     return hj3_tower(bub_req_gate(req));
 }
 
+static inline int bub_req_reconstruct(const BubRequest *req, const uint8_t *L_dest,
+                                      uint32_t D, uint8_t *M_out, uint8_t *path_out);
+
+/* ── 8-view tolerance (owner 2026-12-31) ────────────────────────────────────
+ * The box clones itself into 8 views automatically (full box built, only
+ * some views read). A request must be wrong in 4 of 8 views before it
+ * breaks: <=3 wrong views still reconstruct from a correct view.
+ * A view is "correct" iff its leaf nibble at (leaf_d, leaf_i) equals the
+ * request's seed nibble. Quorum: >=5 correct views of 8. */
+#define BUB_REQ_VIEWS   8u
+#define BUB_REQ_QUORUM  5u /* correct views needed; wrong >=4 breaks */
+
+static inline int bub_req_view_ok(const BubRequest *req, const uint8_t *L_view) {
+    if (!req || !L_view) return 0;
+    return L_view[bub_off(req->leaf_d) + req->leaf_i] == req->leaf_nibble;
+}
+
+/* destination side over 8 views: reconstruct from the first correct view.
+ * 0=ok, -3=quorum lost (>=4 of 8 views wrong), else bub_req_reconstruct codes.
+ * views_ok_out (nullable) receives the correct-view count either way. */
+static inline int bub_req_reconstruct_views(const BubRequest *req,
+                                            const uint8_t *const L_views[BUB_REQ_VIEWS],
+                                            uint32_t D, uint8_t *M_out,
+                                            uint8_t *path_out, int *views_ok_out) {
+    int ok = 0, first = -1;
+    for (uint32_t v = 0; v < BUB_REQ_VIEWS; v++) {
+        if (bub_req_view_ok(req, L_views[v])) { ok++; if (first < 0) first = (int)v; }
+    }
+    if (views_ok_out) *views_ok_out = ok;
+    if (ok < (int)BUB_REQ_QUORUM) return -3;
+    return bub_req_reconstruct(req, L_views[first], D, M_out, path_out);
+}
+
 /* destination side: bottom-up reconstruct the whole line from the local
  * leaf store, then walk leaf -> root (child knows parent: idx>>2) filling
  * path_out[0..leaf_d] with the M nibbles bottom-to-top.
