@@ -1,0 +1,8 @@
+# mem_bw_bench result - 2026-12-15 - Pentium G4400, 512 KB L2, 3 MB L3, 2x4 GB DDR4-2133 (ChannelA-DIMM2 + ChannelB-DIMM2)
+host memory bandwidth, best of 3 (copy column = bytes copied; traffic = 2x)
+L2          128 KB  read  19.87  write  31.18  copy  21.29 GB/s  (traffic 42.58, reps 16384, chk f0000000)
+L3         2048 KB  read   9.90  write  21.35  copy   7.21 GB/s  (traffic 14.41, reps 1024, chk f0000000)
+DRAM-s     8192 KB  read   4.95  write   6.69  copy   5.40 GB/s  (traffic 10.81, reps 256, chk f0000000)
+DRAM-m    65536 KB  read   4.75  write   6.50  copy   5.27 GB/s  (traffic 10.54, reps 32, chk f0000000)
+DRAM-l   262144 KB  read   4.69  write   6.48  copy   5.51 GB/s  (traffic 11.01, reps 8, chk 70000000)
+DRAM-xl  524288 KB  read   4.09  write   6.40  copy   5.70 GB/s  (traffic 11.41, reps 4, chk 30000000)
