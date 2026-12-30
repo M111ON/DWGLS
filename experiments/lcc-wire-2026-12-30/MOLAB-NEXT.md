@@ -230,6 +230,33 @@ train/held-out ของ merged แคบ: 8.33 vs 9.13) loss ตอนเทร
 11.75) แปลว่าจำชุดเทรนได้บ้างแต่ generalize เป็นหลัก. ข้อจำกัด: PPL เป็น
 full-text รวมคำถาม ไม่ใช่ answer-only; วัดบน Q4_K_M ทั้ง base/merged ชุดเดียวกัน.
 
+### Generation eval จากคำตอบจริง (2026-12-30) — local Q4_K_M, raw [Q]/[A] mode
+
+รัน `llama-completion -no-cnv --temp 0 -n 160` คำถาม held-out เดียวกับ eval บน
+Molab (แถว 5000/5500/5999) × base/merged ทั้งสองโมเดล (`gen_eval_local.py` →
+`gen_eval_results.json`, log `gen_eval_run.txt`). หมายเหตุเครื่องมือ:
+llama-completion เปิด conversation mode เองถ้าไม่ใส่ `-no-cnv` (Spark crash
+0xC0000409 ในโหมดนั้น, Ornith โดนบังคับ `<think>`) — โหมด raw ตรงกับฟอร์แมตเทรน.
+
+| | topdown-vs-bottomup (5000) | 2^6x14 (5500) | folder .md (5999) |
+|---|---|---|---|
+| Spark base | วน `1.1.1.1 [B]...` ไม่ตอบ | วนซ้ำโจทย์ ไม่คิดเลข | วน `1.1.1.1...` ไม่ตอบ |
+| Spark merged | โครงสร้าง Top-down/Bottom-up ไทย ถูกทิศ | **896** ถูก (วนซ้ำช่วงท้าย) | ตอบเรื่อง `.md` folder เป็นโครงสร้าง |
+| Ornith base | `<think>` อังกฤษ วิเคราะห์โจทย์ | ตอบผิด `2^84` | ไทยสุภาพแต่ถามกลับ ไม่ตอบตรง |
+| Ornith merged | ไทยโครงสร้าง อธิบายต่างกัน/ทำอะไร/ได้อะไร | **896** ถูก + binary/hex/factor | ❌ วนซ้ำ `144 = 12×12` หลุดเรื่อง |
+
+คะแนนเฉลี่ย 3 ข้อ (keyword recall เทียบคำตอบอ้างอิง / สัดส่วนอักษรไทย / บรรทัดซ้ำ):
+Spark base 0.031/0.021/0.022 → merged **0.146**/0.041/0.190;
+Ornith base 0.076/0.292/0.000 → merged 0.069/0.184/0.111
+(recall ของ Ornith ไม่ขยับเพราะข้อ 5999 วนซ้ำ — คะแนนเฉลี่ยกลบรายข้อไม่ได้,
+อ่านรายข้อเป็นหลัก).
+
+สรุปซื่อสัตย์: Spark merged ชนะ base ชัดทุกข้อ (base ไม่ตอบเลยสักข้อในโหมด raw);
+Ornith merged ดีขึ้น 2/3 ข้อและเลิก `<think>` อังกฤษ แต่ยังมีจุดวนซ้ำ 1 ข้อ —
+สอดคล้องกับ PPL ที่ลดแรง (-52%) แต่ generation ระยะยาวยังไม่นิ่งเท่า PPL.
+ต่างจาก eval บน Molab (bf16, transformers) ตรง Ornith merged รอบนั้นตอบ
+folder ได้ดี — ที่นี่เป็น Q4_K_M + raw mode + ngl24 บนเครื่องนี้.
+
 ### LoRA target audit (ข้อ c, 2026-12-30): สะอาดแล้ว ไม่ต้องเก็บ
 
 อ่าน header ของ adapter ทั้งคู่ตรงๆ (496 / 336 tensors): **vision-ish keys = 0
