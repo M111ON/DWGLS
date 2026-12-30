@@ -1,0 +1,1427 @@
+[
+ {
+  "rel": "ann_bge122_boot.log",
+  "why": "ext.log",
+  "bytes": 62
+ },
+ {
+  "rel": "ann_bge122_docs_ckpt.npy",
+  "why": "ext.npy",
+  "bytes": 1310848
+ },
+ {
+  "rel": "ann_bge122_embed.log",
+  "why": "ext.log",
+  "bytes": 70
+ },
+ {
+  "rel": "ann_bge122_srv.err",
+  "why": "ext.err",
+  "bytes": 161891
+ },
+ {
+  "rel": "ann_bge122_srv.log",
+  "why": "ext.log",
+  "bytes": 0
+ },
+ {
+  "rel": "ann_bge122_srv.pid",
+  "why": "ext.pid",
+  "bytes": 16
+ },
+ {
+  "rel": "ann_bge_query_locked_molab122.npy",
+  "why": "ext.npy",
+  "bytes": 1228928
+ },
+ {
+  "rel": "ann_eval_query_vecs_nomic768.npy",
+  "why": "ext.npy",
+  "bytes": 921728
+ },
+ {
+  "rel": "ann_gemma120_docs_ckpt.npy",
+  "why": "ext.npy",
+  "bytes": 166133888
+ },
+ {
+  "rel": "ann_gemma120_embed.log",
+  "why": "ext.log",
+  "bytes": 16484
+ },
+ {
+  "rel": "ann_gemma120_srv.err",
+  "why": "ext.err",
+  "bytes": 16336481
+ },
+ {
+  "rel": "ann_gemma120_srv.log",
+  "why": "ext.log",
+  "bytes": 0
+ },
+ {
+  "rel": "ann_gemma120_srv.pid",
+  "why": "ext.pid",
+  "bytes": 14
+ },
+ {
+  "rel": "ann_gemma_contract_server.log",
+  "why": "ext.log",
+  "bytes": 11499
+ },
+ {
+  "rel": "ann_gemma_query_locked.npy",
+  "why": "ext.npy",
+  "bytes": 921728
+ },
+ {
+  "rel": "ann_proj123b_locked_qvecs_molab.npy",
+  "why": "ext.npy",
+  "bytes": 1843328
+ },
+ {
+  "rel": "ann_proj123b_mean.npy",
+  "why": "ext.npy",
+  "bytes": 6272
+ },
+ {
+  "rel": "ann_proj123b_W256.npy",
+  "why": "ext.npy",
+  "bytes": 1572992
+ },
+ {
+  "rel": "ann_proj123b_W384.npy",
+  "why": "ext.npy",
+  "bytes": 2359424
+ },
+ {
+  "rel": "ann_proj123_mean.npy",
+  "why": "ext.npy",
+  "bytes": 6272
+ },
+ {
+  "rel": "ann_proj123_W256.npy",
+  "why": "ext.npy",
+  "bytes": 1572992
+ },
+ {
+  "rel": "ann_proj123_W384.npy",
+  "why": "ext.npy",
+  "bytes": 2359424
+ },
+ {
+  "rel": "ann_proj384_corpus.npy",
+  "why": "ext.npy",
+  "bytes": 83517056
+ },
+ {
+  "rel": "ann_proj384_sidecar.err",
+  "why": "ext.err",
+  "bytes": 0
+ },
+ {
+  "rel": "ann_proj384_sidecar.log",
+  "why": "ext.log",
+  "bytes": 59
+ },
+ {
+  "rel": "ann_proj384_sidecar.pid",
+  "why": "ext.pid",
+  "bytes": 7
+ },
+ {
+  "rel": "bge_locked_vectors_molab122.npy",
+  "why": "ext.npy",
+  "bytes": 222711936
+ },
+ {
+  "rel": "config_break_hold_trace.log",
+  "why": "ext.log",
+  "bytes": 433
+ },
+ {
+  "rel": "config_break_trace.log",
+  "why": "ext.log",
+  "bytes": 2585
+ },
+ {
+  "rel": "config_header_cascade.log",
+  "why": "ext.log",
+  "bytes": 1150
+ },
+ {
+  "rel": "crest_sidecar120.bin",
+  "why": "ext.bin",
+  "bytes": 494918
+ },
+ {
+  "rel": "emb.npy",
+  "why": "ext.npy",
+  "bytes": 2033792
+ },
+ {
+  "rel": "engine_skip_trace.log",
+  "why": "ext.log",
+  "bytes": 473
+ },
+ {
+  "rel": "escapeaware_A_clamped_wk_k16.bin",
+  "why": "ext.bin",
+  "bytes": 1331427
+ },
+ {
+  "rel": "escapeaware_B_esc_route_wk_k16.bin",
+  "why": "ext.bin",
+  "bytes": 1331427
+ },
+ {
+  "rel": "escapeaware_C_esc_inc_wk_k16.bin",
+  "why": "ext.bin",
+  "bytes": 1331427
+ },
+ {
+  "rel": "field_seed_cascade.log",
+  "why": "ext.log",
+  "bytes": 804
+ },
+ {
+  "rel": "focus_check203.exe",
+  "why": "ext.exe",
+  "bytes": 76200
+ },
+ {
+  "rel": "gate_race_test.exe",
+  "why": "ext.exe",
+  "bytes": 77385
+ },
+ {
+  "rel": "gear177_run.log",
+  "why": "ext.log",
+  "bytes": 171384
+ },
+ {
+  "rel": "gear177_run2.log",
+  "why": "ext.log",
+  "bytes": 171390
+ },
+ {
+  "rel": "gear_factor_explore.log",
+  "why": "ext.log",
+  "bytes": 6144
+ },
+ {
+  "rel": "gear_layer_seed.log",
+  "why": "ext.log",
+  "bytes": 1188
+ },
+ {
+  "rel": "gear_multadd_cascade.log",
+  "why": "ext.log",
+  "bytes": 1750
+ },
+ {
+  "rel": "gear_probe177.exe",
+  "why": "ext.exe",
+  "bytes": 80130
+ },
+ {
+  "rel": "gemma_locked_vectors.npy",
+  "why": "ext.npy",
+  "bytes": 167033984
+ },
+ {
+  "rel": "gemma_ref_vectors.npy",
+  "why": "ext.npy",
+  "bytes": 167033984
+ },
+ {
+  "rel": "gm1_sample_k16.gmodel",
+  "why": "ext.gmodel",
+  "bytes": 4875436
+ },
+ {
+  "rel": "gm1_sample_k24.gmodel",
+  "why": "ext.gmodel",
+  "bytes": 7039020
+ },
+ {
+  "rel": "gm2_escape_sample_k16.gmodel",
+  "why": "ext.gmodel",
+  "bytes": 4909869
+ },
+ {
+  "rel": "gm2_escinc_sample_k16.gmodel",
+  "why": "ext.gmodel",
+  "bytes": 4909869
+ },
+ {
+  "rel": "gm2_full_ckpt3_k16.gmodel",
+  "why": "ext.gmodel",
+  "bytes": 261617616
+ },
+ {
+  "rel": "gm2_full_ckpt3_k16_b1.gmodel",
+  "why": "ext.gmodel",
+  "bytes": 261877172
+ },
+ {
+  "rel": "gm2_full_k16.gmodel",
+  "why": "ext.gmodel",
+  "bytes": 293977190
+ },
+ {
+  "rel": "gm2_full_k24.gmodel",
+  "why": "ext.gmodel",
+  "bytes": 424329737
+ },
+ {
+  "rel": "gm2_policy_sample_k16.gmodel",
+  "why": "ext.gmodel",
+  "bytes": 4897750
+ },
+ {
+  "rel": "gm2_policy_sample_k24.gmodel",
+  "why": "ext.gmodel",
+  "bytes": 7075798
+ },
+ {
+  "rel": "gm2_qwen05b_ckpt3_k16.gmodel",
+  "why": "ext.gmodel",
+  "bytes": 1264106063
+ },
+ {
+  "rel": "gm2_qwen05b_ckpt3_k16_b1.gmodel",
+  "why": "ext.gmodel",
+  "bytes": 1265358391
+ },
+ {
+  "rel": "gm2_qwen05b_k16.gmodel",
+  "why": "ext.gmodel",
+  "bytes": 1420094155
+ },
+ {
+  "rel": "gr1e_d_attn_q_k16.bin",
+  "why": "ext.bin",
+  "bytes": 1809683
+ },
+ {
+  "rel": "gr1_ffn_w2_k16.gseed",
+  "why": "ext.gseed",
+  "bytes": 3534882
+ },
+ {
+  "rel": "gr1_ffn_w2_k24.gseed",
+  "why": "ext.gseed",
+  "bytes": 5107746
+ },
+ {
+  "rel": "gr1_wk_attention_wk_k16.gseed",
+  "why": "ext.gseed",
+  "bytes": 1328162
+ },
+ {
+  "rel": "gr1_wk_attention_wk_k24.gseed",
+  "why": "ext.gseed",
+  "bytes": 1917986
+ },
+ {
+  "rel": "hbv_3456_test140.exe",
+  "why": "ext.exe",
+  "bytes": 90615
+ },
+ {
+  "rel": "hbv_3456_test_c000.gpx5",
+  "why": "ext.gpx5",
+  "bytes": 2477711
+ },
+ {
+  "rel": "hbv_3456_test_c001.gpx5",
+  "why": "ext.gpx5",
+  "bytes": 2572709
+ },
+ {
+  "rel": "hbv_geo_fetch137.exe",
+  "why": "ext.exe",
+  "bytes": 81686
+ },
+ {
+  "rel": "hbv_geo_probe135.exe",
+  "why": "ext.exe",
+  "bytes": 74625
+ },
+ {
+  "rel": "hbv_geo_stream_test139.exe",
+  "why": "ext.exe",
+  "bytes": 80687
+ },
+ {
+  "rel": "hbv_jump_capo_test138.exe",
+  "why": "ext.exe",
+  "bytes": 73450
+ },
+ {
+  "rel": "hbv_mc3456_c000.gpx5",
+  "why": "ext.gpx5",
+  "bytes": 4851514
+ },
+ {
+  "rel": "hbv_mc3456_c001.gpx5",
+  "why": "ext.gpx5",
+  "bytes": 4872706
+ },
+ {
+  "rel": "hbv_mc3456_c002.gpx5",
+  "why": "ext.gpx5",
+  "bytes": 3817734
+ },
+ {
+  "rel": "hbv_mc_test_c000.gpx5",
+  "why": "ext.gpx5",
+  "bytes": 5770909
+ },
+ {
+  "rel": "hbv_mc_test_c001.gpx5",
+  "why": "ext.gpx5",
+  "bytes": 5770448
+ },
+ {
+  "rel": "hbv_mc_test_c002.gpx5",
+  "why": "ext.gpx5",
+  "bytes": 2189906
+ },
+ {
+  "rel": "hbv_repack3456.exe",
+  "why": "ext.exe",
+  "bytes": 92353
+ },
+ {
+  "rel": "hbv_roundtrip_test.gpx5",
+  "why": "ext.gpx5",
+  "bytes": 18130
+ },
+ {
+  "rel": "hbv_test.exe",
+  "why": "ext.exe",
+  "bytes": 100721
+ },
+ {
+  "rel": "lcc_letter_artifact118.bin",
+  "why": "ext.bin",
+  "bytes": 1228
+ },
+ {
+  "rel": "lcc_tess_feed.exe",
+  "why": "ext.exe",
+  "bytes": 81655
+ },
+ {
+  "rel": "liteparse_demo_apple10k.pdf",
+  "why": "ext.pdf",
+  "bytes": 963934
+ },
+ {
+  "rel": "nomic_amr_4.2.gcontainer",
+  "why": "ext.gcontainer",
+  "bytes": 313452372
+ },
+ {
+  "rel": "nomic_amr_6.0.gcontainer",
+  "why": "ext.gcontainer",
+  "bytes": 455036977
+ },
+ {
+  "rel": "nomic_ref_vectors.npy",
+  "why": "ext.npy",
+  "bytes": 167033984
+ },
+ {
+  "rel": "qwen2.5-0.5b-gm2swap.gguf",
+  "why": "size>26214400",
+  "bytes": 675710816
+ },
+ {
+  "rel": "qwen_attnq_ckpt_k16.ckpt1",
+  "why": "ext.ckpt1",
+  "bytes": 4921197
+ },
+ {
+  "rel": "qwen_attn_q_blk0_gs60.lzma9",
+  "why": "ext.lzma9",
+  "bytes": 347844
+ },
+ {
+  "rel": "qwen_attn_q_blk0_gs60.zlib9",
+  "why": "ext.zlib9",
+  "bytes": 399014
+ },
+ {
+  "rel": "qwen_attn_q_blk0_gs61.lzma9",
+  "why": "ext.lzma9",
+  "bytes": 361828
+ },
+ {
+  "rel": "qwen_fair_amr.gguf",
+  "why": "size>26214400",
+  "bytes": 675710816
+ },
+ {
+  "rel": "qwen_fair_scalar.gguf",
+  "why": "size>26214400",
+  "bytes": 675710816
+ },
+ {
+  "rel": "qwen_gs_embnorm_restored.gguf",
+  "why": "size>26214400",
+  "bytes": 675710816
+ },
+ {
+  "rel": "qwen_gs_emb_restored.gguf",
+  "why": "size>26214400",
+  "bytes": 675710816
+ },
+ {
+  "rel": "qwen_gs_f32restored.gguf",
+  "why": "size>26214400",
+  "bytes": 675710816
+ },
+ {
+  "rel": "qwen_gs_restore_attn.gguf",
+  "why": "size>26214400",
+  "bytes": 675710816
+ },
+ {
+  "rel": "qwen_gs_restore_attn_blk0_11.gguf",
+  "why": "size>26214400",
+  "bytes": 675710816
+ },
+ {
+  "rel": "qwen_gs_restore_attn_blk12_23.gguf",
+  "why": "size>26214400",
+  "bytes": 675710816
+ },
+ {
+  "rel": "qwen_gs_restore_blk0_11.gguf",
+  "why": "size>26214400",
+  "bytes": 675710816
+ },
+ {
+  "rel": "qwen_gs_restore_blk12_23.gguf",
+  "why": "size>26214400",
+  "bytes": 675710816
+ },
+ {
+  "rel": "qwen_gs_restore_ffn.gguf",
+  "why": "size>26214400",
+  "bytes": 675710816
+ },
+ {
+  "rel": "qwen_gs_variantB.gguf",
+  "why": "size>26214400",
+  "bytes": 675710816
+ },
+ {
+  "rel": "qwen_hybrid_H1.gguf",
+  "why": "size>26214400",
+  "bytes": 675710816
+ },
+ {
+  "rel": "qwen_hybrid_H2.gguf",
+  "why": "size>26214400",
+  "bytes": 675710816
+ },
+ {
+  "rel": "qwen_hybrid_H3.gguf",
+  "why": "size>26214400",
+  "bytes": 675710816
+ },
+ {
+  "rel": "qwen_mixed.gguf",
+  "why": "size>26214400",
+  "bytes": 675710816
+ },
+ {
+  "rel": "qwen_ref_Q4_0.gguf",
+  "why": "size>26214400",
+  "bytes": 428735840
+ },
+ {
+  "rel": "qwen_sens_mixed.gguf",
+  "why": "size>26214400",
+  "bytes": 675710816
+ },
+ {
+  "rel": "qwen_sens_tmp.gguf",
+  "why": "size>26214400",
+  "bytes": 675710816
+ },
+ {
+  "rel": "rans16.exe",
+  "why": "ext.exe",
+  "bytes": 34716
+ },
+ {
+  "rel": "saturn_bench206.obj",
+  "why": "ext.obj",
+  "bytes": 36344
+ },
+ {
+  "rel": "scatter_probe162.exe",
+  "why": "ext.exe",
+  "bytes": 82434
+ },
+ {
+  "rel": "shell_swap125.gguf",
+  "why": "size>26214400",
+  "bytes": 675710816
+ },
+ {
+  "rel": "sid_4state_fixed.exe",
+  "why": "ext.exe",
+  "bytes": 59218
+ },
+ {
+  "rel": "sid_4state_orig.exe",
+  "why": "ext.exe",
+  "bytes": 59200
+ },
+ {
+  "rel": "sid_4state_test.exe",
+  "why": "ext.exe",
+  "bytes": 59200
+ },
+ {
+  "rel": "sid_4state_test_fixed.exe",
+  "why": "ext.exe",
+  "bytes": 59218
+ },
+ {
+  "rel": "stack144_hbv_test.exe",
+  "why": "ext.exe",
+  "bytes": 83242
+ },
+ {
+  "rel": "test_h4_local202.exe",
+  "why": "ext.exe",
+  "bytes": 78590
+ },
+ {
+  "rel": "test_saturn_assist.obj",
+  "why": "ext.obj",
+  "bytes": 55026
+ },
+ {
+  "rel": "wk_brain_gs60.lzma9",
+  "why": "ext.lzma9",
+  "bytes": 306488
+ },
+ {
+  "rel": "wk_brain_gs60.zlib9",
+  "why": "ext.zlib9",
+  "bytes": 334034
+ },
+ {
+  "rel": "wk_brain_gs61.lzma9",
+  "why": "ext.lzma9",
+  "bytes": 318552
+ },
+ {
+  "rel": "wk_ckpt_k16.ckpt1",
+  "why": "ext.ckpt1",
+  "bytes": 3743273
+ },
+ {
+  "rel": "wk_field_cascade.gseed",
+  "why": "ext.gseed",
+  "bytes": 8045
+ },
+ {
+  "rel": "wk_gear_cascade.gseed",
+  "why": "ext.gseed",
+  "bytes": 1226333
+ },
+ {
+  "rel": "wk_gear_cascade_corrupt.gseed",
+  "why": "ext.gseed",
+  "bytes": 1226333
+ },
+ {
+  "rel": "wk_lcc_seedbytes.bin",
+  "why": "ext.bin",
+  "bytes": 1179648
+ },
+ {
+  "rel": "wk_pairsum_flag.bin",
+  "why": "ext.bin",
+  "bytes": 589824
+ },
+ {
+  "rel": "wk_particle_seed.gseed",
+  "why": "ext.gseed",
+  "bytes": 1769570
+ },
+ {
+  "rel": "wk_zone_seed.gseed",
+  "why": "ext.gseed",
+  "bytes": 1180035
+ },
+ {
+  "rel": "_nomic_sample.npy",
+  "why": "ext.npy",
+  "bytes": 3200
+ },
+ {
+  "rel": "embed-path\\entry_path\\probe_entry_derive.exe",
+  "why": "ext.exe",
+  "bytes": 80506
+ },
+ {
+  "rel": "embed-path\\entry_path\\probe_entry_dim.exe",
+  "why": "ext.exe",
+  "bytes": 79305
+ },
+ {
+  "rel": "embed-path\\entry_path\\probe_entry_path.exe",
+  "why": "ext.exe",
+  "bytes": 78562
+ },
+ {
+  "rel": "embed-path\\entry_path\\probe_gate_map.exe",
+  "why": "ext.exe",
+  "bytes": 74248
+ },
+ {
+  "rel": "embed-path\\entry_path\\probe_tile_dict.exe",
+  "why": "ext.exe",
+  "bytes": 74248
+ },
+ {
+  "rel": "hbv_mc_src\\ann_proj123b_W384.npy",
+  "why": "ext.npy",
+  "bytes": 2359424
+ },
+ {
+  "rel": "hbv_mc_src\\ann_proj123_W384.npy",
+  "why": "ext.npy",
+  "bytes": 2359424
+ },
+ {
+  "rel": "lazy164\\build181.err",
+  "why": "ext.err",
+  "bytes": 20624
+ },
+ {
+  "rel": "lazy164\\build192_lazy.log",
+  "why": "ext.log",
+  "bytes": 1840
+ },
+ {
+  "rel": "lazy164\\build192_lazy2.log",
+  "why": "ext.log",
+  "bytes": 795
+ },
+ {
+  "rel": "lazy164\\build335.log",
+  "why": "ext.log",
+  "bytes": 1466
+ },
+ {
+  "rel": "lazy164\\buildprobe335.log",
+  "why": "ext.log",
+  "bytes": 56
+ },
+ {
+  "rel": "lazy164\\chat_adapter347.err.log",
+  "why": "ext.log",
+  "bytes": 787142
+ },
+ {
+  "rel": "lazy164\\check204.exe",
+  "why": "ext.exe",
+  "bytes": 173568
+ },
+ {
+  "rel": "lazy164\\check205.exe",
+  "why": "ext.exe",
+  "bytes": 178688
+ },
+ {
+  "rel": "lazy164\\check206.exe",
+  "why": "ext.exe",
+  "bytes": 194048
+ },
+ {
+  "rel": "lazy164\\cuda_register_probe168.exe",
+  "why": "ext.exe",
+  "bytes": 74010
+ },
+ {
+  "rel": "lazy164\\fieldhost_probe178.exe",
+  "why": "ext.exe",
+  "bytes": 175616
+ },
+ {
+  "rel": "lazy164\\fieldhost_probe178b.exe",
+  "why": "ext.exe",
+  "bytes": 176640
+ },
+ {
+  "rel": "lazy164\\field_out204.bin",
+  "why": "ext.bin",
+  "bytes": 675710816
+ },
+ {
+  "rel": "lazy164\\focus_cache195.exe",
+  "why": "ext.exe",
+  "bytes": 214528
+ },
+ {
+  "rel": "lazy164\\focus_infer204.exe",
+  "why": "ext.exe",
+  "bytes": 225280
+ },
+ {
+  "rel": "lazy164\\focus_roundtrip199.exe",
+  "why": "ext.exe",
+  "bytes": 222720
+ },
+ {
+  "rel": "lazy164\\gguf_lazy_serve164.exe",
+  "why": "ext.exe",
+  "bytes": 228131
+ },
+ {
+  "rel": "lazy164\\heapreg_probe181.exe",
+  "why": "ext.exe",
+  "bytes": 173056
+ },
+ {
+  "rel": "lazy164\\hog337.log",
+  "why": "ext.log",
+  "bytes": 16
+ },
+ {
+  "rel": "lazy164\\hog337b.log",
+  "why": "ext.log",
+  "bytes": 16
+ },
+ {
+  "rel": "lazy164\\hog337c.log",
+  "why": "ext.log",
+  "bytes": 42
+ },
+ {
+  "rel": "lazy164\\hog337d.log",
+  "why": "ext.log",
+  "bytes": 74
+ },
+ {
+  "rel": "lazy164\\hog337e.log",
+  "why": "ext.log",
+  "bytes": 89
+ },
+ {
+  "rel": "lazy164\\holder209.pid",
+  "why": "ext.pid",
+  "bytes": 7
+ },
+ {
+  "rel": "lazy164\\hostptr_probe179.exe",
+  "why": "ext.exe",
+  "bytes": 174080
+ },
+ {
+  "rel": "lazy164\\infer206.exe",
+  "why": "ext.exe",
+  "bytes": 195072
+ },
+ {
+  "rel": "lazy164\\infer_multi207.exe",
+  "why": "ext.exe",
+  "bytes": 195072
+ },
+ {
+  "rel": "lazy164\\lazy217_local335.exe",
+  "why": "ext.exe",
+  "bytes": 113662
+ },
+ {
+  "rel": "lazy164\\lazy217_local336.exe",
+  "why": "ext.exe",
+  "bytes": 120427
+ },
+ {
+  "rel": "lazy164\\lazy217_round340.exe",
+  "why": "ext.exe",
+  "bytes": 120939
+ },
+ {
+  "rel": "lazy164\\lazy217_round343.exe",
+  "why": "ext.exe",
+  "bytes": 122475
+ },
+ {
+  "rel": "lazy164\\lazy217_round345.exe",
+  "why": "ext.exe",
+  "bytes": 122686
+ },
+ {
+  "rel": "lazy164\\lazy217_round346.exe",
+  "why": "ext.exe",
+  "bytes": 129479
+ },
+ {
+  "rel": "lazy164\\lazy217_round347.exe",
+  "why": "ext.exe",
+  "bytes": 129479
+ },
+ {
+  "rel": "lazy164\\llama_server347.log",
+  "why": "ext.log",
+  "bytes": 4173
+ },
+ {
+  "rel": "lazy164\\look_probe204.exe",
+  "why": "ext.exe",
+  "bytes": 180224
+ },
+ {
+  "rel": "lazy164\\look_probe208.exe",
+  "why": "ext.exe",
+  "bytes": 180224
+ },
+ {
+  "rel": "lazy164\\oversize208_full.log",
+  "why": "ext.log",
+  "bytes": 0
+ },
+ {
+  "rel": "lazy164\\oversize208_long.err",
+  "why": "ext.err",
+  "bytes": 153
+ },
+ {
+  "rel": "lazy164\\oversize209_long.err",
+  "why": "ext.err",
+  "bytes": 153
+ },
+ {
+  "rel": "lazy164\\probe335.exe",
+  "why": "ext.exe",
+  "bytes": 174592
+ },
+ {
+  "rel": "lazy164\\probe336.exe",
+  "why": "ext.exe",
+  "bytes": 238592
+ },
+ {
+  "rel": "lazy164\\probe336map.exe",
+  "why": "ext.exe",
+  "bytes": 71336
+ },
+ {
+  "rel": "lazy164\\probe336map2.exe",
+  "why": "ext.exe",
+  "bytes": 177664
+ },
+ {
+  "rel": "lazy164\\probe336map3.exe",
+  "why": "ext.exe",
+  "bytes": 72131
+ },
+ {
+  "rel": "lazy164\\regthenalloc_probe181.exe",
+  "why": "ext.exe",
+  "bytes": 168448
+ },
+ {
+  "rel": "lazy164\\run335_MIXUP_ng99.txt.err",
+  "why": "ext.err",
+  "bytes": 78876
+ },
+ {
+  "rel": "lazy164\\run335_REF_ng10.txt.err",
+  "why": "ext.err",
+  "bytes": 142150
+ },
+ {
+  "rel": "lazy164\\run335_REF_ng6.txt.err",
+  "why": "ext.err",
+  "bytes": 142132
+ },
+ {
+  "rel": "lazy164\\run336_FH_deferreg.txt.err",
+  "why": "ext.err",
+  "bytes": 156338
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_cpuonly.txt.err",
+  "why": "ext.err",
+  "bytes": 294764
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_deferreg.txt.err",
+  "why": "ext.err",
+  "bytes": 150292
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_evalprint.txt.err",
+  "why": "ext.err",
+  "bytes": 300786
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_final.txt.err",
+  "why": "ext.err",
+  "bytes": 291196
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_fullview.txt.err",
+  "why": "ext.err",
+  "bytes": 293624
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_local_deferreg.txt.err",
+  "why": "ext.err",
+  "bytes": 36912
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_mapbuft.txt.err",
+  "why": "ext.err",
+  "bytes": 37138
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_mapbuft10.txt.err",
+  "why": "ext.err",
+  "bytes": 38024
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_mapbuft11.txt.err",
+  "why": "ext.err",
+  "bytes": 147330
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_mapbuft12.txt.err",
+  "why": "ext.err",
+  "bytes": 154730
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_mapbuft13.txt.err",
+  "why": "ext.err",
+  "bytes": 154826
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_mapbuft14.txt.err",
+  "why": "ext.err",
+  "bytes": 77026
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_mapbuft15.txt.err",
+  "why": "ext.err",
+  "bytes": 154822
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_mapbuft16.txt.err",
+  "why": "ext.err",
+  "bytes": 152822
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_mapbuft17.txt.err",
+  "why": "ext.err",
+  "bytes": 154822
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_mapbuft18.txt.err",
+  "why": "ext.err",
+  "bytes": 155356
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_mapbuft19.txt.err",
+  "why": "ext.err",
+  "bytes": 147342
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_mapbuft2.txt.err",
+  "why": "ext.err",
+  "bytes": 36952
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_mapbuft20.txt.err",
+  "why": "ext.err",
+  "bytes": 147152
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_mapbuft3.txt.err",
+  "why": "ext.err",
+  "bytes": 36952
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_mapbuft4.txt.err",
+  "why": "ext.err",
+  "bytes": 37278
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_mapbuft5.txt.err",
+  "why": "ext.err",
+  "bytes": 37526
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_mapbuft6.txt.err",
+  "why": "ext.err",
+  "bytes": 37700
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_mapbuft7.txt.err",
+  "why": "ext.err",
+  "bytes": 38036
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_mapbuft8.txt.err",
+  "why": "ext.err",
+  "bytes": 38264
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_mapbuft9.txt.err",
+  "why": "ext.err",
+  "bytes": 61600
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_mapnoreg.txt.err",
+  "why": "ext.err",
+  "bytes": 300558
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_mapped_cap512.txt.err",
+  "why": "ext.err",
+  "bytes": 164174
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_ng0.txt.err",
+  "why": "ext.err",
+  "bytes": 180932
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_ng10.txt.err",
+  "why": "ext.err",
+  "bytes": 291228
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_nocpupat.txt.err",
+  "why": "ext.err",
+  "bytes": 182274
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_noreg_upl.txt.err",
+  "why": "ext.err",
+  "bytes": 146088
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_noreg_upl2.txt.err",
+  "why": "ext.err",
+  "bytes": 300762
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_noreg_upl3.txt.err",
+  "why": "ext.err",
+  "bytes": 300786
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_portable_cap512.txt.err",
+  "why": "ext.err",
+  "bytes": 158750
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_stage2.txt.err",
+  "why": "ext.err",
+  "bytes": 1860
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_stage3.txt.err",
+  "why": "ext.err",
+  "bytes": 2046
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_stageprobe.txt.err",
+  "why": "ext.err",
+  "bytes": 147904
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_viewfix.txt.err",
+  "why": "ext.err",
+  "bytes": 300786
+ },
+ {
+  "rel": "lazy164\\run336_MIXUP_vq.txt.err",
+  "why": "ext.err",
+  "bytes": 297032
+ },
+ {
+  "rel": "lazy164\\run336_REF_final.txt.err",
+  "why": "ext.err",
+  "bytes": 286570
+ },
+ {
+  "rel": "lazy164\\run336_REF_ng6.txt.err",
+  "why": "ext.err",
+  "bytes": 286474
+ },
+ {
+  "rel": "lazy164\\run337_MIXUP_cache1024_64.txt.err",
+  "why": "ext.err",
+  "bytes": 310846
+ },
+ {
+  "rel": "lazy164\\run337_MIXUP_cache2048_64.txt.err",
+  "why": "ext.err",
+  "bytes": 310848
+ },
+ {
+  "rel": "lazy164\\run337_MIXUP_cache512_64.txt.err",
+  "why": "ext.err",
+  "bytes": 310844
+ },
+ {
+  "rel": "lazy164\\run337_MIXUP_cache512_r2.txt.err",
+  "why": "ext.err",
+  "bytes": 310844
+ },
+ {
+  "rel": "lazy164\\run337_MIXUP_nocache64.txt.err",
+  "why": "ext.err",
+  "bytes": 291194
+ },
+ {
+  "rel": "lazy164\\run337_MIXUP_nocache64_r2.txt.err",
+  "why": "ext.err",
+  "bytes": 291194
+ },
+ {
+  "rel": "lazy164\\run338_cycle2_cache512.txt.err",
+  "why": "ext.err",
+  "bytes": 310846
+ },
+ {
+  "rel": "lazy164\\run338_cycle2_nocache.txt.err",
+  "why": "ext.err",
+  "bytes": 291196
+ },
+ {
+  "rel": "lazy164\\run338_cyclepressure_cache512.txt.err",
+  "why": "ext.err",
+  "bytes": 310846
+ },
+ {
+  "rel": "lazy164\\run338_cyclepressure_nocache.txt.err",
+  "why": "ext.err",
+  "bytes": 291196
+ },
+ {
+  "rel": "lazy164\\run338_hardpressure_cache512.txt.err",
+  "why": "ext.err",
+  "bytes": 310846
+ },
+ {
+  "rel": "lazy164\\run338_hardpressure_nocache.txt.err",
+  "why": "ext.err",
+  "bytes": 291194
+ },
+ {
+  "rel": "lazy164\\run338_madvise_cache512.txt.err",
+  "why": "ext.err",
+  "bytes": 310844
+ },
+ {
+  "rel": "lazy164\\run338_madvise_nocache.txt.err",
+  "why": "ext.err",
+  "bytes": 291194
+ },
+ {
+  "rel": "lazy164\\run338_pressure_cache512.txt.err",
+  "why": "ext.err",
+  "bytes": 310846
+ },
+ {
+  "rel": "lazy164\\run338_pressure_nocache.txt.err",
+  "why": "ext.err",
+  "bytes": 291194
+ },
+ {
+  "rel": "lazy164\\run338_randpressure_cache512.txt.err",
+  "why": "ext.err",
+  "bytes": 310846
+ },
+ {
+  "rel": "lazy164\\run338_randpressure_nocache.txt.err",
+  "why": "ext.err",
+  "bytes": 291196
+ },
+ {
+  "rel": "lazy164\\run339_IQ3_MIXUP_ng10.txt.err",
+  "why": "ext.err",
+  "bytes": 291876
+ },
+ {
+  "rel": "lazy164\\run339_IQ3_MIXUP_ng14.txt.err",
+  "why": "ext.err",
+  "bytes": 291912
+ },
+ {
+  "rel": "lazy164\\run339_IQ3_MIXUP_ng14_t20.txt.err",
+  "why": "ext.err",
+  "bytes": 291918
+ },
+ {
+  "rel": "lazy164\\run339_IQ3_MIXUP_ng14_v40.txt.err",
+  "why": "ext.err",
+  "bytes": 290286
+ },
+ {
+  "rel": "lazy164\\run339_IQ3_MIXUP_ng6.txt.err",
+  "why": "ext.err",
+  "bytes": 291842
+ },
+ {
+  "rel": "lazy164\\run339_IQ3_REF_ng6.txt.err",
+  "why": "ext.err",
+  "bytes": 287092
+ },
+ {
+  "rel": "lazy164\\run340_IQ3_MIXUP_ng14.txt.err",
+  "why": "ext.err",
+  "bytes": 264932
+ },
+ {
+  "rel": "lazy164\\run340_IQ3_MIXUP_ng14_v40.txt.err",
+  "why": "ext.err",
+  "bytes": 263300
+ },
+ {
+  "rel": "lazy164\\run340_IQ3_MIXUP_ng6.txt.err",
+  "why": "ext.err",
+  "bytes": 289432
+ },
+ {
+  "rel": "lazy164\\run340_IQ3_ng14v40_long400.txt.err",
+  "why": "ext.err",
+  "bytes": 263320
+ },
+ {
+  "rel": "lazy164\\run342_IQ3_ng6_ntok512.txt.err",
+  "why": "ext.err",
+  "bytes": 289866
+ },
+ {
+  "rel": "lazy164\\run344_sched2_ng14.txt.err",
+  "why": "ext.err",
+  "bytes": 7844276
+ },
+ {
+  "rel": "lazy164\\run344_sched_ng14.txt.err",
+  "why": "ext.err",
+  "bytes": 476318
+ },
+ {
+  "rel": "lazy164\\run345_IQ3_ng6_ntok16.txt.err",
+  "why": "ext.err",
+  "bytes": 289410
+ },
+ {
+  "rel": "lazy164\\run345_plan_IQ3.txt.err",
+  "why": "ext.err",
+  "bytes": 1848
+ },
+ {
+  "rel": "lazy164\\run345_Q4_ng10.txt.err",
+  "why": "ext.err",
+  "bytes": 276620
+ },
+ {
+  "rel": "lazy164\\run345_Q4_ng6.txt.err",
+  "why": "ext.err",
+  "bytes": 288798
+ },
+ {
+  "rel": "lazy164\\run346_chat2turn.txt.err",
+  "why": "ext.err",
+  "bytes": 288178
+ },
+ {
+  "rel": "lazy164\\run346_chat_dbg.txt.err",
+  "why": "ext.err",
+  "bytes": 263772
+ },
+ {
+  "rel": "lazy164\\run346_chat_dbg2.txt.err",
+  "why": "ext.err",
+  "bytes": 263772
+ },
+ {
+  "rel": "lazy164\\run346_chat_dbg3.txt.err",
+  "why": "ext.err",
+  "bytes": 263980
+ },
+ {
+  "rel": "lazy164\\run346_chat_plain.txt.err",
+  "why": "ext.err",
+  "bytes": 263946
+ },
+ {
+  "rel": "lazy164\\run346_chat_raw.txt.err",
+  "why": "ext.err",
+  "bytes": 264266
+ },
+ {
+  "rel": "lazy164\\run346_chat_trim.txt.err",
+  "why": "ext.err",
+  "bytes": 265468
+ },
+ {
+  "rel": "lazy164\\run346_mixup_ctrl.txt.err",
+  "why": "ext.err",
+  "bytes": 263288
+ },
+ {
+  "rel": "lazy164\\run346_mixup_long2.txt.err",
+  "why": "ext.err",
+  "bytes": 263288
+ },
+ {
+  "rel": "lazy164\\saturn_b206.exe",
+  "why": "ext.exe",
+  "bytes": 164864
+ },
+ {
+  "rel": "lazy164\\saturn_t206.exe",
+  "why": "ext.exe",
+  "bytes": 177664
+ },
+ {
+  "rel": "lazy164\\test_devices260.exe",
+  "why": "ext.exe",
+  "bytes": 77803
+ },
+ {
+  "rel": "lazy164\\vram_holder208.exe",
+  "why": "ext.exe",
+  "bytes": 167936
+ },
+ {
+  "rel": "lazy164\\vram_holder209.exe",
+  "why": "ext.exe",
+  "bytes": 173568
+ },
+ {
+  "rel": "paper-wallet\\nomic-server.log",
+  "why": "ext.log",
+  "bytes": 0
+ },
+ {
+  "rel": "paper-wallet\\nomic-server.log.err",
+  "why": "ext.err",
+  "bytes": 3962890
+ },
+ {
+  "rel": "scatter_162_patch\\tesspack_bridge162.exe",
+  "why": "ext.exe",
+  "bytes": 115046
+ }
+]

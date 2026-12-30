@@ -113,3 +113,8 @@ zip/
 
 # GloVe / WordNet fixture (822 MB zip + 171 MB text, regenerable via experiments/multiview-glove-wordnet-2026-10-30)
 data/
+
+# Intel AppData workspace copy (2026-12-30 merge) - local mirror, manifests only in git
+experiments/intel-merge-2026-12-30/*
+!experiments/intel-merge-2026-12-30/MANIFEST-2026-12-30.md
+!experiments/intel-merge-2026-12-30/skipped-2026-12-30.json
