@@ -204,6 +204,42 @@ adapter_ornith.safetensors (173MB), spark_Q4_K_M.gguf (1.11GB), ornith_Q4_K_M.gg
 (merged safetensors ตัวเต็มยังอยู่บน sandbox `lora_out_spark/merged`,
 `lora_out_ornith/merged` เท่านั้น — ประกอบใหม่จาก adapter+base ได้ด้วย merge_lora_st.py)
 
+### Quantitative held-out eval (2026-12-30 ต่อเลย) — perplexity
+
+วิธี: corpus จาก `finetune_data_qa.jsonl` — เทรนใช้แถวแรก 600, held-out =
+แถวที่เหลือ 5,400 ไม่เคยเทรน (สุ่ม evenly 200 แถว, ตัดแถวละ ≤1800 ตัวอักษร);
+ชุดเทรน = สุ่ม evenly 50 แถวจาก 600 แรก (สร้างด้วย `make_eval_corpora.py` →
+`eval_heldout.txt` / `eval_train.txt`) วัดด้วย `llama-perplexity -c 2048 -ngl 99`
+ข้อความเต็ม (รวมคำถาม) โมเดลละชุดเดียวกันเป๊ะ:
+
+| โมเดล | held-out PPL (200) | train PPL (50) |
+|---|---|---|
+| Spark base Q4_K_M | 12.76 ±0.19 | 12.10 ±0.35 |
+| Spark merged Q4_K_M | **9.13 ±0.11** (−28%) | 8.33 ±0.20 |
+| Ornith base Q4_K_M | 24.46 ±0.45 | 18.29 ±0.65 |
+| Ornith merged Q4_K_M | **11.75 ±0.18** (−52%) | 9.68 ±0.28 |
+
+อ่านผล Spark: held-out ดีขึ้นจริง 28% (ไม่ใช่แค่จำชุดเทรน — ช่องว่าง
+train/held-out ของ merged แคบ: 8.33 vs 9.13) loss ตอนเทรน 3.83→1.99
+สอดคล้องกับ PPL ที่ลด. Ornith base Q4_K_M แปลงใหม่จาก HF cache ชุดเดียวกัน
+(`D:/models/Ornith-1.5-9B-Q4_K_M.gguf` 5.43GB) เพื่อเทียบชุดเดียวกัน.
+
+อ่านผล Ornith: held-out ลด **52%** (24.46→11.75) แรงกว่า Spark เพราะ base
+ห่างจากสไตล์ corpus มาก (18.29 train / 24.46 held-out) แล้ว LoRA 600 steps
+ดึงเข้ามาใกล้สไตล์แชท — ช่องว่าง train/held-out ของ merged ยังอยู่ (9.68 vs
+11.75) แปลว่าจำชุดเทรนได้บ้างแต่ generalize เป็นหลัก. ข้อจำกัด: PPL เป็น
+full-text รวมคำถาม ไม่ใช่ answer-only; วัดบน Q4_K_M ทั้ง base/merged ชุดเดียวกัน.
+
+### LoRA target audit (ข้อ c, 2026-12-30): สะอาดแล้ว ไม่ต้องเก็บ
+
+อ่าน header ของ adapter ทั้งคู่ตรงๆ (496 / 336 tensors): **vision-ish keys = 0
+ทั้งคู่** ทุก key อยู่ใต้ `model.layers.*` ของ language model —
+Ornith: `linear_attn.{in_proj_qkv,in_proj_z,in_proj_a,in_proj_b,out_proj}`
+(24 ชั้น) + `mlp.{gate,up,down}_proj` (32 ชั้น) + `self_attn.{q,k,v,o}_proj`
+(8 ชั้น full-attention); Spark: `self_attn.{q_k_v,g,out}_proj` + `mlp.*` (28 ชั้น).
+ไม่มี `vision_tower/visual/multi_modal/patch_embed` ปน — รอบเทรนถัดไปไม่ต้อง
+exclude อะไรเพิ่ม ใช้ target เดิมได้เลย.
+
 ## ประมาณการ
 
 0.5B LoRA บน PRO 6000: ข้อมูลหลักหมื่นตัวอย่าง เสร็จในหลักนาที–ครึ่งชั่วโมง
