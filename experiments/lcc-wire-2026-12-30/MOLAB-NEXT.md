@@ -80,6 +80,20 @@ python safetensors_diff.py <base.safetensors> lora_out/merged/model.safetensors
 อ่านแผนที่: ชุดที่เปลี่ยนตรงเป๊ะกับ target_modules ของ LoRA —
 "แจกแจงโมเดลที่ finetune มา" ทำได้จริงด้วย diff ชุดนี้ก่อนเอาเข้า container
 
+### เอากลับเครื่อง + ขึ้น Drive (2026-12-30, owner สั่งหยุดดึงตรง ใช้ Drive)
+
+- ท่อ pair execute มีเพดาน stdout ~697KB → ดึงที่ก้อนละ 384KB ได้
+  adapter (gzip 32.6MB) กลับครบ sha256 ตรงต้นฉบับ `eb59f7ff152864ff`
+- merged (gzip 784MB) ไม่ดึงตรง: ประกอบคืนในเครื่องจาก adapter + base
+  ชุด HF ตัวเดียวกัน (sha `aff8914e…` ตรง cache บน sandbox เป๊ะ)
+  หมายเหตุ: base bf16 ในโฟลเดอร์นี้ไม่ใช่ชุด HF เดียวกัน (sha ต่าง) ใช้ประกอบไม่ได้
+- ผลประกอบ: touch-map ตรงตัวเลขบน Molab ทุกตัว (58.11%, layer14 82.07% ฯลฯ)
+  และ sha ราย tensor ตรงกับ merged บน sandbox ทุกตัวที่สุ่มตรวจ —
+  ไฟล์ต่างแค่ header serialization (patch header ของ base) เนื้อ tensor ไบต์ต่อไบต์เท่าเดิม
+- เก็บถาวร: `G:\My Drive\molab-lora-0.5b\` = adapter_model.safetensors (35.2MB)
+  + model.safetensors merged (988MB) — Drive desktop ซิงค์ขึ้นคลาวด์ให้เอง
+  (โฟลเดอร์ Drive ไม่เข้า git โดยตั้งใจ)
+
 ## ประมาณการ
 
 0.5B LoRA บน PRO 6000: ข้อมูลหลักหมื่นตัวอย่าง เสร็จในหลักนาที–ครึ่งชั่วโมง
