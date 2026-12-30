@@ -116,6 +116,25 @@ GGUF ที่แปลงมี metadata ขั้นต่ำ (general.*) พ�
 ถ้าจะรัน llama จริงต่อด้วย ต้อง quantize (llama-quantize) + tokenizer KV
 ซึ่งอยู่นอกสโคปขั้นนี้
 
+## Q4_K_M + llama smoke จริง (2026-12-30, ต่อจากขั้นบน)
+
+แปลงทางการด้วย `convert_hf_to_gguf.py` ของ llama.cpp b13532
+(ต้องลง torch CPU + transformers + sentencepiece ใน venv แยก;
+GGUF bf16 จากตัวแปลงทางการมี tokenizer/hyperparams ครบ)
+แล้ว `llama-quantize` เป็น Q4_K_M ทั้ง base และ merged (379.4MB ทั้งคู่):
+
+- `llama-cli` รันได้ทั้งคู่ (EXIT=0, prompt `def add(a, b):`, temp 0):
+  base ตอบ `return a + b` แล้วเพี้ยนเป็น `ocracy` ซ้ำ;
+  merged ตอบ `return a + b` แล้วเพี้ยนเป็น `iri = 10` ซ้ำ
+  (dataset เป็น fact ล้วน ไม่ใช่บทสนทนาโค้ด — พฤติกรรมเพี้ยนหลังบรรทัดแรก
+  เป็นเรื่องปกติของเทรนสั้น 200 steps ไม่ใช่ไฟล์เสีย; ความเร็ว gen ~390–446 t/s)
+- container LCC บน Q4_K_M ทั้งคู่: VERIFY lossless, roundtrip 3181/3181,
+  เทียบแถวราย tensor: แตะ **168/290** = 24 ชั้น × 7 targets เป๊ะเหมือน bf16
+
+เก็บถาวร: `model_Q4_K_M.gguf` (merged) อยู่ใน `G:\My Drive\molab-lora-0.5b\`
+คู่กับ safetensors; base Q4_K_M ที่แปลงจาก HF ชุดเดียวกันไม่ได้เก็บถาวร
+(สร้างใหม่จากขั้นตอนข้างต้นได้)
+
 ## ประมาณการ
 
 0.5B LoRA บน PRO 6000: ข้อมูลหลักหมื่นตัวอย่าง เสร็จในหลักนาที–ครึ่งชั่วโมง
