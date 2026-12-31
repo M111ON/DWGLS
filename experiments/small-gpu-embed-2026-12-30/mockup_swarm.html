@@ -26,6 +26,9 @@
  <button id="lock">🔒 ล็อกกลุ่มที่ตรง</button>
  <button id="clear">ปลดล็อกหมด</button>
  <button id="pairbtn" class="on">🧩 inner pair 12 คู่: เปิด</button>
+ <label>🔍 เลนส์ <b id="lenslabel">1.0×</b></label>
+ <input id="lens" type="range" min="100" max="600" value="100">
+ <button id="lensbtn" class="on">เลนส์: เปิด</button>
 </div>
 <div id="status">เอาเมาส์ไป.hover บนสนามเพื่อเลือกเป้าหมายใกล้สุด หรือกดสุ่ม — จุดที่ไม่ตรงจะไม่แสดงเลย</div>
 <div class="layout">
@@ -151,6 +154,30 @@ function drawDice() {
       : ``) +
     `ด้านหลังอีก 12 หน้า (m-x) อยู่ฝั่งมองไม่เห็นจากมุมนี้`;
 }
+// ── เลนส์ (lens): วงขยายตามจุดที่ hover/เป้าหมาย — แสดงทุกจุดข้างในแบบขยาย
+// 10,000 จุดบน canvas ล้วน ไม่หนักอะไร (owner: แสดงเยอะได้เลย)
+let lensOn = true, lensZoom = 1.0;
+function drawLens(hoverIdx, W, H) {
+  if (!lensOn) return;
+  const cIdx = hoverIdx >= 0 ? hoverIdx : target;
+  const cx = cIdx >= 0 ? XY[cIdx][0] * W : W / 2, cy = cIdx >= 0 ? XY[cIdx][1] * H : H / 2;
+  const R = Math.min(W, H) * 0.22, srcR = R / lensZoom;
+  ctx.save();
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.clip();
+  ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+  for (let i = 0; i < N; i++) {
+    const dx = XY[i][0] * W - cx, dy = XY[i][1] * H - cy;
+    if (dx * dx + dy * dy > srcR * srcR) continue;
+    ctx.fillStyle = i === target ? '#e74c3c' : locked.has(i) ? '#f39c12'
+                  : matches(i) ? '#2ecc71' : 'rgba(210,230,255,0.95)';
+    ctx.beginPath(); ctx.arc(cx + dx * lensZoom, cy + dy * lensZoom, i === target ? 5 : 2.5, 0, 7); ctx.fill();
+  }
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.stroke();
+  ctx.fillStyle = '#fff'; ctx.font = '12px sans-serif';
+  ctx.fillText('🔍 ' + lensZoom.toFixed(1) + '×', cx + 8, cy - R + 16);
+}
 function draw(hoverIdx = -1) {
   const W = cv.clientWidth, H = cv.clientHeight;
   ctx.clearRect(0, 0, W, H);
@@ -170,6 +197,7 @@ function draw(hoverIdx = -1) {
     ctx.fillStyle = i === target ? '#e74c3c' : isL ? '#f39c12' : '#2ecc71';
     ctx.arc(x, y, i === target ? 6 : 3, 0, 7); ctx.fill();
   }
+  drawLens(hoverIdx, W, H); // เลนส์: วงขยายรอบ hover/เป้าหมาย แสดงทุกจุดข้างในไม่หนัก (10k จุด canvas ล้วน)
   if (hoverIdx >= 0) {
     ctx.strokeStyle = '#fff'; ctx.beginPath();
     ctx.arc(XY[hoverIdx][0] * W, XY[hoverIdx][1] * H, 10, 0, 7); ctx.stroke();
@@ -229,6 +257,18 @@ pairBtn.onclick = () => {
   pairBtn.textContent = PAIRMODE ? '🧩 inner pair 12 คู่: เปิด' : '🧩 inner pair 12 คู่: ปิด (raw)';
   pairBtn.classList.toggle('on', PAIRMODE);
   lastDice = -2; draw();   // invalidate cube cache so face values re-render
+};
+const lensEl = document.getElementById('lens'), lensBtn = document.getElementById('lensbtn');
+lensEl.oninput = () => {
+  lensZoom = Math.max(1, Math.min(6, +lensEl.value / 100));
+  document.getElementById('lenslabel').textContent = lensZoom.toFixed(1) + '×';
+  draw(hoverIdx);
+};
+lensBtn.onclick = () => {
+  lensOn = !lensOn;
+  lensBtn.textContent = lensOn ? 'เลนส์: เปิด' : 'เลนส์: ปิด';
+  lensBtn.classList.toggle('on', lensOn);
+  draw(hoverIdx);
 };
 addEventListener('resize', () => { fit(); draw(); });
 fit(); draw();
