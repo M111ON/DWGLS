@@ -23,6 +23,15 @@ docs/ABDC-ORIENTATION-MANUAL-2026-12-30.md; this note adds tonight's T-form.
 - Crown pairing rule: left-to-left = left pair; right-to-left = bottom
   pair; right-to-right = right pair; no connection = the — line itself
   (the only non-connecting line in 4x4).
+- Implemented 2026-12-31 (round364, external review fixes):
+  `ht_crown_pair` encodes the four cases above in `geo_hilbertT.h`
+  (left-to-right returns -1 = unlisted); `ht_turn` counts rotation
+  steps between headings; `ht_uu_index` = opposite slot of the head;
+  2-bit index storage helpers (`ht_to_index2`/`ht_from_index2`, exact
+  roundtrip but no invalid-state detection vs one-hot). Gear seams in
+  `geo_triangle_roll.h` now read each side from its own face via
+  `tr3_seam_sum` (12 octa seams sum 0 + 12 half-edge seams sum 2);
+  test_hilbertT ALL PASS under -Wall -Wextra.
 - Verified 2026-12-31 by hilbertT_probe.py (workspace root): one-hot set,
   rotation 4-cycle, mirror involution matching glyph symmetry
   (dihedral srs=r^-1), glyph<->code bijection, Hamiltonian tiling evidence

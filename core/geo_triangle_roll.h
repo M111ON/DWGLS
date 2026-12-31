@@ -26,9 +26,9 @@
  * Coordinates are doubled FCC integers: tetra vertices
  *   A(0,0,0) B(2,2,0) C(2,0,2) D(0,2,2)  (x2 scale below),
  * every pair at squared distance 8 (edge sqrt8). Midpoints stay integer
- * at this scale. Gear addition (seam value = sum of both sides) is plain
- * addition of tr3_edge_value results; consumers that need the 210 seam
- * state on a shared edge compute it that way (2D probe E verified).
+ * at this scale. Gear addition (seam value = sum of both sides) goes
+ * through tr3_seam_sum: each side is read from its own face and the
+ * shared-endpoint check is enforced (2D probe E verified the rule).
  * No malloc. Pure int.
  */
 
@@ -124,6 +124,33 @@ static inline void tr3_central_tri(uint32_t f, Tr3Pt out[3])
     out[0] = tr3_edge_midpoint_v(a, b);
     out[1] = tr3_edge_midpoint_v(b, c);
     out[2] = tr3_edge_midpoint_v(c, a);
+}
+
+/* One face's OWN reading of its edge e (0..2 = edge (e,(e+1)%3)). */
+static inline int tr3_face_edge_value(const Tr3Pt tri[3], uint32_t e)
+{
+    return tr3_edge_value(tri[e % 3u], tri[(e + 1u) % 3u]);
+}
+
+/* Gear seam: edge ea of face a meeting edge eb of face b. The two faces
+ * must hold the SAME endpoint pair (unordered — inner octa edges are
+ * walked reversed by the two faces, big-edge halves in the SAME
+ * direction by their corner vertices) — anything else is not a seam
+ * (-1). Each side's value is read from ITS OWN face
+ * (tr3_face_edge_value on that face's ordered endpoints), then summed.
+ * Both readings derive from the same unordered endpoint pair, so they
+ * agree by construction today (values {0,1}); the seam sum is
+ * therefore 0 (octa edge, both 0) or 2 (half edge, both 1) — a future
+ * face-local rule that disagreed would break this. */
+static inline int tr3_seam_sum(const Tr3Pt *a, uint32_t ea,
+                               const Tr3Pt *b, uint32_t eb)
+{
+    Tr3Pt p = a[ea % 3u], q = a[(ea + 1u) % 3u];
+    Tr3Pt r = b[eb % 3u], s = b[(eb + 1u) % 3u];
+    int same = (tr3_pt_eq(p, r) && tr3_pt_eq(q, s)) ||
+               (tr3_pt_eq(p, s) && tr3_pt_eq(q, r));
+    if (!same) return -1;
+    return tr3_face_edge_value(a, ea) + tr3_face_edge_value(b, eb);
 }
 
 /* Edge-value triple of a small triangle, packed (e01<<2)|(e12<<1)|e20

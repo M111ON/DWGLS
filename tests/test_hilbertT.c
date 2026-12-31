@@ -10,6 +10,8 @@
  * 3) Rolling: 6 steps close the hexagon (heading+face return), face
  *    flips every roll, centre heading multiset {h,h,h+2,h+2,h+4,h+4}.
  * 4) Gear addition: shared-edge sums in {0,2}; 2 iff both sides assign 1.
+ * 5) Extras: ht_turn step counts, U-U opposite slot, 2-bit index
+ *    roundtrip, crown pairing (4 named cases + invalid).
  * Build (from repo root): gcc -O2 -std=c11 -Icore tests/test_hilbertT.c -o build/test_hilbertT
  */
 #include <stdio.h>
@@ -131,13 +133,18 @@ int main(void)
         int shape = 1, nz = 0;
         for (int i = 0; i < 6; i++) { if (cnt[i] == 2) nz++; else if (cnt[i] != 0) shape = 0; }
         shape &= (nz == 3);
-        /* turn diffs alternate 0,+2 */
+        /* exact sequence from start {0,0}; turn diffs are 0,2,0,2,0 */
+        static const uint8_t want[6] = {2, 2, 4, 4, 0, 0};
+        int seq = memcmp(heads, want, sizeof want) == 0;
+        /* direct sequence check (not a discarded loop): every step's
+         * heading delta (mod 6) must be one of 0/2 in pattern 0,2,0,2 */
+        int diffok = 1;
         for (int i = 1; i < 6; i++) {
-            uint32_t d = (heads[i] + 6 - heads[i - 1]) % 6;
-            uint32_t expect = (i % 2 == 1) ? 2u : 0u; /* steps 2,4,6 in 1-based after-step sequence... verified below vs closed ring */
-            (void)expect; (void)d;
+            uint8_t d = (uint8_t)((heads[i] + 6 - heads[i - 1]) % 6);
+            uint8_t wd = (i % 2 == 1) ? 0u : 2u;   /* i=1:0, 2:2, 3:0, 4:2, 5:0 */
+            if (d != wd) diffok = 0;
         }
-        CHECK(closed && flips && shape, "rolling 6 steps close hexagon");
+        CHECK(closed && flips && shape && seq && diffok, "rolling 6 steps close hexagon");
         printf("rolling: closed=%d face-flips-every-roll=%d heading shape(3x2)=%d heads=%d %d %d %d %d %d\n",
                closed, flips, shape, heads[0], heads[1], heads[2], heads[3], heads[4], heads[5]);
     }
@@ -159,16 +166,66 @@ int main(void)
                 if (sum != 2) ok = 0;
             }
         }
-        /* gear sum across a shared inner edge between corner face and
-         * central face: 0 (corner) + 0 (central) = 0; across a half edge
-         * shared by two corner faces of adjacent big faces: 1+1 = 2. */
-        Tr3Pt tri[3];
-        tr3_corner_tri(0, 0, tri);
-        int seam_inner = tr3_edge_value(tri[1], tri[2]) + tr3_edge_value(tri[1], tri[2]);
-        int seam_half = tr3_edge_value(tri[0], tri[1]) + tr3_edge_value(tri[0], tri[1]);
-        ok &= (seam_inner == 0 && seam_half == 2);
+        /* real seams via tr3_seam_sum: each side read from ITS OWN face,
+         * shared endpoints must match reversed. 12 corner|central seams
+         * sum 0, 12 corner|corner (different big faces) seams sum 2;
+         * every seam found exactly once across all face pairs. */
+        Tr3Pt face[16][3];
+        for (uint32_t f = 0; f < 4u; f++) {
+            for (uint32_t k = 0; k < 3u; k++) tr3_corner_tri(f, k, face[f * 3u + k]);
+            tr3_central_tri(f, face[12u + f]);
+        }
+        int inner = 0, half = 0, seams = 0;
+        for (int a = 0; a < 16; a++)
+            for (int ea = 0; ea < 3; ea++) {
+                for (int b = a + 1; b < 16; b++)
+                    for (int eb = 0; eb < 3; eb++) {
+                        int sum = tr3_seam_sum(face[a], (uint32_t)ea, face[b], (uint32_t)eb);
+                        if (sum < 0) continue;
+                        seams++;   /* unordered: a<b counts each seam once */
+                        /* both readings from own faces must agree here */
+                        if (tr3_face_edge_value(face[a], (uint32_t)ea) !=
+                            tr3_face_edge_value(face[b], (uint32_t)eb)) ok = 0;
+                        if (sum == 0 && a < 12 && b >= 12) inner++;
+                        else if (sum == 2 && b < 12 && a / 3 != b / 3) half++;
+                        else { ok = 0; printf("  seam? a=%d ea=%d b=%d eb=%d sum=%d\n", a, ea, b, eb, sum); }
+                    }
+            }
+        ok &= (inner == 12 && half == 12 && seams == 24);
         CHECK(ok, "gear addition: corner pattern sum 2; seams 0 (octa) / 2 (half-edge)");
-        printf("gear: pattern sums + seam values (0 octa / 2 half): %s\n", ok ? "YES" : "NO");
+        printf("gear: pattern sums + seam values (0 octa / 2 half): %s (inner=%d half=%d seams=%d)\n",
+               ok ? "YES" : "NO", inner, half, seams);
+    }
+
+    /* ---- 5) ht_turn / U-U opposite / 2-bit index / crown pairing ---- */
+    {
+        int ok = 1;
+        for (int i = 0; i < 4; i++)
+            for (int j = 0; j < 4; j++) {
+                if (ht_turn(HT_CODES[i], HT_CODES[j]) != ((j - i) & 3)) ok = 0;
+                if (ht_uu_index(HT_CODES[i]) != ((i + 2) & 3)) ok = 0;
+            }
+        if (ht_turn(0u, HT_CODE_T) != -1 || ht_turn(HT_CODE_T, 0x3u) != -1) ok = 0;
+        if (ht_turn(HT_CODE_T, HT_CODE_T) != 0) ok = 0;
+        if (ht_turn(HT_CODE_T, HT_CODE_L) != 1) ok = 0;   /* one rot90 step */
+        if (ht_turn(HT_CODE_T, HT_CODE_IT) != 2) ok = 0;  /* about-turn */
+        if (ht_turn(HT_CODE_T, HT_CODE_R) != 3) ok = 0;   /* one step back */
+        if (ht_uu_index(HT_CODE_T) != 2) ok = 0;          /* head top -> U-U at bottom slot */
+        if (ht_uu_index(0u) != -1) ok = 0;
+        /* 2-bit index roundtrip over all valid codes */
+        for (int i = 0; i < 4; i++)
+            if (ht_from_index2((uint32_t)ht_to_index2(HT_CODES[i])) != HT_CODES[i]) ok = 0;
+        if (ht_to_index2(0u) != -1) ok = 0;
+        /* crown pairing: the four named cases + unlisted/invalid */
+        if (ht_crown_pair(HT_SIDE_LEFT, HT_SIDE_LEFT) != HT_CROWN_LEFT_PAIR) ok = 0;
+        if (ht_crown_pair(HT_SIDE_RIGHT, HT_SIDE_LEFT) != HT_CROWN_BOTTOM_PAIR) ok = 0;
+        if (ht_crown_pair(HT_SIDE_RIGHT, HT_SIDE_RIGHT) != HT_CROWN_RIGHT_PAIR) ok = 0;
+        if (ht_crown_pair(HT_SIDE_NONE, HT_SIDE_LEFT) != HT_CROWN_NONE) ok = 0;
+        if (ht_crown_pair(HT_SIDE_RIGHT, HT_SIDE_NONE) != HT_CROWN_NONE) ok = 0;
+        if (ht_crown_pair(HT_SIDE_LEFT, HT_SIDE_RIGHT) != -1) ok = 0;
+        if (ht_crown_pair(9, HT_SIDE_LEFT) != -1 || ht_crown_pair(HT_SIDE_LEFT, -1) != -1) ok = 0;
+        CHECK(ok, "ht_turn/U-U/index2/crown pairing");
+        printf("extras: turn diffs, U-U opposite slot, 2-bit roundtrip, crown 4 cases: %s\n", ok ? "YES" : "NO");
     }
 
     printf("%s: %d failures\n", fails ? "FAIL" : "ALL PASS", fails);

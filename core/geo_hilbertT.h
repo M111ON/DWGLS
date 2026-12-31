@@ -16,7 +16,8 @@
  * Exactly one '1' is ever set; the other slots are 0. Reading rule: if
  * the T head is on top, up is north. If there is no T head on top, up is
  * NOT north -- read orientation from the invisible U-U line position
- * instead. One marker exists at all times (T head or U-U line).
+ * instead. One marker exists at all times (T head or U-U line), and
+ * the U-U line always sits in the slot OPPOSITE the T head.
  *
  * Crown pairing (neighbour seams, 2x2 red lines): left-to-left = left
  * pair; right-to-left = bottom pair; right-to-right = right pair;
@@ -107,5 +108,64 @@ static inline uint32_t ht_opposite(uint32_t code)
 {
     return ht_rot180(code);
 }
+
+/* Turn from one heading to another, in rotation-order steps:
+ * (to - from) & 3. 0 = straight, 1 = one rot90 step, 2 = about-turn,
+ * 3 = one step back. -1 if either code is invalid.
+ * Convention note: slot order follows the rotation cycle
+ * 1000 -> 0100 -> 0010 -> 0001 as drawn (clockwise glyph rotation).
+ * Read slots as marker sides and headings run N,E,S,W; read the STEM
+ * direction instead and they run N,W,S,E. ht_turn counts steps in
+ * rotation order either way — callers pick the compass convention. */
+static inline int ht_turn(uint32_t from, uint32_t to)
+{
+    int a = ht_index(from), b = ht_index(to);
+    if (a < 0 || b < 0) return -1;
+    return (b - a) & 3;
+}
+
+/* Slot of the invisible U-U line: always OPPOSITE the T-head slot
+ * (head at slot i -> U-U line at slot (i+2)&3). -1 if invalid. */
+static inline int ht_uu_index(uint32_t code)
+{
+    int i = ht_index(code);
+    return i < 0 ? -1 : (i + 2) & 3;
+}
+
+/* Compact storage: 2-bit index instead of the 4-bit one-hot.
+ * Roundtrip is exact for valid codes, but validation power is lost:
+ * every 2-bit value is a legal heading, whereas ht_valid catches
+ * 0-bit and multi-bit corruption in the one-hot form. */
+static inline int ht_to_index2(uint32_t code) { return ht_index(code); }
+static inline uint32_t ht_from_index2(uint32_t idx) { return HT_CODES[idx & 3u]; }
+
+/* Crown pairing (neighbour seams): classify how two adjacent blocks'
+ * side lines meet. my_side/nb_side: HT_SIDE_LEFT / HT_SIDE_RIGHT /
+ * HT_SIDE_NONE (no line on that side). Returns HT_CROWN_LEFT_PAIR
+ * (left-to-left), HT_CROWN_BOTTOM_PAIR (right-to-left),
+ * HT_CROWN_RIGHT_PAIR (right-to-right), HT_CROWN_NONE (the horizontal
+ * line itself — the only 4x4 line connecting to nothing; either side
+ * NONE), or -1 for the unlisted left-to-right pairing / invalid side.
+ * Literal encoding of the header comment rule above. */
+#define HT_SIDE_LEFT  0
+#define HT_SIDE_RIGHT 1
+#define HT_SIDE_NONE  2
+#define HT_CROWN_LEFT_PAIR   0
+#define HT_CROWN_BOTTOM_PAIR 1
+#define HT_CROWN_RIGHT_PAIR  2
+#define HT_CROWN_NONE        3
+static inline int ht_crown_pair(int my_side, int nb_side)
+{
+    if (my_side < 0 || my_side > 2 || nb_side < 0 || nb_side > 2) return -1;
+    if (my_side == HT_SIDE_NONE || nb_side == HT_SIDE_NONE) return HT_CROWN_NONE;
+    if (my_side == HT_SIDE_LEFT && nb_side == HT_SIDE_LEFT)   return HT_CROWN_LEFT_PAIR;
+    if (my_side == HT_SIDE_RIGHT && nb_side == HT_SIDE_LEFT)  return HT_CROWN_BOTTOM_PAIR;
+    if (my_side == HT_SIDE_RIGHT && nb_side == HT_SIDE_RIGHT) return HT_CROWN_RIGHT_PAIR;
+    return -1; /* left-to-right: not a crown pairing in the 4x4 rule */
+}
+
+/* Per-plane only: this code carries heading within ONE plane. A 3D
+ * heading needs an extra plane index (which plane the T lives in);
+ * the one-hot slot alone cannot express it. */
 
 #endif /* GEO_HILBERTT_H */
