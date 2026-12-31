@@ -175,11 +175,17 @@ static int32_t encode_capo(const void *src, uint32_t n_elems, uint32_t cell_size
  * Encoding params (scale/axis/position) must match the base pack's.
  * v2: embedded gguf header is compared too; if KV/header bytes changed
  * the new header is appended and the __gguf_header__ index entry patched
- * in place (header stays pack-global latest — index resolves it for all t). */
+ * in place (header stays pack-global latest — index resolves it for all t).
+ * Two-pass (owner picture): pass1 scans and freezes every changed
+ * decision + predicted byte count writing NO content; pass2 copies the
+ * base and appends exactly the frozen set, re-deciding each place and
+ * FATAL on any mismatch vs pass1 (calibrate-before-run, no mid-run
+ * spawns — the drift class from completion-count clocks cannot occur). */
 typedef struct {
     char name[256]; uint8_t name_len; uint32_t capo_id;
     uint64_t *off; uint32_t *sz;          /* t_old slots from base TIDX */
     uint64_t new_off; uint32_t new_sz;    /* appended slot */
+    int dp_changed; uint32_t dp_enc_sz;   /* two-pass: pass1 frozen decision */
 } DPPlace;
 
 static int run_diffpack(const char *new_gguf_path, const char *out_path,
@@ -269,20 +275,32 @@ static int run_diffpack(const char *new_gguf_path, const char *out_path,
                 n_distinct, ng.n_tensors);
         return 1;
     }
-    /* copy base pack verbatim to output */
-    FILE *fout = fopen(out_path, "wb");
-    if (!fout) { fprintf(stderr, "FATAL: cannot create %s\n", out_path); return 1; }
-    {
-        uint8_t *cpy = (uint8_t *)malloc(1u << 20);
-        size_t r;
-        _fseeki64(fb, 0, SEEK_SET);
-        while ((r = fread(cpy, 1, 1u << 20, fb)) > 0) wcheck(cpy, 1, r, fout, "diffpack base copy");
-        free(cpy);
-    }
+    /* Two-pass run (owner picture, 2026-12-31):
+     * pass1 SCAN: decide changed/unchanged per place + header, count
+     *   exactly what the run will append, write NO content (encode into
+     *   scratch only for the byte-compare).
+     * calibrate: pass2 re-decides every place; any mismatch vs pass1
+     *   (or total drift) is FATAL — decisions are frozen, never spawned
+     *   mid-run. This kills the completion-order drift class entirely.
+     * pass2 RUN: copy base, append exactly the frozen changed set. */
     uint32_t capo_buf_cap = TESS_HEADER_SIZE + TESS_FORMULA_SIZE + TESS_TOTAL_SLOTS * gguf_cell_size(12) + TESS_CRC_SIZE;
     uint8_t *capo_buf = (uint8_t *)malloc(capo_buf_cap);
     uint8_t *old_buf = NULL; size_t old_cap = 0;
     uint32_t n_changed_tensors = 0, n_appended = 0;
+    uint32_t scan_tensors = 0, scan_appended = 0; uint64_t scan_bytes = 0;
+    int dp_hdr_changed_scan = -1;
+    FILE *fout = NULL;
+    for (int pass = 1; pass <= 2; pass++) {
+        uint32_t pc_tensors = 0, pc_appended = 0; uint64_t pc_bytes = 0;
+        if (pass == 2) { /* copy base pack verbatim to output */
+            fout = fopen(out_path, "wb");
+            if (!fout) { fprintf(stderr, "FATAL: cannot create %s\n", out_path); return 1; }
+            uint8_t *cpy = (uint8_t *)malloc(1u << 20);
+            size_t r;
+            _fseeki64(fb, 0, SEEK_SET);
+            while ((r = fread(cpy, 1, 1u << 20, fb)) > 0) wcheck(cpy, 1, r, fout, "diffpack base copy");
+            free(cpy);
+        }
     for (uint32_t i = 0; i < ng.n_tensors; i++) {
         uint32_t nl = (uint32_t)strlen(ng.names[i]);
         const uint8_t *new_data = ng.base + ng.data_offset + ng.offsets[i];
@@ -309,11 +327,23 @@ static int run_diffpack(const char *new_gguf_path, const char *out_path,
             if (fread(old_buf, 1, ng.sizes[i], fb) != ng.sizes[i]) {
                 fprintf(stderr, "FATAL: short read old onion %s\n", ng.names[i]); return 1;
             }
-            if (memcmp(old_buf, new_data, ng.sizes[i]) == 0) continue;
-            n_changed_tensors++; n_appended++;
-            p->new_off = tell64_checked(fout, "diffpack onion offset");
-            wcheck(new_data, 1, ng.sizes[i], fout, "diffpack onion");
-            p->new_sz = ng.sizes[i];
+            int fresh = memcmp(old_buf, new_data, ng.sizes[i]) != 0;
+            if (pass == 1) {
+                p->dp_changed = fresh; p->dp_enc_sz = fresh ? ng.sizes[i] : 0;
+                if (fresh) { pc_tensors++; pc_appended++; pc_bytes += ng.sizes[i]; }
+            } else {
+                if (fresh != p->dp_changed) {
+                    fprintf(stderr, "FATAL: calibrate drift onion %s pass1=%d pass2=%d (refusing)\n",
+                            ng.names[i], p->dp_changed, fresh);
+                    return 1;
+                }
+                if (fresh) {
+                    pc_tensors++; pc_appended++; pc_bytes += ng.sizes[i];
+                    p->new_off = tell64_checked(fout, "diffpack onion offset");
+                    wcheck(new_data, 1, ng.sizes[i], fout, "diffpack onion");
+                    p->new_sz = ng.sizes[i];
+                }
+            }
             continue;
         }
         uint32_t csz = gguf_cell_size(dtype);
@@ -346,33 +376,76 @@ static int run_diffpack(const char *new_gguf_path, const char *out_path,
                 fprintf(stderr, "FATAL: --diffpack encode %s capo %u failed\n", ng.names[i], c);
                 return 1;
             }
+            int fresh = 1;
             if ((uint32_t)enc_sz == p->sz[t_old - 1]) {
                 if ((size_t)enc_sz > old_cap) { old_cap = (size_t)enc_sz; old_buf = realloc(old_buf, old_cap); }
                 _fseeki64(fb, (int64_t)p->off[t_old - 1], SEEK_SET);
                 if (fread(old_buf, 1, (size_t)enc_sz, fb) == (size_t)enc_sz &&
                     memcmp(old_buf, capo_buf, (size_t)enc_sz) == 0)
-                    continue; /* unchanged: carry forward */
+                    fresh = 0; /* unchanged: carry forward */
             }
-            if (!tensor_changed) { tensor_changed = 1; n_changed_tensors++; }
-            n_appended++;
-            p->new_off = tell64_checked(fout, "diffpack capo offset");
-            wcheck(capo_buf, 1, (size_t)enc_sz, fout, "diffpack capo");
-            p->new_sz = (uint32_t)enc_sz;
+            if (pass == 1) {
+                p->dp_changed = fresh; p->dp_enc_sz = fresh ? (uint32_t)enc_sz : 0;
+                if (fresh) {
+                    if (!tensor_changed) { tensor_changed = 1; pc_tensors++; }
+                    pc_appended++; pc_bytes += (uint32_t)enc_sz;
+                }
+            } else {
+                if (fresh != p->dp_changed || (fresh && (uint32_t)enc_sz != p->dp_enc_sz)) {
+                    fprintf(stderr, "FATAL: calibrate drift (%s,%u) pass1 changed=%d sz=%u pass2 changed=%d sz=%d (refusing)\n",
+                            ng.names[i], c, p->dp_changed, p->dp_enc_sz, fresh, (int)enc_sz);
+                    return 1;
+                }
+                if (fresh) {
+                    if (!tensor_changed) { tensor_changed = 1; pc_tensors++; }
+                    pc_appended++; pc_bytes += (uint32_t)enc_sz;
+                    p->new_off = tell64_checked(fout, "diffpack capo offset");
+                    wcheck(capo_buf, 1, (size_t)enc_sz, fout, "diffpack capo");
+                    p->new_sz = (uint32_t)enc_sz;
+                }
+            }
         }
     }
-    /* v2 header: compare embedded gguf header (0..data_offset); append if changed */
-    uint64_t dp_newhdr_off = dp_oldhdr_off; uint32_t dp_newhdr_sz = dp_oldhdr_sz;
-    int dp_hdr_changed = 0;
-    if (dp_oldhdr_sz != ng.data_offset) dp_hdr_changed = 1;
+    /* v2 header decision, frozen in pass1 like every place */
+    int dp_hdr_fresh = 0;
+    if (dp_oldhdr_sz != ng.data_offset) dp_hdr_fresh = 1;
     else {
         uint8_t *ob = (uint8_t *)malloc(dp_oldhdr_sz ? dp_oldhdr_sz : 1);
         _fseeki64(fb, (int64_t)dp_oldhdr_off, SEEK_SET);
         if (fread(ob, 1, dp_oldhdr_sz, fb) != dp_oldhdr_sz) {
             fprintf(stderr, "FATAL: short read old embedded header\n"); return 1;
         }
-        if (memcmp(ob, ng.base, dp_oldhdr_sz) != 0) dp_hdr_changed = 1;
+        if (memcmp(ob, ng.base, dp_oldhdr_sz) != 0) dp_hdr_fresh = 1;
         free(ob);
     }
+    if (pass == 1) {
+        dp_hdr_changed_scan = dp_hdr_fresh;
+        if (dp_hdr_fresh) pc_bytes += (uint64_t)ng.data_offset;
+    } else {
+        if (dp_hdr_fresh != dp_hdr_changed_scan) {
+            fprintf(stderr, "FATAL: calibrate drift gguf-header pass1=%d pass2=%d (refusing)\n",
+                    dp_hdr_changed_scan, dp_hdr_fresh);
+            return 1;
+        }
+        if (dp_hdr_fresh) pc_bytes += (uint64_t)ng.data_offset;
+    }
+    if (pass == 1) { /* calibrate checkpoint: freeze scan totals */
+        scan_tensors = pc_tensors; scan_appended = pc_appended; scan_bytes = pc_bytes;
+        fprintf(stderr, "  [diffpack scan] predicted: %u changed tensors, %u appended, %llu bytes, header %s (no content written)\n",
+                scan_tensors, scan_appended, (unsigned long long)scan_bytes,
+                dp_hdr_changed_scan ? "changed" : "unchanged");
+    } else { /* pass2 totals must land exactly on the frozen scan */
+        if (pc_tensors != scan_tensors || pc_appended != scan_appended || pc_bytes != scan_bytes) {
+            fprintf(stderr, "FATAL: calibrate drift totals scan=(%u,%u,%llu) run=(%u,%u,%llu) (refusing)\n",
+                    scan_tensors, scan_appended, (unsigned long long)scan_bytes,
+                    pc_tensors, pc_appended, (unsigned long long)pc_bytes);
+            return 1;
+        }
+        n_changed_tensors = pc_tensors; n_appended = pc_appended;
+    }
+    } /* end pass loop (fout stays open from pass2) */
+    uint64_t dp_newhdr_off = dp_oldhdr_off; uint32_t dp_newhdr_sz = dp_oldhdr_sz;
+    int dp_hdr_changed = dp_hdr_changed_scan;
     if (dp_hdr_changed) {
         dp_newhdr_off = tell64_checked(fout, "diffpack gguf header offset");
         wcheck(ng.base, 1, (size_t)ng.data_offset, fout, "diffpack gguf header");
