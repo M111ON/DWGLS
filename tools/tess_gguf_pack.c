@@ -584,11 +584,183 @@ static int run_diffpack(const char *new_gguf_path, const char *out_path,
     return 0;
 }
 
+/* ── --compact: rewrite pack keeping ONLY the latest time slot ───────
+ * Usage: tess_gguf_pack --compact <base.tesspack> <out.tesspack>
+ * Copies, per index entry, the bytes resolved at the LAST TIDX time
+ * (header entry: its patched latest blob) into a fresh layout, writes
+ * a genesis TIDX (t_count=1) and a patched header. Superseded capos
+ * from earlier times are dropped — that is the size reclaimed. Places
+ * absent at the last time are FATAL (v1: diffpack never creates them). */
+typedef struct { char name[256]; uint8_t nl; uint32_t cid; uint64_t off, noff; uint32_t sz; } CmpEnt;
+typedef struct { char name[256]; uint8_t nl; uint32_t cid; uint64_t off; uint32_t sz; } CmpPlace;
+static int run_compact(const char *base_path, const char *out_path) {
+    FILE *fb = fopen(base_path, "rb");
+    if (!fb) { fprintf(stderr, "FATAL: cannot open base pack %s\n", base_path); return 1; }
+    uint32_t hdr[16];
+    if (fread(hdr, 1, 64, fb) != 64 || hdr[0] != TPAK_MAGIC) {
+        fprintf(stderr, "FATAL: %s is not a tesspack\n", base_path); return 1;
+    }
+    _fseeki64(fb, 0, SEEK_END);
+    uint64_t base_sz = (uint64_t)_ftelli64(fb);
+    uint64_t idx_off = (uint64_t)hdr[3] | ((uint64_t)hdr[11] << 32);
+    uint32_t n_idx = hdr[2];
+    CmpEnt *ents = (CmpEnt *)calloc(n_idx ? n_idx : 1, sizeof(CmpEnt));
+    _fseeki64(fb, (int64_t)idx_off, SEEK_SET);
+    for (uint32_t i = 0; i < n_idx; i++) {
+        if (fread(&ents[i].nl, 1, 1, fb) != 1 || fread(ents[i].name, 1, ents[i].nl, fb) != ents[i].nl ||
+            fread(&ents[i].cid, 4, 1, fb) != 1 || fread(&ents[i].off, 8, 1, fb) != 1 || fread(&ents[i].sz, 4, 1, fb) != 1) {
+            fprintf(stderr, "FATAL: short index record %u\n", i); return 1;
+        }
+        ents[i].name[ents[i].nl] = 0;
+    }
+    /* TIDX places at last time (if any) */
+    CmpPlace *pls = NULL; uint32_t n_pl = 0;
+    uint32_t t_old = 0;
+    if (hdr[15] > 0) {
+        _fseeki64(fb, (int64_t)(idx_off + hdr[15]), SEEK_SET);
+        uint32_t thdr[4];
+        if (fread(thdr, 4, 4, fb) != 4 || thdr[0] != TPAK_TIME_MAGIC) {
+            fprintf(stderr, "FATAL: bad TIDX magic in base pack\n"); return 1;
+        }
+        t_old = thdr[2]; n_pl = thdr[3];
+        if (!t_old) { fprintf(stderr, "FATAL: base pack t_count=0\n"); return 1; }
+        pls = (CmpPlace *)calloc(n_pl ? n_pl : 1, sizeof(CmpPlace));
+        for (uint32_t e = 0; e < n_pl; e++) {
+            uint8_t pre[4];
+            uint64_t *offs = (uint64_t *)malloc((size_t)t_old * 8);
+            uint32_t *szs = (uint32_t *)malloc((size_t)t_old * 4);
+            if (fread(pre, 1, 4, fb) != 4 || fread(&pls[e].cid, 4, 1, fb) != 1 ||
+                fread(offs, 8, t_old, fb) != t_old || fread(szs, 4, t_old, fb) != t_old) {
+                fprintf(stderr, "FATAL: short TIDX event %u\n", e); return 1;
+            }
+            pls[e].nl = pre[0];
+            if (fread(pls[e].name, 1, pls[e].nl, fb) != pls[e].nl) {
+                fprintf(stderr, "FATAL: short TIDX name %u\n", e); return 1;
+            }
+            pls[e].name[pls[e].nl] = 0;
+            pls[e].off = offs[t_old - 1]; pls[e].sz = szs[t_old - 1];
+            free(offs); free(szs);
+            if (pls[e].sz == 0) {
+                fprintf(stderr, "FATAL: place (%s,%u) absent at latest time (compact v1)\n", pls[e].name, pls[e].cid);
+                return 1;
+            }
+        }
+    }
+    FILE *fout = fopen(out_path, "wb");
+    if (!fout) { fprintf(stderr, "FATAL: cannot create %s\n", out_path); return 1; }
+    {
+        uint8_t z[64] = {0};
+        wcheck(z, 1, 64, fout, "compact placeholder header");
+    }
+    uint8_t *cpy = (uint8_t *)malloc(1u << 20);
+    uint64_t onion_start = UINT64_MAX, onion_end = 0;
+    uint32_t hnl = (uint32_t)strlen(TPAK_GGUF_HEADER_NAME);
+    for (uint32_t i = 0; i < n_idx; i++) {
+        uint64_t soff; uint32_t ssz;
+        if (ents[i].nl == hnl && memcmp(ents[i].name, TPAK_GGUF_HEADER_NAME, hnl) == 0) {
+            soff = ents[i].off; ssz = ents[i].sz; /* header: index already latest */
+        } else if (pls) {
+            CmpPlace *p = NULL;
+            for (uint32_t e = 0; e < n_pl; e++)
+                if (pls[e].cid == ents[i].cid && pls[e].nl == ents[i].nl &&
+                    memcmp(pls[e].name, ents[i].name, ents[i].nl) == 0) { p = &pls[e]; break; }
+            if (!p) {
+                fprintf(stderr, "FATAL: index entry (%s,%u) has no TIDX place\n", ents[i].name, ents[i].cid);
+                return 1;
+            }
+            soff = p->off; ssz = p->sz;
+        } else { soff = ents[i].off; ssz = ents[i].sz; }
+        ents[i].noff = tell64_checked(fout, "compact blob offset");
+        _fseeki64(fb, (int64_t)soff, SEEK_SET);
+        uint32_t left = ssz;
+        while (left) {
+            size_t want = left > (1u << 20) ? (1u << 20) : left;
+            if (fread(cpy, 1, want, fb) != want) { fprintf(stderr, "FATAL: short read blob %s\n", ents[i].name); return 1; }
+            wcheck(cpy, 1, want, fout, "compact blob");
+            left -= (uint32_t)want;
+        }
+        ents[i].sz = ssz;
+        if (ents[i].cid == 0xFFFFFFFFu) {
+            if (ents[i].noff < onion_start) onion_start = ents[i].noff;
+            if (ents[i].noff + ssz > onion_end) onion_end = ents[i].noff + ssz;
+        }
+    }
+    free(cpy);
+    uint64_t nidx_off = tell64_checked(fout, "compact idx offset");
+    for (uint32_t i = 0; i < n_idx; i++) {
+        wcheck(&ents[i].nl, 1, 1, fout, "compact idx name_len");
+        wcheck(ents[i].name, 1, ents[i].nl, fout, "compact idx name");
+        wcheck(&ents[i].cid, 4, 1, fout, "compact idx capo_id");
+        wcheck(&ents[i].noff, 8, 1, fout, "compact idx offset");
+        wcheck(&ents[i].sz, 4, 1, fout, "compact idx size");
+    }
+    /* genesis TIDX t_count=1 (event order = base TIDX order, or index order) */
+    uint64_t ntidx_off = tell64_checked(fout, "compact tidx offset");
+    uint32_t n_ev_out = pls ? n_pl : 0;
+    if (!pls) { for (uint32_t i = 0; i < n_idx; i++) if (!(ents[i].nl == hnl && memcmp(ents[i].name, TPAK_GGUF_HEADER_NAME, hnl) == 0)) n_ev_out++; }
+    {
+        uint32_t thdr[4] = { TPAK_TIME_MAGIC, 1u, 1u, n_ev_out };
+        wcheck(thdr, 4, 4, fout, "compact tidx header");
+    }
+    for (uint32_t e = 0; e < n_ev_out; e++) {
+        CmpEnt *pe = NULL;
+        if (pls) {
+            for (uint32_t i = 0; i < n_idx; i++)
+                if (ents[i].cid == pls[e].cid && ents[i].nl == pls[e].nl &&
+                    memcmp(ents[i].name, pls[e].name, ents[i].nl) == 0) { pe = &ents[i]; break; }
+        } else {
+            uint32_t k = 0;
+            for (uint32_t i = 0; i < n_idx; i++) {
+                if (ents[i].nl == hnl && memcmp(ents[i].name, TPAK_GGUF_HEADER_NAME, hnl) == 0) continue;
+                if (k++ == e) { pe = &ents[i]; break; }
+            }
+        }
+        if (!pe) { fprintf(stderr, "FATAL: compact tidx event %u unresolved\n", e); return 1; }
+        uint8_t pre[4] = { pe->nl, 0, 0, 0 };
+        wcheck(pre, 1, 4, fout, "compact tidx prelude");
+        wcheck(&pe->cid, 4, 1, fout, "compact tidx capo_id");
+        wcheck(&pe->noff, 8, 1, fout, "compact tidx offset");
+        wcheck(&pe->sz, 4, 1, fout, "compact tidx size");
+        wcheck(pe->name, 1, pe->nl, fout, "compact tidx name");
+    }
+    fflush(fout); fclose(fout); fclose(fb);
+    uint64_t delta = ntidx_off - nidx_off;
+    if (delta > 0xFFFFFFFFu) { fprintf(stderr, "FATAL: compact tidx delta overflow\n"); return 1; }
+    fout = fopen(out_path, "r+b");
+    if (!fout) { fprintf(stderr, "FATAL: reopen output for header patch\n"); return 1; }
+    hdr[1] = 4;
+    hdr[3] = (uint32_t)nidx_off; hdr[11] = (uint32_t)(nidx_off >> 32);
+    if (onion_start != UINT64_MAX) {
+        hdr[4] = (uint32_t)onion_start; hdr[12] = (uint32_t)(onion_start >> 32);
+        hdr[5] = (uint32_t)(onion_end - onion_start);
+    } else { hdr[4] = 0; hdr[5] = 0; hdr[12] = 0; }
+    /* hdr[8] pack sig left as-is: no reader validates it (verified: diff
+     * packs with stale sig pass tesspack_verify LOSSLESS). */
+    hdr[15] = (uint32_t)delta;
+    _fseeki64(fout, 0, SEEK_SET);
+    wcheck(hdr, 4, 16, fout, "compact header patch");
+    fclose(fout);
+    fout = fopen(out_path, "rb");
+    _fseeki64(fout, 0, SEEK_END);
+    uint64_t out_sz = (uint64_t)_ftelli64(fout);
+    fclose(fout);
+    printf("Compacted %s (%llu B) -> %s (%llu B, saved %lld B = %.2f%%, t %u->1)\n",
+           base_path, (unsigned long long)base_sz, out_path, (unsigned long long)out_sz,
+           (long long)base_sz - (long long)out_sz,
+           base_sz ? 100.0 * (double)(base_sz - out_sz) / (double)base_sz : 0.0, t_old);
+    fprintf(stderr, "  [compact] %s -> %s: %llu -> %llu bytes (saved %lld)\n",
+            base_path, out_path, (unsigned long long)base_sz, (unsigned long long)out_sz,
+            (long long)base_sz - (long long)out_sz);
+    return 0;
+}
+
 int main(int argc, char **argv) {
     setvbuf(stderr, NULL, _IONBF, 0);
     setvbuf(stdout, NULL, _IONBF, 0);
+    if (argc >= 4 && strcmp(argv[1], "--compact") == 0)
+        return run_compact(argv[2], argv[3]);
     if (argc < 3) {
-        fprintf(stderr, "Usage: %s <input.gguf> <output.tesspack> [tensor_filter] [--scale W] [--axis N] [--position P] [--diff <new.gguf> [--diff <newer.gguf> ...]] [--diffpack <base.tesspack>]\n", argv[0]);
+        fprintf(stderr, "Usage: %s <input.gguf> <output.tesspack> [tensor_filter] [--scale W] [--axis N] [--position P] [--diff <new.gguf> [--diff <newer.gguf> ...]] [--diffpack <base.tesspack>] | --compact <base.tesspack> <out.tesspack>\n", argv[0]);
         return 1;
     }
     const char *gguf_path = argv[1];
