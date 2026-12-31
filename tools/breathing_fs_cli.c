@@ -15,6 +15,17 @@ static BWTape bwt_tape; /* sidecar chain for this process (sealed on write) */
  * never saw it in this process (tape is per-process until persisted) */
 /* tape lives beside the image: "<img>.tape" (292B), saved on seal, loaded
  * before gated reads so verification survives process restarts */
+static int cli_copy_file(const char *src, const char *dst) {
+    FILE *in = fopen(src, "rb"); if (!in) return -1;
+    FILE *out = fopen(dst, "wb"); if (!out) { fclose(in); return -1; }
+    uint8_t buf[8192]; size_t n;
+    int ok = 1;
+    while ((n = fread(buf, 1, sizeof(buf), in)) > 0)
+        if (fwrite(buf, 1, n, out) != n) { ok = 0; break; }
+    fclose(in); fclose(out);
+    return ok ? 0 : -1;
+}
+
 static void cli_tape_save_for(const char *img) {
     char p[1024]; snprintf(p, sizeof(p), "%s.tape", img);
     bwt_tape_save(&bwt_tape, p);
@@ -160,6 +171,43 @@ int main(int argc, char **argv) {
         free(recon); free(data); free(fs);
         printf("%s: %s\n", argv[3], match ? "LOSSLESS" : "FAIL");
         return match ? 0 : 1;
+    }
+
+    /* snap/roll (2026-12-31): rollback needs a persistent copy OUTSIDE the
+     * working image. snap = copy img+tape to .snap siblings; roll = copy
+     * back, then verify every sealed file through the tantrix gate. */
+    if (strcmp(cmd, "snap") == 0 && argc >= 3) {
+        char dst[1024];
+        snprintf(dst, sizeof(dst), "%s.snap", argv[2]);
+        if (cli_copy_file(argv[2], dst) != 0) { printf("snap copy failed\n"); return -1; }
+        char tp[1024], td[1024];
+        snprintf(tp, sizeof(tp), "%s.tape", argv[2]);
+        snprintf(td, sizeof(td), "%s.tape.snap", argv[2]);
+        cli_copy_file(tp, td); /* tape may not exist yet: snapshot of image only */
+        printf("SNAP: %s -> %s\n", argv[2], dst);
+        return 0;
+    }
+    if (strcmp(cmd, "roll") == 0 && argc >= 3) {
+        char src[1024];
+        snprintf(src, sizeof(src), "%s.snap", argv[2]);
+        if (cli_copy_file(src, argv[2]) != 0) { printf("roll: no snapshot %s\n", src); return -1; }
+        char tp[1024], ts[1024];
+        snprintf(tp, sizeof(tp), "%s.tape", argv[2]);
+        snprintf(ts, sizeof(ts), "%s.tape.snap", argv[2]);
+        cli_copy_file(ts, tp);
+        BreathingFS *fs = (BreathingFS *)calloc(1, sizeof(BreathingFS));
+        if (bfs_load_img(argv[2], fs) != 0) { free(fs); printf("roll load failed\n"); return -1; }
+        cli_tape_load_for(argv[2]);
+        int checked = 0, bad = 0;
+        for (uint32_t i = 0; i < fs->n_files; i++) {
+            if (!fs->files[i].valid || fs->files[i].n_blocks == 0) continue;
+            if (!bwt_tape.has[fs->files[i].home_block]) continue;
+            checked++;
+            if (bwt_verify(fs, &bwt_tape, fs->files[i].name) != 0) bad++;
+        }
+        printf("ROLL: %s restored, sealed files checked=%d bad=%d\n", argv[2], checked, bad);
+        free(fs);
+        return bad ? 1 : 0;
     }
 
     if (strcmp(cmd, "mmap") == 0) {
