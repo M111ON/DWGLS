@@ -158,6 +158,20 @@ def join_wide(token, symbol, colour, S=DEFAULT_S, C=DEFAULT_C, width_bytes=3):
     return ((token * S) + symbol) * C + colour
 
 
+def feed_wide(token, symbol, colour, S=DEFAULT_S, C=DEFAULT_C, width_bytes=3):
+    """Feeder (writer side): component arrays -> wide LE stream.
+
+    The one composed path a feeder calls: join_wide + pack_wide, same
+    split rule as read_wide. Widths/cuts beyond the 16-bit pair work
+    here (pair16 seedbytes_of remains the hi,lo layout for old seeds)."""
+    return pack_wide(join_wide(token, symbol, colour, S, C, width_bytes), width_bytes)
+
+
+def read_wide(stream, S=DEFAULT_S, C=DEFAULT_C, width_bytes=3):
+    """Feeder reader side: wide LE stream -> (token, symbol, colour)."""
+    return split_wide(unpack_wide(stream, width_bytes), S, C, width_bytes)
+
+
 def pack_wide(codes, width_bytes=3):
     """Wide codes -> little-endian width_bytes stream."""
     codes = np.asarray(codes).astype(np.uint64).ravel()
