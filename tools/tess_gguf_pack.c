@@ -290,6 +290,54 @@ static int run_diffpack(const char *new_gguf_path, const char *out_path,
     uint32_t scan_tensors = 0, scan_appended = 0; uint64_t scan_bytes = 0;
     int dp_hdr_changed_scan = -1;
     FILE *fout = NULL;
+    /* Chunk marks (owner: ใช้คุ้ม — mark ไว้ระหว่างทาง): one mark per
+     * tensor (chunk) holding cumulative appended count/bytes at that
+     * point in scan order. Pass2 calibrates per chunk (drift localized
+     * to the exact tensor). Marks persist in <base>.chunkmarks sidecar;
+     * per-chunk delta minima across past runs = discovered baseline
+     * floor (informational WARN when a run goes below it, never a gate). */
+    typedef struct { char name[256]; uint64_t cum_app, cum_bytes; } DPMark;
+    DPMark *dp_marks = (DPMark *)calloc(ng.n_tensors ? ng.n_tensors : 1, sizeof(DPMark));
+    typedef struct { char name[256]; uint64_t min_bytes; } DPBase;
+    DPBase *dp_base = NULL; uint32_t dp_base_n = 0, dp_base_cap = 0, dp_prev_runs = 0;
+    char *dp_cm_path = (char *)malloc(strlen(base_path) + 16);
+    sprintf(dp_cm_path, "%s.chunkmarks", base_path);
+    {
+        FILE *fm = fopen(dp_cm_path, "r");
+        if (fm) {
+            char line[1024];
+            uint64_t prev_app = 0, prev_bytes = 0;
+            while (fgets(line, sizeof(line), fm)) {
+                if (strncmp(line, "run ", 4) == 0) { dp_prev_runs++; prev_app = 0; prev_bytes = 0; }
+                else if (strncmp(line, "chunk ", 6) == 0) {
+                    char *sp2 = strrchr(line, ' ');
+                    if (!sp2) continue;
+                    *sp2 = 0; char *sp1 = strrchr(line, ' ');
+                    if (!sp1) continue;
+                    uint64_t cumb = strtoull(sp2 + 1, NULL, 10), cuma = strtoull(sp1 + 1, NULL, 10);
+                    *sp1 = 0;
+                    char *nm = strchr(line + 6, ' ');
+                    if (!nm) continue;
+                    nm++;
+                    uint64_t dapp = cuma - prev_app, dbytes = cumb - prev_bytes;
+                    prev_app = cuma; prev_bytes = cumb;
+                    uint32_t k;
+                    for (k = 0; k < dp_base_n; k++) if (strcmp(dp_base[k].name, nm) == 0) break;
+                    if (k == dp_base_n) {
+                        if (dp_base_n == dp_base_cap) {
+                            dp_base_cap = dp_base_cap ? dp_base_cap * 2 : 64;
+                            dp_base = (DPBase *)realloc(dp_base, dp_base_cap * sizeof(DPBase));
+                        }
+                        snprintf(dp_base[dp_base_n].name, 256, "%s", nm);
+                        dp_base[dp_base_n].min_bytes = dbytes;
+                        dp_base_n++;
+                    } else if (dbytes < dp_base[k].min_bytes) dp_base[k].min_bytes = dbytes;
+                    (void)dapp;
+                }
+            }
+            fclose(fm);
+        }
+    }
     for (int pass = 1; pass <= 2; pass++) {
         uint32_t pc_tensors = 0, pc_appended = 0; uint64_t pc_bytes = 0;
         if (pass == 2) { /* copy base pack verbatim to output */
@@ -343,6 +391,16 @@ static int run_diffpack(const char *new_gguf_path, const char *out_path,
                     wcheck(new_data, 1, ng.sizes[i], fout, "diffpack onion");
                     p->new_sz = ng.sizes[i];
                 }
+            }
+            if (pass == 1) { /* chunk mark at tensor boundary */
+                snprintf(dp_marks[i].name, 256, "%s", ng.names[i]);
+                dp_marks[i].cum_app = pc_appended; dp_marks[i].cum_bytes = pc_bytes;
+            } else if (dp_marks[i].cum_app != pc_appended || dp_marks[i].cum_bytes != pc_bytes) {
+                fprintf(stderr, "FATAL: calibrate drift at chunk %s scan=(%llu,%llu) run=(%u,%llu) (refusing)\n",
+                        ng.names[i], (unsigned long long)dp_marks[i].cum_app,
+                        (unsigned long long)dp_marks[i].cum_bytes, pc_appended,
+                        (unsigned long long)pc_bytes);
+                return 1;
             }
             continue;
         }
@@ -405,6 +463,16 @@ static int run_diffpack(const char *new_gguf_path, const char *out_path,
                 }
             }
         }
+        if (pass == 1) { /* chunk mark at tensor boundary */
+            snprintf(dp_marks[i].name, 256, "%s", ng.names[i]);
+            dp_marks[i].cum_app = pc_appended; dp_marks[i].cum_bytes = pc_bytes;
+        } else if (dp_marks[i].cum_app != pc_appended || dp_marks[i].cum_bytes != pc_bytes) {
+            fprintf(stderr, "FATAL: calibrate drift at chunk %s scan=(%llu,%llu) run=(%u,%llu) (refusing)\n",
+                    ng.names[i], (unsigned long long)dp_marks[i].cum_app,
+                    (unsigned long long)dp_marks[i].cum_bytes, pc_appended,
+                    (unsigned long long)pc_bytes);
+            return 1;
+        }
     }
     /* v2 header decision, frozen in pass1 like every place */
     int dp_hdr_fresh = 0;
@@ -434,6 +502,17 @@ static int run_diffpack(const char *new_gguf_path, const char *out_path,
         fprintf(stderr, "  [diffpack scan] predicted: %u changed tensors, %u appended, %llu bytes, header %s (no content written)\n",
                 scan_tensors, scan_appended, (unsigned long long)scan_bytes,
                 dp_hdr_changed_scan ? "changed" : "unchanged");
+        if (dp_prev_runs > 0) { /* baseline floor vs this run's chunk deltas (informational) */
+            uint32_t below = 0; uint64_t base_min_total = 0;
+            for (uint32_t k2 = 0; k2 < dp_base_n; k2++) base_min_total += dp_base[k2].min_bytes;
+            for (uint32_t i = 0; i < ng.n_tensors; i++) {
+                uint64_t d = dp_marks[i].cum_bytes - (i ? dp_marks[i - 1].cum_bytes : 0);
+                for (uint32_t k2 = 0; k2 < dp_base_n; k2++)
+                    if (strcmp(dp_base[k2].name, dp_marks[i].name) == 0 && d < dp_base[k2].min_bytes) below++;
+            }
+            fprintf(stderr, "  [diffpack chunkmarks] baseline: %u prev runs, floor total %llu bytes, chunks below floor this run: %u\n",
+                    dp_prev_runs, (unsigned long long)base_min_total, below);
+        }
     } else { /* pass2 totals must land exactly on the frozen scan */
         if (pc_tensors != scan_tensors || pc_appended != scan_appended || pc_bytes != scan_bytes) {
             fprintf(stderr, "FATAL: calibrate drift totals scan=(%u,%u,%llu) run=(%u,%u,%llu) (refusing)\n",
@@ -488,6 +567,20 @@ static int run_diffpack(const char *new_gguf_path, const char *out_path,
     printf("Diffpacked %s onto %s -> %s (t %u->%u, %u changed tensors, %u appended, header %s)\n",
            new_gguf_path, base_path, out_path, t_old, t_old + 1, n_changed_tensors, n_appended,
            dp_hdr_changed ? "changed" : "unchanged");
+    { /* persist this run's chunk marks to <base>.chunkmarks (append; WARN only) */
+        FILE *fm = fopen(dp_cm_path, "a");
+        if (!fm) {
+            fprintf(stderr, "  [diffpack chunkmarks] WARN cannot append %s\n", dp_cm_path);
+        } else {
+            fprintf(fm, "run %u gguf=%s\n", dp_prev_runs + 1, new_gguf_path);
+            for (uint32_t i = 0; i < ng.n_tensors; i++)
+                fprintf(fm, "chunk %u %s %llu %llu\n", i, dp_marks[i].name,
+                        (unsigned long long)dp_marks[i].cum_app,
+                        (unsigned long long)dp_marks[i].cum_bytes);
+            fclose(fm);
+            fprintf(stderr, "  [diffpack chunkmarks] wrote run %u marks to %s\n", dp_prev_runs + 1, dp_cm_path);
+        }
+    }
     return 0;
 }
 
