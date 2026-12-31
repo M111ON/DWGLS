@@ -57,3 +57,16 @@ Honest bounds: codes are raw tensor bytes viewed as uint16 (chain is
 value-agnostic by construction); container leg is a numpy replica of
 the geo_jump placement math (byte-identity of the real packer was
 proven separately, sha AB746160..46E30 both modes).
+
+## Promoted to core + FP16-true e2e (same day)
+
+- `core/geo_epicycle_chain.h`: Ring(freq, phases) API (encode chain /
+  peel one ring / margin). Self-consistent integer phasor tables.
+- `tests/test_epicycle_chain.c`: ALL PASS — T1 nibble rings 65536 codes
+  exact margin 0.500; T4 noise +-1024 exact; T2 real seed16 file exact
+  margin 0.499 + token-ring peel alone exact; T3 stride-37 container
+  roundtrip + decode-from-container exact.
+- `fp16_e2e.py`: real F16 tensor (nomic f16 `token_embd.weight` type 1,
+  200,000 strided samples of 384M) through python twin of the header +
+  container leg: bit patterns exact, float16 values equal (NaN-aware,
+  1 NaN in sample).
