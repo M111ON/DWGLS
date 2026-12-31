@@ -136,3 +136,8 @@ runs on GPU (splits 22/13, callback errors=0) but tokens mismatch vs CPU ref
 (maxdiff 2.0e-3) and vs GPU-device ref (`TESS_NGPU_A=99`, maxdiff 1.0e-3) —
 known CUDA_Host-vs-CUDA path numerics (rounds 165/193), byte proof remains
 the CPU same-backend bitwise PASS. See `HANDOFF-2026-12-31.md` at repo root.
+
+geo_gpu_pipeline wire-in (`TESS_PIPELINE=1`): bridge builds the DRamTile
+PointIndex over the pack mmap post-load (20736 entries, 1,327,104 B indexed,
+verify=OK) and CPU proof still PASS bitwise; GPU run completes too.
+`test_gpu_pipeline` 42/42 PASS.

@@ -40,6 +40,7 @@
 
 #include "../core/gguf_reader.h"
 #include "../core/geo_tess_container.h"
+#include "../core/infra/geo_gpu_pipeline.h" /* DRamTile+GearLock+JetBridge orchestrator (TESS_PIPELINE) */
 
 /* ── tensor data map for weight-tying ── */
 #define TMAP_SIZE 512
@@ -734,6 +735,31 @@ int main(int argc, char **argv) {
     printf("  callback: pack=%u tensors (%.1f MB, %.1f ms) | zero=%u | errors=%u\n",
            hook.n_pack, hook.b_pack / 1e6, hook.ms_pack,
            hook.n_zero, hook.errors);
+
+    /* geo_gpu_pipeline wire-in (opt-in TESS_PIPELINE=1): after the pack has
+     * served every tensor, build the DRamTile PointIndex over the pack mmap
+     * (checksums over real bytes), run one spine/GearLock tick ceremony,
+     * verify addressing, print stats. Additive only — never touches tokens. */
+    if (getenv("TESS_PIPELINE") && atoi(getenv("TESS_PIPELINE")) > 0) {
+        static GeoPipelineCtx pipe_ctx;   /* PointIndex is ~0.5MB: keep off stack */
+        geo_pipeline_init(&pipe_ctx);
+        uint64_t want_bytes = pi.file_sz;
+        uint64_t cap_bytes = (uint64_t)GP_MAX_PIPELINE_IDX * GP_CHUNK_SZ;
+        if (want_bytes > cap_bytes) want_bytes = cap_bytes;
+        uint32_t n_ent = geo_pipeline_build_index(&pipe_ctx, 0,
+                                                  (uint32_t)want_bytes,
+                                                  pi.base, GP_CHUNK_SZ);
+        uint32_t indexed_bytes = pipe_ctx.pidx.total_bytes; /* tick may rebuild */
+        uint32_t bridges = geo_pipeline_tick_n(&pipe_ctx, GP_PIPE_TICKS);
+        int vrc = geo_pipeline_verify(&pipe_ctx);
+        GeoPipelineStats st = geo_pipeline_stats(&pipe_ctx);
+        printf("  [pipeline] index entries=%u bytes=%u tick_bridges=%u verify=%s stats: bridges=%u chunks=%u errors=%u jet_strat=%d\n",
+               n_ent, indexed_bytes, bridges,
+               vrc == 0 ? "OK" : "FAIL", st.total_bridges, st.total_chunks,
+               st.errors, st.jet_strat_last);
+        if (vrc != 0)
+            printf("  [pipeline] FAIL: geo_pipeline_verify rc=%d\n", vrc);
+    }
 
     if (run_session(mB, prompt, n_gen, &rb) != 0) {
         printf("FAIL: phase B session\n"); return 1;

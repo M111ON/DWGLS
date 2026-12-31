@@ -826,10 +826,10 @@ tess-bridge: | $(BUILD)
 	@test -f $(TESS_BRIDGE_DLL)/llama.dll || { echo "  (skip: b13532 DLLs not found in $(TESS_BRIDGE_DLL))"; exit 0; }
 	$(CC) -O2 -std=c11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -Wno-macro-redefined -Wno-format \
 	    -DGGML_TYPE_SIZE_DECL \
-	    -I core -I $(TESS_BRIDGE_SRC)/include -I $(TESS_BRIDGE_SRC)/ggml/include -o $(BUILD)/tesspack_bridge.exe tools/tesspack_bridge.c \
+	    -I core -I core/infra -I $(TESS_BRIDGE_SRC)/include -I $(TESS_BRIDGE_SRC)/ggml/include -o $(BUILD)/tesspack_bridge.exe tools/tesspack_bridge.c \
 	    $(TESS_BRIDGE_DLL)/llama.dll $(TESS_BRIDGE_DLL)/ggml.dll $(TESS_BRIDGE_DLL)/ggml-base.dll -lzstd -lm -lpsapi
 	@test -f $(TESS_PACK) || { echo "  (built bridge; pack not found: $(TESS_PACK) — pass TESS_PACK=...)"; exit 0; }
-	cmd //c "set PATH=$(TESS_BRIDGE_DLL);%PATH%&& set TESS_NGEN=$(if $(TESS_NGEN),$(TESS_NGEN),8)&& set TESS_NGPU=$(TESS_NGPU)&& set TESS_NGPU_A=$(TESS_NGPU_A)&& set TESS_BUFT=$(TESS_BUFT)&& $(BUILD)\tesspack_bridge.exe $(TESS_PACK) $(TESS_GGUF) $(TESS_BRIDGE_DLL)"
+	cmd //c "set PATH=$(TESS_BRIDGE_DLL);%PATH%&& set TESS_NGEN=$(if $(TESS_NGEN),$(TESS_NGEN),8)&& set TESS_NGPU=$(TESS_NGPU)&& set TESS_NGPU_A=$(TESS_NGPU_A)&& set TESS_BUFT=$(TESS_BUFT)&& set TESS_PIPELINE=$(if $(TESS_PIPELINE),$(TESS_PIPELINE),0)&& $(BUILD)\tesspack_bridge.exe $(TESS_PACK) $(TESS_GGUF) $(TESS_BRIDGE_DLL)"
 
 # Tesspack server: OpenAI-compatible HTTP API served directly from .tesspack
 tess-server: | $(BUILD)
