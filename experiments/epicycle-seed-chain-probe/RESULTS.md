@@ -115,3 +115,13 @@ Store scaled >>2 as int16 (marker "RG16"), restore <<2 in load_range —
 no amp-table fork. Proof on the same tensor: pack 60.5 MB (vs 114.5 MB
 int32), load_range decode exact 86 capos (470 ms), verifier 86/86;
 int32 --ring still exact; default pack sha unchanged (CD602CC9..1952).
+
+## Runtime proof (tesspack_bridge, production path)
+
+Tiny random F16 llama GGUF (`make_tiny_f16.py`, 21 tensors), packed
+--ring16 whole (13.0 MB), loaded by `tesspack_bridge` (built with new
+container header; needs -DGGML_TYPE_SIZE_DECL):
+Phase A plain GGUF vs Phase B bridge-from-pack: **tokens IDENTICAL,
+logits diffs=0 maxdiff=0** (8 tok, temp 0), callback pack=21/21
+zero=0 errors=0. Default (onion) pack also PASS bitwise. Load cost:
+bridge 115 ms vs plain 56 ms on this 0.9 MB model (ring peel at load).
