@@ -60,63 +60,33 @@ static void pf_mutex_unlock(PF_MUTEX *m) { pthread_mutex_unlock(m); }
 static void pf_sleep_ms(int ms) { usleep((useconds_t)ms * 1000); }
 #endif
 
-/* ── tensor data map: pf cache sinks + tied token_embd only (see the
- * lifetime invariant on tmap_add below); never a free-staging pointer ── */
-#define TMAP_SIZE 512
-typedef struct { const char *name; void *data; } TensorMapEntry;
+/* ── LAB7 tmap dissolved (2026-12-31): no central name registry remains.
+ * Proof before removal: dedup fallback hits measured 0 across tiny+LFM
+ * at GS0/1/2/3 (slot=0, tmap=0; entries written but never read). Every
+ * consumer now reads its own known source: pf tensors from their slot
+ * (LAB5), tied partner from hook.te_data, duplicates re-load direct or
+ * fall to GGUF. (Earlier LAB4 lifetime invariant + 2d64cd3 te_data step
+ * were the path here; freed-staging entries are impossible by absence.) */
 typedef struct {
     TESS_PackIndex *pi;
     uint32_t n_pack, n_zero, errors;
+    uint32_t dedup_slot; /* dedup hits served from pf slot */
     uint64_t b_pack;
     double   ms_pack;
-    PF_MUTEX tmap_lock; /* guards tmap[]: producer thread (mode3) + loader callback */
-    TensorMapEntry tmap[TMAP_SIZE];
-    uint32_t tmap_n;
     /* GGUF fallback: mmap the original GGUF so non-pack tensors get real data */
     const uint8_t *gguf_mmap;
     uint64_t       gguf_size;
     struct gguf_context *gguf_meta;
-    void *te_data; /* tied token_embd bytes for output.weight (preload/staging dst); NOT a tmap entry */
+    void *te_data; /* tied token_embd bytes for output.weight (preload/staging dst) */
 } TensorHook;
 
-static void *tmap_find_locked(TensorHook *h, const char *name) {
-    for (uint32_t i = 0; i < h->tmap_n; i++)
-        if (strcmp(h->tmap[i].name, name) == 0) return h->tmap[i].data;
-    return NULL;
-}
-/* tmap lifetime invariant (round LAB4): an entry may only point at a
- * buffer the bridge owns for the process lifetime — pf cache sinks and
- * the kept token_embd preload/staging. Callback dst buffers are either
- * llama-owned (alive during load) or device staging (freed right after
- * upload in provide_tensor); registering freed staging would dangle and
- * the name-dedup path would memcpy from dead memory. First add wins:
- * a repeated add of the same name never replaces the live entry. */
-static void tmap_add(TensorHook *h, const char *name, void *data) {
-    pf_mutex_lock(&h->tmap_lock);
-    if (h->tmap_n < TMAP_SIZE && !tmap_find_locked(h, name))
-        h->tmap[h->tmap_n++] = (TensorMapEntry){ name, data };
-    pf_mutex_unlock(&h->tmap_lock);
-}
-static void *tmap_find(TensorHook *h, const char *name) {
-    pf_mutex_lock(&h->tmap_lock);
-    void *r = tmap_find_locked(h, name);
-    pf_mutex_unlock(&h->tmap_lock);
-    return r;
-}
-/* LAB tmap-dissolve step (2026-12-31): token_embd for the tied path is a
- * hook-owned field (te_data), not a central-registry entry -- the tied
- * consumer reads its own known partner directly. Other names register
- * into tmap only from llama-owned dst (alive for the whole load, the
- * dedup/repeat consumers); device staging freed by provide_tensor is
- * never registered (only token_embd staging is kept alive, -> te_data). */
 static void te_note(TensorHook *h, const char *name, void *dst) {
     if (dst && name && strcmp(name, "token_embd.weight") == 0) h->te_data = dst;
 }
 static void hook_note_loaded(TensorHook *h, const char *name, void *dst, int dst_is_staging) {
+    (void)dst_is_staging; /* LAB7: no registry to protect staging from */
     if (!dst || !name) return;
     te_note(h, name, dst);
-    if (!dst_is_staging && strcmp(name, "token_embd.weight") != 0)
-        tmap_add(h, name, dst);
 }
 
 static uint32_t cell_size_of(enum ggml_type type) {
@@ -278,7 +248,7 @@ static uint8_t *g_pf_state;
 /* LAB5 pf-slot handoff: producer writes its cache sink into the tensor's
  * own slot (parallel to g_pf_state, guarded by g_pf_mu); the callback
  * reads the slot directly — no central name registry on the pf path.
- * tmap remains only as fallback (callback llama-dst entries). */
+ * LAB7: tmap removed entirely (fallback measured 0 hits). */
 static void **g_pf_sink;
 static int g_pf_n = 0;
 static int g_pf_active = 0;
@@ -326,8 +296,7 @@ static int gs_try_route(TensorHook *h, const char *name, uint8_t *dst, size_t ne
     }
     if (!g_gs_on) return 0;
     pf_wait_or_claim(name); /* mode3: wait only if producer is on this tensor */
-    uint8_t *buf = (uint8_t *)pf_slot_buf(name); /* LAB5: own-slot handoff first */
-    if (!buf) buf = (uint8_t *)tmap_find(h, name); /* fallback: callback entries */
+    uint8_t *buf = (uint8_t *)pf_slot_buf(name); /* LAB5/LAB7: own slot only; miss = direct load */
     if (!buf) {
         /* direct load into the consumer buffer: no staging malloc, no
          * buf->dst copy (gs stream below is src==dst no-op). Prefetched
@@ -361,7 +330,7 @@ static int gs_try_route(TensorHook *h, const char *name, uint8_t *dst, size_t ne
 }
 
 /* ── Priority prefetch loop (mode2 sync / mode3 overlap producer) ──
- * Streams every capo tensor through GearShift into the tmap cache in the
+ * Streams every capo tensor through GearShift into its pf slot in the
  * caller's priority order. overlap=1 adds the PF gate: claim PF_LOADING
  * under g_pf_mu (skipping tensors the callback claimed PF_DIRECT or that are
  * already cached), mark PF_READY on success / PF_FAILED on skip-or-fail so a
@@ -382,10 +351,10 @@ static void pf_bump(PfCtx *ctx, int pref) {
     if (pref) ctx->n_pref++; else ctx->n_skip++;
     pf_mutex_unlock(&g_pf_mu);
 }
-/* Load+stream ONE tensor (order index a) into the tmap cache. Safe to call
+/* Load+stream ONE tensor (order index a) into its pf slot. Safe to call
  * concurrently for distinct a: load_pack_tensor reads the mmap'd pack only
  * (per-call stack reader), tmp/sink are per-call, and every shared update
- * (PF gate, tmap, GearShift entry ops, counters) takes its lock. */
+ * (PF gate/slot, GearShift entry ops, counters) takes its lock. */
 static void pf_one(PfCtx *ctx, int a) {
     TensorHook *hook = ctx->hook;
     struct gguf_context *meta = ctx->meta;
@@ -403,7 +372,7 @@ static void pf_one(PfCtx *ctx, int a) {
             else g_pf_state[a] = PF_LOADING;
             pf_mutex_unlock(&g_pf_mu);
             if (ex) { pf_bump(ctx, 0); return; }
-        } else if (!csz || (g_pf_sink && g_pf_sink[a]) || tmap_find(hook, nm)) { pf_bump(ctx, 0); return; }
+        } else if (!csz || (g_pf_sink && g_pf_sink[a])) { pf_bump(ctx, 0); return; }
         const int64_t *ne = gguf_get_tensor_ne(meta, i);
         uint64_t elems = 1;
         for (int d = 0; d < 4; d++) if (ne[d] > 0) elems *= (uint64_t)ne[d];
@@ -589,8 +558,7 @@ static void provide_tensor_impl(struct ggml_tensor *t, void *ud, uint8_t *dst_ov
          * Same data, same kernel — octa-tetra compound principle. */
         /* ── WEIGHT-TYING path: share raw blocks with token_embd.weight. ── */
         if (strcmp(name, "output.weight") == 0) {
-            void *tied = h->te_data ? h->te_data : pf_slot_buf("token_embd.weight"); /* hook-owned partner, then its pf slot, then tmap fallback */
-            if (!tied) tied = tmap_find(h, "token_embd.weight");
+            void *tied = h->te_data ? h->te_data : pf_slot_buf("token_embd.weight"); /* hook-owned partner, then its pf slot */
             if (tied) {
                 /* Verify dimensions match: output.weight may be transposed vs token_embd.
                  * If ne[0] differs, shared pointer reads data with wrong layout. */
@@ -649,8 +617,8 @@ static void provide_tensor_impl(struct ggml_tensor *t, void *ud, uint8_t *dst_ov
      * tied lesson) and made tmap a pointer-assigning central registry.
      * tmap is now cache-only: name -> owned bytes, values copied out. */
     {
-        void *dup = pf_slot_buf(name); /* LAB5: own slot first */
-        if (!dup) dup = tmap_find(h, name);
+        void *dup = pf_slot_buf(name); /* LAB5/LAB7: own slot only */
+        if (dup) h->dedup_slot++;
         if (dup) { memcpy(dst, dup, need); h->n_pack++; h->b_pack += need; return; }
     }
 
@@ -1027,7 +995,7 @@ int main(int argc, char **argv) {
     }
 
     TensorHook hook; memset(&hook, 0, sizeof(hook));
-    pf_mutex_init(&hook.tmap_lock);
+    /* (LAB7: tmap_lock gone with the registry) */
     hook.pi = &pi;
     hook.gguf_meta = meta;
 
@@ -1244,9 +1212,9 @@ int main(int argc, char **argv) {
     }
     loadB_ms = now_ms() - t0;
     printf("Phase B (bridge): load %.1f ms  RSS=%.1f MB\n", loadB_ms, rss_mb());
-    printf("  callback: pack=%u tensors (%.1f MB, %.1f ms) | zero=%u | errors=%u\n",
+    printf("  callback: pack=%u tensors (%.1f MB, %.1f ms) | zero=%u | errors=%u | dedup slot=%u\n",
            hook.n_pack, hook.b_pack / 1e6, hook.ms_pack,
-           hook.n_zero, hook.errors);
+           hook.n_zero, hook.errors, hook.dedup_slot);
     if (g_gs_on == 1) {
         printf("  [gearshift] routed=%u failed=%u entries=%d streamed=%u errors=%u\n",
                g_gs_routed, g_gs_failed, g_gs.n_entries, g_gs.n_streamed, g_gs.n_errors);
