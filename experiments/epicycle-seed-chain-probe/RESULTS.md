@@ -1,0 +1,32 @@
+# Epicycle seed-chain probe — results (2026-12-31)
+
+Question (owner): drive seed16 through stacked recursive cycles (epicycle
+chain, one ring per field) and peel back bottom-up — independent of fixed
+stage sizes, bound = phases per ring only.
+
+Setup (`probe.py`, standalone numpy, engine untouched):
+- rings: colour 256 phases (freq1), symbol 4 (freq2), token 64 (freq3)
+- waveform: sum of integer phasors, 1024-step circle, L=8 samples
+- decode: DFT bin -> angle -> nearest phase (the "lens")
+- data: real `fingerprints.seed16`, 150,000 codes
+
+## Results
+
+| test | result |
+|---|---|
+| A seed16 3-ring encode->decode | exact 150000/150000, worst margin 0.499/0.5, enc 38 ms / dec 82 ms |
+| B bottom-up peel (token bin alone) | exact |
+| C widened bound (4096 circle, token split 16+16 phases, 4 rings) | exact 150000/150000, margin 0.499/0.5 |
+| D noise on seed16 chain (first 8192) | +-256: 100.00% · +-1024: 65.99% · +-4096: 11.95% |
+
+## Reading
+
+- Exactness does not depend on fixed stage sizes: C proves the same values
+  survive re-rung gears (token 64-phase ring -> two 16-phase rings) under a
+  wider circle. Bound is a knob, gear count is free — as owner specified.
+- D is the trade-off knob: dense phases (colour 256 phases = 1.4° apart)
+  are noise-fragile vs wgfp16's 16-phase rings (noise +-25% -> 99.98%).
+  Phase density is where robustness is spent; choose per ring.
+
+Related: `experiments/Wave-Geometric FP16 Engine/wgfp16_epicycle.py`
+(4 nibble rings, FP16 codes, ALL PASS 65536/65536, re-run 2026-12-31).
