@@ -168,7 +168,7 @@ int main(int argc, char **argv) {
     setvbuf(stderr, NULL, _IONBF, 0);
     setvbuf(stdout, NULL, _IONBF, 0);
     if (argc < 3) {
-        fprintf(stderr, "Usage: %s <input.gguf> <output.tesspack> [tensor_filter] [--scale W] [--axis N] [--position P] [--diff <new.gguf>]\n", argv[0]);
+        fprintf(stderr, "Usage: %s <input.gguf> <output.tesspack> [tensor_filter] [--scale W] [--axis N] [--position P] [--diff <new.gguf> [--diff <newer.gguf> ...]]\n", argv[0]);
         return 1;
     }
     const char *gguf_path = argv[1];
@@ -180,7 +180,7 @@ int main(int argc, char **argv) {
     uint32_t shell_D = 0;        /* 0 = stride-37 mode, >0 = shell mode */
     int ring_mode = 0;           /* --ring: F16 tensors as epicycle-waveform capos */
     int ring16_mode = 0;         /* --ring16: int16-scaled waveform storage (32B/code) */
-    const char *diff_path = NULL; /* --diff <new.gguf>: TIDX t_count=2 (t0=this pack, t1=changed places appended) */
+    const char *diff_paths[15]; uint32_t n_diff = 0; /* each --diff adds one time slot: t0=this gguf, t1..tN chained */
 
     for (int a = 3; a < argc; a++) {
         if (strcmp(argv[a], "--scale") == 0 && a + 1 < argc) {
@@ -200,13 +200,14 @@ int main(int argc, char **argv) {
         } else if (strcmp(argv[a], "--ring16") == 0) {
             ring16_mode = 1;
         } else if (strcmp(argv[a], "--diff") == 0 && a + 1 < argc) {
-            diff_path = argv[a + 1];
+            if (n_diff >= 15) { fprintf(stderr, "FATAL: too many --diff (max 15 times)\n"); return 1; }
+            diff_paths[n_diff++] = argv[a + 1];
             a++;
         } else if (!filter) {
             filter = argv[a];
         }
     }
-    if (diff_path && (filter || shell_D > 0)) {
+    if (n_diff && (filter || shell_D > 0)) {
         fprintf(stderr, "FATAL: --diff does not combine with tensor filter or --shell (v1)\n");
         return 1;
     }
@@ -380,115 +381,131 @@ int main(int argc, char **argv) {
     }
     fprintf(stderr, "[pack] all %u tensors encoded, %u capos total\n", gguf.n_tensors, total_capos);
 
-    /* ── --diff pass: t1 events. Only CHANGED tensor bytes are appended
-     * (encoded capos / raw onion, exactly as the main pass would write
-     * them); unchanged places carry their t0 offset/size into t1
-     * (frozen-event rule). Tensor set/dtype/size must match the base
-     * exactly — a shape change is fatal, never silently dropped. ── */
+    /* --diff pass (chained): slot t_k holds places of the k-th --diff gguf.
+     * Only places whose tensor bytes changed vs the PREVIOUS version are
+     * appended (encoded capos / raw onion, exactly as main pass writes);
+     * unchanged places carry previous slot forward (frozen-event rule).
+     * Tensor set/dtype/size must match previous version exactly. */
+    #define PACK_MAX_T 16
     typedef struct {
         uint8_t  name_len;
         char     name[256];
         uint32_t capo_id;
-        uint64_t off[2];
-        uint32_t sz[2];
+        uint64_t off[PACK_MAX_T];
+        uint32_t sz[PACK_MAX_T];
     } TimeEv;
     TimeEv *time_ev = NULL;
     uint32_t n_time_ev = 0;
-    if (diff_path) {
-        GgufReader ng;
-        if (gguf_open(diff_path, &ng) != 0) {
-            fprintf(stderr, "FATAL: cannot open --diff gguf %s\n", diff_path);
-            return 1;
-        }
-        if (ng.n_tensors != gguf.n_tensors) {
-            fprintf(stderr, "FATAL: --diff tensor count %u != base %u (set change unsupported v1)\n",
-                    ng.n_tensors, gguf.n_tensors);
-            return 1;
-        }
+    uint32_t t_count_total = 1;
+    if (n_diff) {
         time_ev = (TimeEv *)calloc(n_entries ? n_entries : 1, sizeof(TimeEv));
         for (uint32_t i = 0; i < n_entries; i++) {
             time_ev[i].name_len = entries[i].name_len;
             memcpy(time_ev[i].name, entries[i].name, entries[i].name_len);
             time_ev[i].capo_id = entries[i].capo_id;
-            time_ev[i].off[0] = time_ev[i].off[1] = entries[i].file_offset;
-            time_ev[i].sz[0] = time_ev[i].sz[1] = entries[i].capo_size;
+            for (uint32_t t = 0; t < PACK_MAX_T; t++) {
+                time_ev[i].off[t] = entries[i].file_offset;
+                time_ev[i].sz[t] = entries[i].capo_size;
+            }
         }
         n_time_ev = n_entries;
-        uint32_t n_changed_tensors = 0, n_changed_capos = 0;
-        for (uint32_t i = 0; i < gguf.n_tensors; i++) {
-            uint32_t j = 0xFFFFFFFFu;
-            for (uint32_t k = 0; k < ng.n_tensors; k++)
-                if (strcmp(ng.names[k], gguf.names[i]) == 0) { j = k; break; }
-            if (j == 0xFFFFFFFFu || ng.dtypes[j] != gguf.dtypes[i] ||
-                ng.sizes[j] != gguf.sizes[i]) {
-                fprintf(stderr, "FATAL: --diff tensor %s missing or dtype/size changed (unsupported v1)\n",
-                        gguf.names[i]);
+        GgufReader owned_prev; int have_owned = 0;
+        const GgufReader *prevp = &gguf;
+        for (uint32_t dk = 0; dk < n_diff; dk++) {
+            uint32_t tk = dk + 1;
+            const char *diff_path = diff_paths[dk];
+            for (uint32_t e = 0; e < n_time_ev; e++) {
+                time_ev[e].off[tk] = time_ev[e].off[tk - 1];
+                time_ev[e].sz[tk] = time_ev[e].sz[tk - 1];
+            }
+            GgufReader ng;
+            if (gguf_open(diff_path, &ng) != 0) {
+                fprintf(stderr, "FATAL: cannot open --diff gguf %s\n", diff_path);
                 return 1;
             }
-            const uint8_t *old_data = gguf.base + gguf.data_offset + gguf.offsets[i];
-            const uint8_t *new_data = ng.base + ng.data_offset + ng.offsets[j];
-            if (memcmp(old_data, new_data, gguf.sizes[i]) == 0) continue;
-            n_changed_tensors++;
-            uint32_t dtype = gguf.dtypes[i];
-            uint32_t csz = gguf_cell_size(dtype);
-            uint32_t nl = (uint32_t)strlen(gguf.names[i]);
-            const int ring_kind = (ring16_mode ? 2 : ring_mode ? 1 : 0);
-            const int ring_this = ring_kind != 0 && dtype == 1;
-            int is_onion = (dtype == 0 || dtype == 1) && !ring_this;
-            if (is_onion) {
-                uint64_t off1 = tell64_checked(fout, "diff onion offset");
-                wcheck(new_data, 1, gguf.sizes[i], fout, "diff onion tensor");
-                for (uint32_t e = 0; e < n_time_ev; e++)
-                    if (time_ev[e].capo_id == 0xFFFFFFFFu && time_ev[e].name_len == nl &&
-                        memcmp(time_ev[e].name, gguf.names[i], nl) == 0) {
-                        time_ev[e].off[1] = off1;
-                        time_ev[e].sz[1] = gguf.sizes[i];
-                    }
-                n_changed_capos++;
-                continue;
-            }
-            if (csz == 0) {
-                fprintf(stderr, "FATAL: --diff changed tensor %s has unknown cell size\n", gguf.names[i]);
+            if (ng.n_tensors != prevp->n_tensors) {
+                fprintf(stderr, "FATAL: --diff[%u] tensor count %u != prev %u (set change unsupported)\n",
+                        tk, ng.n_tensors, prevp->n_tensors);
                 return 1;
             }
-            uint32_t n_blocks = gguf.sizes[i] / csz;
-            uint32_t n_capos = (n_blocks + TESS_TOTAL_SLOTS - 1) / TESS_TOTAL_SLOTS;
-            for (uint32_t c = 0; c < n_capos; c++) {
-                uint32_t off = c * TESS_TOTAL_SLOTS;
-                uint32_t chunk = n_blocks - off;
-                if (chunk > TESS_TOTAL_SLOTS) chunk = TESS_TOTAL_SLOTS;
-                uint32_t cube_bytes = TESS_TOTAL_SLOTS * (ring_kind == 2 && ring_this ? TESS_RING16_WAVE_CELL
-                                              : ring_this ? TESS_RING_WAVE_CELL : csz);
-                uint32_t total_sz = TESS_HEADER_SIZE + TESS_FORMULA_SIZE + cube_bytes + TESS_CRC_SIZE;
-                if (total_sz > capo_buf_cap) {
-                    capo_buf_cap = total_sz;
-                    capo_buf = realloc(capo_buf, capo_buf_cap);
-                }
-                int32_t enc_sz = encode_capo(new_data + (uint64_t)off * csz, chunk, csz,
-                             dtype, c, n_capos, scale_w, axis_id, axis_position,
-                             capo_buf, capo_buf_cap, NULL, ring_this ? ring_kind : 0);
-                if (enc_sz <= 0) {
-                    fprintf(stderr, "FATAL: --diff encode %s capo %u failed\n", gguf.names[i], c);
+            uint32_t n_changed_tensors = 0, n_changed_capos = 0;
+            for (uint32_t i = 0; i < prevp->n_tensors; i++) {
+                uint32_t jj = 0xFFFFFFFFu;
+                for (uint32_t k = 0; k < ng.n_tensors; k++)
+                    if (strcmp(ng.names[k], prevp->names[i]) == 0) { jj = k; break; }
+                if (jj == 0xFFFFFFFFu || ng.dtypes[jj] != prevp->dtypes[i] ||
+                    ng.sizes[jj] != prevp->sizes[i]) {
+                    fprintf(stderr, "FATAL: --diff[%u] tensor %s missing or dtype/size changed (unsupported)\n",
+                            tk, prevp->names[i]);
                     return 1;
                 }
-                uint64_t off1 = tell64_checked(fout, "diff capo offset");
-                wcheck(capo_buf, 1, (size_t)enc_sz, fout, "diff capo body");
-                for (uint32_t b = 0; b + 7 < (uint32_t)enc_sz; b += 8) {
-                    uint64_t v; memcpy(&v, capo_buf + b, 8); pack_sig64 ^= v;
+                const uint8_t *old_data = prevp->base + prevp->data_offset + prevp->offsets[i];
+                const uint8_t *new_data = ng.base + ng.data_offset + ng.offsets[jj];
+                if (memcmp(old_data, new_data, prevp->sizes[i]) == 0) continue;
+                n_changed_tensors++;
+                uint32_t dtype = prevp->dtypes[i];
+                uint32_t csz = gguf_cell_size(dtype);
+                uint32_t nl = (uint32_t)strlen(prevp->names[i]);
+                const int ring_kind = (ring16_mode ? 2 : ring_mode ? 1 : 0);
+                const int ring_this = ring_kind != 0 && dtype == 1;
+                int is_onion = (dtype == 0 || dtype == 1) && !ring_this;
+                if (is_onion) {
+                    uint64_t off1 = tell64_checked(fout, "diff onion offset");
+                    wcheck(new_data, 1, prevp->sizes[i], fout, "diff onion tensor");
+                    for (uint32_t e = 0; e < n_time_ev; e++)
+                        if (time_ev[e].capo_id == 0xFFFFFFFFu && time_ev[e].name_len == nl &&
+                            memcmp(time_ev[e].name, prevp->names[i], nl) == 0) {
+                            time_ev[e].off[tk] = off1;
+                            time_ev[e].sz[tk] = prevp->sizes[i];
+                        }
+                    n_changed_capos++;
+                    continue;
                 }
-                for (uint32_t e = 0; e < n_time_ev; e++)
-                    if (time_ev[e].capo_id == c && time_ev[e].name_len == nl &&
-                        memcmp(time_ev[e].name, gguf.names[i], nl) == 0) {
-                        time_ev[e].off[1] = off1;
-                        time_ev[e].sz[1] = (uint32_t)enc_sz;
+                if (csz == 0) {
+                    fprintf(stderr, "FATAL: --diff[%u] changed tensor %s has unknown cell size\n", tk, prevp->names[i]);
+                    return 1;
+                }
+                uint32_t n_blocks = prevp->sizes[i] / csz;
+                uint32_t n_capos = (n_blocks + TESS_TOTAL_SLOTS - 1) / TESS_TOTAL_SLOTS;
+                for (uint32_t c = 0; c < n_capos; c++) {
+                    uint32_t off = c * TESS_TOTAL_SLOTS;
+                    uint32_t chunk = n_blocks - off;
+                    if (chunk > TESS_TOTAL_SLOTS) chunk = TESS_TOTAL_SLOTS;
+                    uint32_t cube_bytes = TESS_TOTAL_SLOTS * (ring_kind == 2 && ring_this ? TESS_RING16_WAVE_CELL
+                                                  : ring_this ? TESS_RING_WAVE_CELL : csz);
+                    uint32_t total_sz = TESS_HEADER_SIZE + TESS_FORMULA_SIZE + cube_bytes + TESS_CRC_SIZE;
+                    if (total_sz > capo_buf_cap) {
+                        capo_buf_cap = total_sz;
+                        capo_buf = realloc(capo_buf, capo_buf_cap);
                     }
-                n_changed_capos++;
+                    int32_t enc_sz = encode_capo(new_data + (uint64_t)off * csz, chunk, csz,
+                                 dtype, c, n_capos, scale_w, axis_id, axis_position,
+                                 capo_buf, capo_buf_cap, NULL, ring_this ? ring_kind : 0);
+                    if (enc_sz <= 0) {
+                        fprintf(stderr, "FATAL: --diff[%u] encode %s capo %u failed\n", tk, prevp->names[i], c);
+                        return 1;
+                    }
+                    uint64_t off1 = tell64_checked(fout, "diff capo offset");
+                    wcheck(capo_buf, 1, (size_t)enc_sz, fout, "diff capo body");
+                    for (uint32_t b = 0; b + 7 < (uint32_t)enc_sz; b += 8) {
+                        uint64_t v; memcpy(&v, capo_buf + b, 8); pack_sig64 ^= v;
+                    }
+                    for (uint32_t e = 0; e < n_time_ev; e++)
+                        if (time_ev[e].capo_id == c && time_ev[e].name_len == nl &&
+                            memcmp(time_ev[e].name, prevp->names[i], nl) == 0) {
+                            time_ev[e].off[tk] = off1;
+                            time_ev[e].sz[tk] = (uint32_t)enc_sz;
+                        }
+                    n_changed_capos++;
+                }
             }
+            fprintf(stderr, "  [diff t=%u] %s vs prev: %u changed tensors, %u changed capos appended\n",
+                    tk, diff_path, n_changed_tensors, n_changed_capos);
+            if (have_owned) gguf_close(&owned_prev);
+            owned_prev = ng; have_owned = 1; prevp = &owned_prev;
         }
-        fprintf(stderr, "  [diff] %s vs base: %u changed tensors, %u changed capos appended; %u places carried\n",
-                diff_path, n_changed_tensors, n_changed_capos,
-                n_time_ev - n_changed_capos);
-        gguf_close(&ng);
+        if (have_owned) gguf_close(&owned_prev);
+        t_count_total = 1 + n_diff;
     }
 
     /* ── embed GGUF header (0..data_offset) as reserved index entry ── */
@@ -586,12 +603,12 @@ int main(int argc, char **argv) {
     uint64_t time_off = 0;
     uint32_t time_delta = 0;
     if (!getenv("TESS_NO_TIME") && n_entries > 0) {
-        uint32_t t_count = diff_path ? 2u : 1u;
+        uint32_t t_count = t_count_total;
         time_off = tell64_checked(fout, "time_off");
         uint32_t thdr[4] = { TPAK_TIME_MAGIC, 1u, t_count, n_time_ev ? n_time_ev : n_entries };
         wcheck(thdr, 4, 4, fout, "time section header");
-        for (uint32_t i = 0; i < (diff_path ? n_time_ev : n_entries); i++) {
-            if (diff_path) {
+        for (uint32_t i = 0; i < (n_diff ? n_time_ev : n_entries); i++) {
+            if (n_diff) {
                 uint8_t pre[4] = { time_ev[i].name_len, 0, 0, 0 };
                 wcheck(pre, 1, 4, fout, "time event prelude");
                 wcheck(&time_ev[i].capo_id, 4, 1, fout, "time event capo_id");
@@ -609,7 +626,7 @@ int main(int argc, char **argv) {
         }
         time_delta = (uint32_t)(time_off - idx_off);
         fprintf(stderr, "  [time] TIDX section: t_count=%u, %u events at delta=%u\n",
-                t_count, diff_path ? n_time_ev : n_entries, time_delta);
+                t_count, n_diff ? n_time_ev : n_entries, time_delta);
     }
     free(time_ev);
 
