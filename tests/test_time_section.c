@@ -12,7 +12,7 @@ static int check_mode(const char *path, int mmap_mode) {
     printf("mode=%s pack_version=%u t_count=%u events=%u\n",
            mmap_mode ? "mmap" : "malloc", pi.pack_version,
            pi.time_t_count, pi.time_event_count);
-    if (!pi.time_data || pi.time_t_count != 1 || pi.time_event_count == 0) {
+    if (!pi.time_data || pi.time_t_count < 1 || pi.time_t_count > 2 || pi.time_event_count == 0) {
         printf("FAIL no time section\n"); tess_pack_close(&pi); return 1;
     }
     int fails = 0, checked = 0;
@@ -30,6 +30,31 @@ static int check_mode(const char *path, int mmap_mode) {
                 fails++;
             }
             checked++;
+        }
+        /* multi-time (--diff) packs: every place also resolves at t=1,
+         * quantized capos validate at their t1 offset, changed count printed */
+        if (pi.time_t_count == 2) {
+            uint32_t changed = 0;
+            for (uint32_t i = 0; i < pi.n_entries; i++) {
+                if (strcmp(pi.entries[i].name, TPAK_GGUF_HEADER_NAME) == 0) continue;
+                uint64_t off1; uint32_t sz1;
+                int r = tess_pack_resolve_time(&pi, pi.entries[i].name,
+                                               pi.entries[i].capo_id, 1, &off1, &sz1);
+                if (r != 0 || sz1 == 0) {
+                    printf("FAIL t1 resolve %s/%u r=%d sz=%u\n", pi.entries[i].name, pi.entries[i].capo_id, r, sz1);
+                    fails++;
+                    continue;
+                }
+                if (off1 != pi.entries[i].offset) changed++;
+                if (pi.entries[i].capo_id != 0xFFFFFFFFu) {
+                    TESS_CapoReader cr;
+                    if (tess_pack_get_capo_at(&pi, &cr, off1, sz1) != 0) {
+                        printf("FAIL t1 capo_at %s/%u\n", pi.entries[i].name, pi.entries[i].capo_id);
+                        fails++;
+                    }
+                }
+            }
+            printf("mode=%s t1 changed_places=%u\n", mmap_mode ? "mmap" : "malloc", changed);
         }
     } else {
         /* mmap mode: resolve a known place and compare against index walk */

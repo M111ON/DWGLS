@@ -1310,6 +1310,27 @@ static inline int tess_pack_get_capo_mmap(TESS_PackIndex *pi, TESS_CapoReader *r
     return -6;
 }
 
+/* Capo reader at an explicit (offset,size) — for time-resolved places
+ * (tess_pack_resolve_time): the index still points at t0, so a t>0 place
+ * needs its own offset. Same init/validation as the index walk above. */
+static inline int tess_pack_get_capo_at(TESS_PackIndex *pi, TESS_CapoReader *r,
+                                        uint64_t offset, uint32_t sz) {
+    memset(r, 0, sizeof(*r));
+    if (!pi->base || sz == 0 || offset + sz > pi->file_sz) return -4;
+    r->buf = pi->base + offset;
+    r->owns_buf = 0;
+    r->file_sz  = sz;
+    r->f = NULL;
+    r->hdr = (const TESS_Header *)r->buf;
+    r->fml = (const TESS_Formula *)(r->buf + TESS_HEADER_SIZE);
+    if (tess_header_validate(r->hdr) != 0) return -5;
+    r->cell_size  = r->hdr->cell_size;
+    r->cube_bytes = tess_capo_eff_slots(r->hdr) * r->cell_size;
+    r->cube_data  = r->buf + TESS_HEADER_SIZE + TESS_FORMULA_SIZE;
+    r->n_elems    = r->hdr->tensor_count ? r->hdr->tensor_count : r->hdr->total_slots;
+    return 0;
+}
+
 /* Retrieve the embedded GGUF header from a .tesspack.
  * Returns pointer to the header bytes (in mmap) and sets *hdr_sz.
  * Returns NULL if not found.  The returned pointer is valid until

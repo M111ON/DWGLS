@@ -43,6 +43,7 @@
 #include "../core/geo_tess_container.h"
 #include "../core/infra/geo_gpu_pipeline.h" /* DRamTile+GearLock+JetBridge orchestrator (TESS_PIPELINE) */
 #include "../core/infra/gear_shift.h" /* Gear2 routing layer: DRamTile=storage, GearShift=routing (TESS_GEARSHIFT) */
+#include "../core/infra/geo_fibo_rail.h" /* fibo ring72 -> rail_sync angle: prefetch phase check + TESS_TIME_T tick angle */
 
 /* ── sync shim (TESS_GEARSHIFT=3 overlap producer thread) ── */
 #ifdef _WIN32
@@ -134,6 +135,8 @@ static double rss_mb(void) {
 #endif
 }
 
+static uint32_t bridge_time_t(void); /* defined with GearShift globals below */
+
 /* Scatter-decode one tensor from pack into dst (all capos).
  * Uses mmap-only index walk — no malloc'd entries. */
 static int load_pack_tensor(TensorHook *h, const char *name, uint32_t cell_size,
@@ -161,9 +164,17 @@ static int load_pack_tensor(TensorHook *h, const char *name, uint32_t cell_size,
     if (capo_count == 0) return -1;
 
     uint64_t cells_left = total_cells;
+    uint32_t serve_t = bridge_time_t();
     for (uint32_t c = 0; c < capo_count && cells_left > 0; c++) {
         TESS_CapoReader cr;
-        if (tess_pack_get_capo_mmap(pi, &cr, name, c) != 0) return -2;
+        if (serve_t > 0) {
+            /* time snapshot: place (name,c) at t via TIDX, not the t0 index */
+            uint64_t off; uint32_t sz;
+            int rr = tess_pack_resolve_time(pi, name, c, serve_t, &off, &sz);
+            if (rr != 0) return -7;
+            if (sz == 0) return -7; /* absent at t: loud, never serve t0 stale */
+            if (tess_pack_get_capo_at(pi, &cr, off, sz) != 0) return -2;
+        } else if (tess_pack_get_capo_mmap(pi, &cr, name, c) != 0) return -2;
         uint32_t cells = (cells_left >= TESS_TOTAL_SLOTS)
                        ? TESS_TOTAL_SLOTS : (uint32_t)cells_left;
         uint8_t *dst_c = dst + (uint64_t)c * TESS_TOTAL_SLOTS * cell_size;
@@ -184,6 +195,22 @@ static int load_pack_tensor(TensorHook *h, const char *name, uint32_t cell_size,
  * loader's tensor buffer. Other paths (onion convert, tied copy, residual,
  * GGUF fallback, rope/zero) stay direct — GearShift routes the capo stream
  * only, and the stats line says how many went each way. */
+/* Time snapshot to serve (TESS_TIME_T, default 0 = index/t0). Resolved
+ * per place through the TIDX section; absent-at-t is a loud PACK-FAIL. */
+static uint32_t g_time_t = 0xFFFFFFFFu;
+static uint32_t bridge_time_t(void) {
+    if (g_time_t == 0xFFFFFFFFu) {
+        const char *e = getenv("TESS_TIME_T");
+        g_time_t = e ? (uint32_t)atoi(e) : 0;
+    }
+    return g_time_t;
+}
+/* fibo_rail phase verification in the prefetch claim loop (pf_run):
+ * claim seq a sits at ring72 position a%72; the countdown value for that
+ * position must map via fibo_c72_to_rail_deg to the schedule angle
+ * (a%72)*5 exactly (rail_sync_ready). Counters only — no gating: a gate
+ * would need a measured benefit first. */
+static uint32_t g_fibo_checked = 0, g_fibo_failed = 0;
 static GearShiftStore g_gs;
 static int g_gs_on = -1; /* -1 unknown, 0 off, 1 on (from env, once) */
 static uint32_t g_gs_routed = 0, g_gs_failed = 0;
@@ -385,6 +412,12 @@ static void pf_run(PfCtx *ctx) {
     for (;;) {
         pf_mutex_lock(&g_pf_mu);
         int a = ctx->next_idx++;
+        if (a < ctx->n_ord) { /* fibo_rail phase check for this claim slot */
+            uint32_t pos = (uint32_t)a % FIBO_RAIL_RING72;
+            uint16_t c72 = (uint16_t)(pos ? (FIBO_RAIL_RING72 - pos) : FIBO_RAIL_RING72);
+            if (fibo_rail_ready(c72, (uint16_t)(pos * FIBO_RAIL_DEG_STEP))) g_fibo_checked++;
+            else g_fibo_failed++;
+        }
         pf_mutex_unlock(&g_pf_mu);
         if (a >= ctx->n_ord) break;
         pf_one(ctx, a);
@@ -434,7 +467,18 @@ static void provide_tensor_impl(struct ggml_tensor *t, void *ud, uint8_t *dst_ov
     {
         const uint8_t *onion_data = NULL;
         uint32_t onion_sz = 0;
-        if (tess_pack_find_onion(h->pi, name, &onion_data, &onion_sz) == 0) {
+        int onion_found = 0, time_absent = 0;
+        uint32_t serve_t = bridge_time_t();
+        if (serve_t > 0) {
+            uint64_t off; uint32_t sz;
+            if (tess_pack_resolve_time(h->pi, name, 0xFFFFFFFFu, serve_t, &off, &sz) == 0) {
+                if (sz == 0) time_absent = 1; /* absent at t: never serve t0 stale */
+                else { onion_data = h->pi->base + off; onion_sz = sz; onion_found = 1; }
+            }
+        }
+        if (!onion_found && !time_absent && serve_t == 0 &&
+            tess_pack_find_onion(h->pi, name, &onion_data, &onion_sz) == 0) onion_found = 1;
+        if (onion_found) {
             uint32_t n_elems = (uint32_t)ggml_nelements(t);
             if (t->type == GGML_TYPE_F32 && onion_sz == n_elems * 2) {
                 const uint16_t *f16 = (const uint16_t *)onion_data;
@@ -778,6 +822,18 @@ int main(int argc, char **argv) {
     }
     printf("Tesspack Bridge — mmap-only mode (zero malloc, page-fault driven)\n");
     printf("Pack: %s (%u capos, %.1f MB)\n", pack_path, pi.n_capos, (double)pi.file_sz / 1e6);
+    {   /* time snapshot + fibo tick angle (ring72: tick t -> (t%72)*5 deg) */
+        uint32_t st = bridge_time_t();
+        uint16_t ang = fibo_tick_to_rail_deg(st);
+        uint16_t sched = (uint16_t)((st % FIBO_RAIL_RING72) * FIBO_RAIL_DEG_STEP);
+        printf("Time: TESS_TIME_T=%u t_count=%u events=%u fibo_angle=%u rail_ready=%d\n",
+               st, pi.time_t_count, pi.time_event_count, ang,
+               (int)rail_sync_ready(ang, sched));
+        if (st > 0 && (!pi.time_data || st >= pi.time_t_count)) {
+            printf("FAIL: TESS_TIME_T=%u out of range (t_count=%u)\n", st, pi.time_t_count);
+            tess_pack_close(&pi); return 1;
+        }
+    }
     printf("RSS after mmap open: %.1f MB\n", rss_mb());
 
     /* ── extract embedded GGUF header (for info only) ── */
@@ -1067,8 +1123,8 @@ int main(int argc, char **argv) {
                 pf_run(&pf_ctx);
             }
             if (gsmode == 2 || pf_nhandles == 0) {
-                printf("  [gearshift] PREFETCH done entries=%d prefetched=%d skipped=%d in %.1f ms\n",
-                       g_gs.n_entries, pf_ctx.n_pref, pf_ctx.n_skip, now_ms() - pf_t0);
+                printf("  [gearshift] PREFETCH done entries=%d prefetched=%d skipped=%d fibo=%u/%u in %.1f ms\n",
+                       g_gs.n_entries, pf_ctx.n_pref, pf_ctx.n_skip, g_fibo_checked, g_fibo_failed, now_ms() - pf_t0);
             }
             fflush(stdout);
         }
@@ -1107,8 +1163,8 @@ int main(int argc, char **argv) {
         int nwork_done = pf_nhandles;
         pf_nhandles = 0;
         g_pf_active = 0;
-        printf("  [gearshift] PREFETCH OVERLAP done entries=%d prefetched=%d skipped=%d workers=%d producer %.1f ms\n",
-               g_gs.n_entries, pf_ctx.n_pref, pf_ctx.n_skip, nwork_done, now_ms() - pf_t0);
+        printf("  [gearshift] PREFETCH OVERLAP done entries=%d prefetched=%d skipped=%d workers=%d fibo=%u/%u producer %.1f ms\n",
+               g_gs.n_entries, pf_ctx.n_pref, pf_ctx.n_skip, nwork_done, g_fibo_checked, g_fibo_failed, now_ms() - pf_t0);
         fflush(stdout);
     }
     if (!mB) {
