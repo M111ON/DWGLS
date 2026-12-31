@@ -80,3 +80,31 @@ Proof: nomic f16 `blk.0.attn_qkv.weight` (86 capos, 114.5 MB pack)
 verifies 86/86 matched 0 failed. Default mode byte-identical to the
 pre-change packer (same filter, sha256 826EEE59..102 both builds).
 Cost known: waveform repr is 32x raw F16 bytes.
+
+## Inference-goal experiments (2026-12-31, owner: stable/fast/cheap)
+
+Baseline same-session (llama-bench, RTX 5060 Ti, qwen2.5-0.5B Q8_0):
+pp512 36224 t/s, tg128 474.6 t/s.
+
+1. **Container readers peel ring capos themselves** —
+   `tess_capo_load_range`/`load_elem` now branch on the "RING" marker:
+   gather waveform cells by placement slot, peel nibble rings, return
+   raw F16 codes. Any consumer (bridge/serve/verifier) reads ring packs
+   with zero ring-specific code. Proof (`tests/test_ring_loadrange.c`):
+   86 capos / 3,538,944 B decoded via load_range == GGUF bytes, twice
+   (deterministic), ~465 ms → **7.6 MB/s code-decode throughput**
+   (one-time at load; per-token inference untouched).
+2. **int16 waveform variant** (`int16_probe.py`): amp 2^13 clips on
+   nibble rings (32 samples >32767, not exact) but is safe for 3-ring
+   seed config (hard bound 3*8192=24576); amp 2^12 exact everywhere
+   (margin .495-.500) → wave cell 32B instead of 64B, pack halves.
+   Not yet promoted to C (needs EC_AMP_BITS knob + int16 store path).
+3. **Default mode untouched**: Q3_K_M filtered pack new-vs-old packer
+   sha256 identical (CD602CC9..1952); epicycle C test still ALL PASS.
+
+Verdict for the goal: ring mode buys representation/provenance, NOT
+speed — it adds one-time load decode (~0.47 s per 1.77M-elem F16
+tensor) and 16-32x storage. Whole-model ring packs (e.g. 384M-elem
+token_embd -> ~50 s decode, ~12 GB) are not viable; ring mode fits
+selected tensors / seed-size data. tok/s of the baseline path is
+unchanged (decode happens at load only).

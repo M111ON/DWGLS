@@ -34,6 +34,7 @@
 #include "geo_octant.h"
 #include "geo_voronoi_mask.h"
 #include "kis_codec_v6.h"   /* single owner of the stride-37 claim (v6_slot) */
+#include "geo_epicycle_chain.h" /* --ring capos: waveform cells peeled in load_range */
 /* geo_jump routing is DEFAULT ON (2026-12-31 assembly close): the pointer
  * (geo_frame_seek frame_ptr_slot -> geo_jump) owns full-field placement.
  * Define TESS_NO_GEO_JUMP to fall back to the explicit v6_slot formula —
@@ -686,12 +687,32 @@ static inline void tess_capo_close(TESS_CapoReader *r) {
 /* Load a single cell from this capo by element index.
  * dst must point to at least cell_size bytes.
  * Returns cell_size on success, 0 on out-of-range. */
+static inline int tess_capo_is_ring(const TESS_CapoReader *r) {
+    return r->fml && memcmp(r->fml->_pad, "RING", 4) == 0;
+}
+
 static inline int tess_capo_load_elem(const TESS_CapoReader *r, uint32_t idx,
                                       void *dst) {
     if (idx >= r->n_elems) return 0;
     uint32_t eff = tess_capo_eff_slots(r->hdr);
     uint32_t slot = tess_stride_scatter_in(idx, eff);
     if (slot >= eff) slot = idx % eff;
+    if (tess_capo_is_ring(r)) {
+        /* waveform cell (EC_L*2 int32) -> peel 4 nibble rings -> uint16 code */
+        static const EcRing nib[4] = {{1,16},{2,16},{3,16},{4,16}};
+        int32_t wave1[EC_L * 2];
+        uint32_t off = slot * (EC_L * 2u * (uint32_t)sizeof(int32_t));
+        if (off + EC_L * 2u * (uint32_t)sizeof(int32_t) > eff * EC_L * 2u * (uint32_t)sizeof(int32_t)) return 0;
+        memcpy(wave1, r->cube_data + off, sizeof(wave1));
+        uint16_t code = 0;
+        for (int j = 0; j < 4; j++) {
+            uint32_t v = 0;
+            ec_decode_ring(wave1, nib[j], 1, &v, NULL);
+            code = (uint16_t)(code | (uint16_t)(v << (4 * j)));
+        }
+        memcpy(dst, &code, 2);
+        return 2;
+    }
     uint32_t src_off = slot * r->cell_size;
     if (src_off + r->cell_size > r->cube_bytes) return 0;
     memcpy(dst, r->cube_data + src_off, r->cell_size);
@@ -706,6 +727,29 @@ static inline int tess_capo_load_range(const TESS_CapoReader *r, uint32_t start,
     if (start + n > r->n_elems) return 0;
     uint8_t *out = (uint8_t *)dst;
     uint32_t eff = tess_capo_eff_slots(r->hdr);
+    if (tess_capo_is_ring(r)) {
+        /* --ring capo: gather waveform cells by placement slot, peel nibble
+         * rings array-wise, write back uint16 codes. Bound is eff*64B here,
+         * NOT r->cube_bytes (which assumes raw cell_size layout). */
+        static const EcRing nib[4] = {{1,16},{2,16},{3,16},{4,16}};
+        const uint32_t wave_cell = EC_L * 2u * (uint32_t)sizeof(int32_t);
+        int32_t *waves = (int32_t *)malloc((size_t)n * wave_cell);
+        uint32_t *vals = (uint32_t *)malloc((size_t)n * 4u);
+        if (!waves || !vals) { free(waves); free(vals); return 0; }
+        for (uint32_t i = 0; i < n; i++) {
+            uint32_t slot = tess_stride_scatter_in(start + i, eff);
+            if (slot >= eff) slot = (start + i) % eff;
+            memcpy(waves + (size_t)i * EC_L * 2, r->cube_data + (size_t)slot * wave_cell, wave_cell);
+        }
+        uint16_t *out16 = (uint16_t *)out;
+        for (int j = 0; j < 4; j++) {
+            ec_decode_ring(waves, nib[j], n, vals, NULL);
+            for (uint32_t i = 0; i < n; i++)
+                out16[i] = (uint16_t)(j == 0 ? vals[i] : out16[i] | (uint16_t)(vals[i] << (4 * j)));
+        }
+        free(waves); free(vals);
+        return (int)(n * 2u);
+    }
     /* round162: debug flag hoisted out of the per-element loop. Calling getenv()
      * per cell cost ~2.4us/cell (probe: 215MB tensor 2562ms -> 26ms without it),
      * dominating the whole-model bridge load (~113s of 116s in round161). */
