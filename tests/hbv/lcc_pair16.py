@@ -97,3 +97,81 @@ def codes_of_seedbytes(stream):
     if len(stream) % 2:
         raise ValueError("seedbytes length must be even (hi,lo pairs)")
     return from_pair_bytes(stream[0::2], stream[1::2])
+
+
+# ── Wider gear unit (>16-bit), LAB item5 (2026-12-31) ──────────────────────
+# Same split rule, wider code space: code = ((token*S)+symbol)*C+colour with
+# TOKENS*S*C <= 256**width_bytes. The pair16 API above is untouched (its
+# _check still refuses >65536 codes; old seeds byte-identical). Wide codes
+# pack little-endian in width_bytes; width_bytes=2 reproduces the exact
+# pair16 code VALUES (byte order differs: LE vs hi,lo — use pack_wide(2)
+# only where the LE layout is the agreed stream, seedbytes_of for hi,lo).
+# Token layer anchor: token = code // (S*C) at every width/cut, so a reader
+# that only needs letters decodes identically from any widened stream.
+
+def _check_wide(S, C, width_bytes):
+    if S < 1 or C < 1:
+        raise ValueError(f"S={S} C={C}: must be >=1")
+    if width_bytes < 2 or width_bytes > 8:
+        raise ValueError(f"width_bytes={width_bytes}: must be 2..8")
+    if TOKENS * S * C > 256 ** width_bytes:
+        raise ValueError(f"S={S} C={C}: {TOKENS*S*C} codes exceed {width_bytes*8}-bit gear")
+
+
+def encode_wide(token, symbol, colour, S=DEFAULT_S, C=DEFAULT_C, width_bytes=3):
+    _check_wide(S, C, width_bytes)
+    if not (0 <= token < TOKENS and 0 <= symbol < S and 0 <= colour < C):
+        raise ValueError(f"component out of range: token={token} symbol={symbol} colour={colour} S={S} C={C}")
+    return ((int(token) * S) + int(symbol)) * C + int(colour)
+
+
+def decode_wide(code, S=DEFAULT_S, C=DEFAULT_C, width_bytes=3):
+    _check_wide(S, C, width_bytes)
+    code = int(code)
+    if not 0 <= code < TOKENS * S * C:
+        raise ValueError(f"code out of range for S={S} C={C}: {code}")
+    token, rem = divmod(code, S * C)
+    symbol, colour = divmod(rem, C)
+    return token, symbol, colour
+
+
+def split_wide(codes, S=DEFAULT_S, C=DEFAULT_C, width_bytes=3):
+    """Vectorized reader: wide codes -> (token, symbol, colour) arrays."""
+    _check_wide(S, C, width_bytes)
+    codes = np.asarray(codes).astype(np.int64)
+    if codes.size and (codes.min() < 0 or codes.max() >= TOKENS * S * C):
+        raise ValueError(f"codes out of range for S={S} C={C}")
+    token, rem = divmod(codes, S * C)
+    symbol, colour = divmod(rem, C)
+    return token, symbol, colour
+
+
+def join_wide(token, symbol, colour, S=DEFAULT_S, C=DEFAULT_C, width_bytes=3):
+    """Vectorized writer: component arrays -> wide codes."""
+    _check_wide(S, C, width_bytes)
+    token = np.asarray(token).astype(np.int64)
+    symbol = np.asarray(symbol).astype(np.int64)
+    colour = np.asarray(colour).astype(np.int64)
+    if not (np.all((0 <= token) & (token < TOKENS)) and np.all((0 <= symbol) & (symbol < S))
+            and np.all((0 <= colour) & (colour < C))):
+        raise ValueError("component out of range")
+    return ((token * S) + symbol) * C + colour
+
+
+def pack_wide(codes, width_bytes=3):
+    """Wide codes -> little-endian width_bytes stream."""
+    codes = np.asarray(codes).astype(np.uint64).ravel()
+    if codes.size and codes.max() >= 256 ** width_bytes:
+        raise ValueError(f"code exceeds {width_bytes*8}-bit gear")
+    le = codes.view(np.uint8).reshape(len(codes), 8)[:, :width_bytes]
+    return le.tobytes()
+
+
+def unpack_wide(stream, width_bytes=3):
+    """Little-endian width_bytes stream -> wide codes."""
+    b = np.frombuffer(bytes(stream), dtype=np.uint8)
+    if len(b) % width_bytes:
+        raise ValueError("stream length must be a multiple of width_bytes")
+    pad = np.zeros((len(b) // width_bytes, 8), dtype=np.uint8)
+    pad[:, :width_bytes] = b.reshape(-1, width_bytes)
+    return pad.view(np.uint64).ravel().astype(np.int64)

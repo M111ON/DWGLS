@@ -460,7 +460,30 @@ int main(int argc, char **argv) {
         n_scale_log = 1;
     }
 
-    /* ── write header (version 3 if scale log, version 2 if residual) ── */
+    /* ── write time-event section (TIDX v1, version 4) at pack time ──
+     * Genesis events t=0: one event per tensor capo place with its
+     * (offset,size) in THIS pack. Format in geo_tess_container.h.
+     * hdr[15] stores delta from idx_off (section offset - idx_off). */
+    uint64_t time_off = 0;
+    uint32_t time_delta = 0;
+    if (!getenv("TESS_NO_TIME") && n_entries > 0) {
+        time_off = tell64_checked(fout, "time_off");
+        uint32_t thdr[4] = { TPAK_TIME_MAGIC, 1u, 1u /*t_count*/, n_entries };
+        wcheck(thdr, 4, 4, fout, "time section header");
+        for (uint32_t i = 0; i < n_entries; i++) {
+            uint8_t pre[4] = { entries[i].name_len, 0, 0, 0 };
+            wcheck(pre, 1, 4, fout, "time event prelude");
+            wcheck(&entries[i].capo_id, 4, 1, fout, "time event capo_id");
+            wcheck(&entries[i].file_offset, 8, 1, fout, "time event offset[t0]");
+            wcheck(&entries[i].capo_size, 4, 1, fout, "time event size[t0]");
+            wcheck(entries[i].name, 1, entries[i].name_len, fout, "time event name");
+        }
+        time_delta = (uint32_t)(time_off - idx_off);
+        fprintf(stderr, "  [time] TIDX section: %u genesis events at delta=%u\n",
+                n_entries, time_delta);
+    }
+
+    /* ── write header (v4 time, v3 scale log, v2 residual, else v1) ── */
     fflush(fout);
     fclose(fout);
 
@@ -469,7 +492,7 @@ int main(int argc, char **argv) {
     _fseeki64(fout, 0, SEEK_SET);
     uint32_t hdr[16] = {0};
     hdr[0] = TPAK_MAGIC;
-    hdr[1] = n_scale_log > 0 ? 3 : (n_residual > 0 ? 2 : 1);  /* version 3 if scale log */
+    hdr[1] = time_delta > 0 ? 4 : (n_scale_log > 0 ? 3 : (n_residual > 0 ? 2 : 1));
     hdr[2] = n_entries + 1;  /* +1 for __gguf_header__ entry */
     hdr[3] = (uint32_t)idx_off;
     hdr[4] = (uint32_t)(onion_data_start ? onion_data_start : 0);
@@ -484,6 +507,7 @@ int main(int argc, char **argv) {
     hdr[12] = (uint32_t)((onion_data_start ? onion_data_start : 0) >> 32);
     hdr[13] = (uint32_t)(residual_off >> 32);
     hdr[14] = (uint32_t)(scale_log_off >> 32);
+    hdr[15] = time_delta;  /* v4: time section offset = idx_off + hdr[15] */
     wcheck(hdr, 1, 64, fout, "pack header");
     fclose(fout);
 

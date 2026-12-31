@@ -988,8 +988,49 @@ typedef struct {
     /* scale log section (version 3+) */
     const uint8_t *scale_log_data;   /* pointer to first ScaleLogEntry in mmap */
     uint32_t       scale_log_count;  /* number of entries */
-    uint32_t       pack_version;     /* header version (1, 2, or 3) */
+    uint32_t       pack_version;     /* header version (1, 2, 3, or 4) */
+
+    /* time-event section (version 4+): TIDX. Located at
+     * index_offset + hdr[15] (hdr[15] = delta from index start, 0 = none;
+     * delta keeps >4GB packs working since the section sits right after
+     * the index/residual/scale-log tail). Genesis event t=0 per place. */
+    const uint8_t *time_data;
+    uint32_t       time_t_count;
+    uint32_t       time_event_count;
 } TESS_PackIndex;
+
+#define TPAK_TIME_MAGIC 0x58444954u /* "TIDX" little-endian */
+#define TPAK_TIME_VERSION 1u
+/* TIDX section layout (little-endian, pack-time written):
+ *   header 16B: u32 magic, u32 version, u32 t_count, u32 event_count
+ *   event: u8 name_len, u8 rsvd, u16 rsvd, u32 capo_id,
+ *          t_count x u64 offsets[t], t_count x u32 sizes[t], name bytes
+ * place = (tensor_name, capo_id); resolve (place, t) -> (offset, size).
+ * 0 offset/size at t = place absent at that time (frozen-event rule). */
+static inline int tess_pack_resolve_time(const TESS_PackIndex *pi,
+                                         const char *tensor_name, uint32_t capo_id,
+                                         uint32_t t, uint64_t *out_off, uint32_t *out_sz) {
+    if (!pi || !pi->time_data || t >= pi->time_t_count) return -1;
+    const uint8_t *cur = pi->time_data + 16;
+    const uint8_t *end = pi->base + pi->file_sz;
+    uint32_t nl_want = (uint32_t)strlen(tensor_name);
+    for (uint32_t i = 0; i < pi->time_event_count; i++) {
+        if (cur + 8 > end) return -2;
+        uint32_t nl = cur[0];
+        uint32_t cid = *(const uint32_t *)(cur + 4);
+        const uint8_t *offs = cur + 8;
+        const uint8_t *sizes = offs + (uint64_t)pi->time_t_count * 8;
+        const uint8_t *namep = sizes + (uint64_t)pi->time_t_count * 4;
+        if (namep + nl > end) return -2;
+        if (cid == capo_id && nl == nl_want && memcmp(namep, tensor_name, nl) == 0) {
+            *out_off = *(const uint64_t *)(offs + (uint64_t)t * 8);
+            *out_sz  = *(const uint32_t *)(sizes + (uint64_t)t * 4);
+            return 0;
+        }
+        cur = namep + nl;
+    }
+    return -3;
+}
 
 /* Free resources held by a PackIndex. */
 static inline void tess_pack_close(TESS_PackIndex *pi) {
@@ -1104,6 +1145,17 @@ static inline int tess_pack_open(TESS_PackIndex *pi, const char *pack_path) {
         }
     }
 
+    /* time-event section (version 4+) — hdr[15] = delta from index_offset */
+    if (hdr[15] > 0) {
+        uint64_t t_off = pi->index_offset + hdr[15];
+        if (t_off + 16 <= pi->file_sz &&
+            *(const uint32_t *)(pi->base + t_off) == TPAK_TIME_MAGIC) {
+            pi->time_data        = pi->base + t_off;
+            pi->time_t_count     = *(const uint32_t *)(pi->base + t_off + 8);
+            pi->time_event_count = *(const uint32_t *)(pi->base + t_off + 12);
+        }
+    }
+
     return 0;
 }
 
@@ -1178,6 +1230,17 @@ static inline int tess_pack_open_mmap(TESS_PackIndex *pi, const char *pack_path)
         if (sl_off > 0 && sl_cnt > 0 && sl_off + (uint64_t)sl_cnt * 8 <= pi->file_sz) {
             pi->scale_log_data  = pi->base + sl_off;
             pi->scale_log_count = sl_cnt;
+        }
+    }
+
+    /* time-event section (version 4+) — hdr[15] = delta from index_offset */
+    if (hdr[15] > 0) {
+        uint64_t t_off = pi->index_offset + hdr[15];
+        if (t_off + 16 <= pi->file_sz &&
+            *(const uint32_t *)(pi->base + t_off) == TPAK_TIME_MAGIC) {
+            pi->time_data        = pi->base + t_off;
+            pi->time_t_count     = *(const uint32_t *)(pi->base + t_off + 8);
+            pi->time_event_count = *(const uint32_t *)(pi->base + t_off + 12);
         }
     }
 

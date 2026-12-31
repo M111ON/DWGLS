@@ -235,11 +235,12 @@ static int gs_dest_memcpy(const void *src, size_t sz, void *dst_ctx, void *user_
     GsDst *d = (GsDst *)dst_ctx;
     (void)user_data;
     if (!d || !d->dst || sz != d->need) return -1;
+    if (src == d->dst) return 0; /* direct-load path: bytes already in place, no copy */
     memcpy(d->dst, src, sz);
     return 0;
 }
 static int gs_try_route(TensorHook *h, const char *name, uint8_t *dst, size_t need,
-                        uint32_t csz, uint64_t total_cells) {
+                        uint32_t csz, uint64_t total_cells, int dst_is_staging) {
     if (g_gs_on < 0) {
         const char *e = getenv("TESS_GEARSHIFT");
         g_gs_on = (e && atoi(e) > 0) ? 1 : 0;
@@ -249,11 +250,17 @@ static int gs_try_route(TensorHook *h, const char *name, uint8_t *dst, size_t ne
     pf_wait_or_claim(name); /* mode3: wait only if producer is on this tensor */
     uint8_t *buf = (uint8_t *)tmap_find(h, name);
     if (!buf) {
-        buf = (uint8_t *)malloc(need ? need : 1);
-        if (!buf) { g_gs_failed++; return 0; }
-        int rc = load_pack_tensor(h, name, csz, total_cells, buf);
-        if (rc <= 0) { free(buf); g_gs_failed++; return 0; }
-        tmap_add(h, name, buf);
+        /* direct load into the consumer buffer: no staging malloc, no
+         * buf->dst copy (gs stream below is src==dst no-op). Prefetched
+         * tensors still take cache->dst in the stream, by design. */
+        int rc = load_pack_tensor(h, name, csz, total_cells, dst);
+        if (rc <= 0) { g_gs_failed++; return 0; }
+        buf = dst;
+        /* tmap may only point at buffers that outlive this call: llama's own
+         * buffer, or the kept-alive token_embd staging. Other device staging
+         * is freed after upload, so registering it would dangle. */
+        if (!dst_is_staging || strcmp(name, "token_embd.weight") == 0)
+            tmap_add(h, name, dst);
     }
     bridge_sync_init();
     pf_mutex_lock(&g_gs_mu); /* vs producer thread (mode3): entry ops atomic */
@@ -326,14 +333,15 @@ static void pf_one(PfCtx *ctx, int a) {
         for (int d = 0; d < 4; d++) if (ne[d] > 0) elems *= (uint64_t)ne[d];
         uint64_t cells = elems / (uint64_t)ggml_blck_size(ty);
         size_t need = (size_t)(cells * csz);
-        uint8_t *tmp = NULL, *sink = NULL;
+        uint8_t *sink = NULL;
         GsDst *dst2 = NULL;
         int ok = 0;
         if (need && csz) {
-            tmp = (uint8_t *)malloc(need);
             sink = (uint8_t *)malloc(need);
-            if (tmp && sink) {
-                int rc = load_pack_tensor(hook, nm, csz, cells, tmp);
+            if (sink) {
+                /* decode straight into the cache sink: no tmp buffer, no
+                 * tmp->sink copy (gs stream below is src==dst no-op). */
+                int rc = load_pack_tensor(hook, nm, csz, cells, sink);
                 if (rc > 0) {
                     dst2 = (GsDst *)malloc(sizeof(GsDst));
                     if (dst2) {
@@ -341,14 +349,13 @@ static void pf_one(PfCtx *ctx, int a) {
                         bridge_sync_init();
                         pf_mutex_lock(&g_gs_mu);
                         gs_set_dest(&g_gs, nm, gs_dest_memcpy, dst2, NULL);
-                        int src = gs_stream_from(&g_gs, nm, tmp, need);
+                        int src = gs_stream_from(&g_gs, nm, sink, need);
                         pf_mutex_unlock(&g_gs_mu);
                         ok = (src == 0);
                     }
                 }
             }
         }
-        free(tmp);
         if (!ok) { /* onion etc: direct path later (callback) */
             free(sink); free(dst2);
             if (ctx->overlap) {
@@ -458,7 +465,7 @@ static void provide_tensor_impl(struct ggml_tensor *t, void *ud, uint8_t *dst_ov
         : (uint64_t)ggml_nelements(t) / ggml_blck_size(t->type);
     if (csz != 0 && total_cells * csz == need) {
         /* GearShift route first when enabled; falls through to direct load on failure */
-        if (gs_try_route(h, name, dst, need, csz, total_cells)) {
+        if (gs_try_route(h, name, dst, need, csz, total_cells, dst_override != NULL)) {
             h->n_pack++; h->b_pack += need;
             return;
         }
@@ -528,10 +535,14 @@ static void provide_tensor_impl(struct ggml_tensor *t, void *ud, uint8_t *dst_ov
             fprintf(stderr, "  [bridge] PACK-FAIL %s rc=%d\n", name, rc);
     }
 
-    /* check if this tensor name matches an already-loaded tensor (name dedup) */
+    /* name-dedup: an earlier load of this name sits in the cache. Take the
+     * VALUE (memcpy into this tensor's own buffer), never the registry
+     * pointer — t->data adoption breaks llama buffer ownership (round155
+     * tied lesson) and made tmap a pointer-assigning central registry.
+     * tmap is now cache-only: name -> owned bytes, values copied out. */
     {
         void *dup = tmap_find(h, name);
-        if (dup) { t->data = dup; h->n_pack++; return; }
+        if (dup) { memcpy(dst, dup, need); h->n_pack++; h->b_pack += need; return; }
     }
 
     /* ── GGUF FALLBACK: read tensor data from mmap'd GGUF ── */
