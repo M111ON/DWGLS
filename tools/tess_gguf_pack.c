@@ -164,11 +164,210 @@ static int32_t encode_capo(const void *src, uint32_t n_elems, uint32_t cell_size
     return (int32_t)(p + TESS_CRC_SIZE - (uint8_t *)dst);
 }
 
+/* ── --diffpack: append ONE time slot to an existing pack ────────────
+ * Usage: tess_gguf_pack <new.gguf> <out.tesspack> --diffpack <base.tesspack>
+ * Copies base pack bytes verbatim, then for each tensor of new.gguf
+ * encodes its capos exactly as the main pass would and byte-compares
+ * against the capo stored at base pack's LAST time slot: unchanged
+ * places carry forward (byte-identical offsets), changed capos/onion
+ * are appended, and a new TIDX (t_count+1) is written + hdr[15] patched.
+ * Tensor set/dtype/size must match the base pack's last slot exactly.
+ * Encoding params (scale/axis/position) must match the base pack's. */
+typedef struct {
+    char name[256]; uint8_t name_len; uint32_t capo_id;
+    uint64_t *off; uint32_t *sz;          /* t_old slots from base TIDX */
+    uint64_t new_off; uint32_t new_sz;    /* appended slot */
+} DPPlace;
+
+static int run_diffpack(const char *new_gguf_path, const char *out_path,
+                        const char *base_path, uint32_t scale_w,
+                        uint32_t axis_id, uint32_t axis_position) {
+    FILE *fb = fopen(base_path, "rb");
+    if (!fb) { fprintf(stderr, "FATAL: cannot open base pack %s\n", base_path); return 1; }
+    uint32_t hdr[16];
+    if (fread(hdr, 1, 64, fb) != 64 || hdr[0] != TPAK_MAGIC) {
+        fprintf(stderr, "FATAL: %s is not a tesspack\n", base_path); return 1;
+    }
+    uint64_t idx_off = (uint64_t)hdr[3] | ((uint64_t)hdr[11] << 32);
+    if (!hdr[15]) {
+        fprintf(stderr, "FATAL: base pack has no TIDX time section (repack with v4 first)\n");
+        return 1;
+    }
+    if (_fseeki64(fb, (int64_t)(idx_off + hdr[15]), SEEK_SET) != 0) {
+        fprintf(stderr, "FATAL: seek TIDX in base pack\n"); return 1;
+    }
+    uint32_t thdr[4];
+    if (fread(thdr, 4, 4, fb) != 4 || thdr[0] != TPAK_TIME_MAGIC) {
+        fprintf(stderr, "FATAL: bad TIDX magic in base pack\n"); return 1;
+    }
+    uint32_t t_old = thdr[2], n_ev = thdr[3];
+    if (t_old < 1 || t_old >= 16) {
+        fprintf(stderr, "FATAL: base pack t_count=%u (diffpack supports 1..15)\n", t_old);
+        return 1;
+    }
+    DPPlace *pl = (DPPlace *)calloc(n_ev ? n_ev : 1, sizeof(DPPlace));
+    for (uint32_t e = 0; e < n_ev; e++) {
+        uint8_t pre[4];
+        if (fread(pre, 1, 4, fb) != 4 || fread(&pl[e].capo_id, 4, 1, fb) != 1) {
+            fprintf(stderr, "FATAL: short TIDX event %u\n", e); return 1;
+        }
+        pl[e].name_len = pre[0];
+        pl[e].off = (uint64_t *)malloc(t_old * 8);
+        pl[e].sz = (uint32_t *)malloc(t_old * 4);
+        if (fread(pl[e].off, 8, t_old, fb) != t_old || fread(pl[e].sz, 4, t_old, fb) != t_old ||
+            fread(pl[e].name, 1, pl[e].name_len, fb) != pl[e].name_len) {
+            fprintf(stderr, "FATAL: short TIDX event body %u\n", e); return 1;
+        }
+        pl[e].name[pl[e].name_len] = 0;
+        pl[e].new_off = pl[e].off[t_old - 1];
+        pl[e].new_sz = pl[e].sz[t_old - 1];
+    }
+    GgufReader ng;
+    if (gguf_open(new_gguf_path, &ng) != 0) {
+        fprintf(stderr, "FATAL: cannot open new gguf %s\n", new_gguf_path); return 1;
+    }
+    /* tensor-set equality: distinct place names == gguf tensors */
+    uint32_t n_distinct = 0;
+    for (uint32_t e = 0; e < n_ev; e++) {
+        int seen = 0;
+        for (uint32_t k = 0; k < e; k++)
+            if (strcmp(pl[k].name, pl[e].name) == 0) { seen = 1; break; }
+        if (!seen) n_distinct++;
+    }
+    if (n_distinct != ng.n_tensors) {
+        fprintf(stderr, "FATAL: --diffpack tensor set change unsupported (pack %u tensors vs gguf %u)\n",
+                n_distinct, ng.n_tensors);
+        return 1;
+    }
+    /* copy base pack verbatim to output */
+    FILE *fout = fopen(out_path, "wb");
+    if (!fout) { fprintf(stderr, "FATAL: cannot create %s\n", out_path); return 1; }
+    {
+        uint8_t *cpy = (uint8_t *)malloc(1u << 20);
+        size_t r;
+        _fseeki64(fb, 0, SEEK_SET);
+        while ((r = fread(cpy, 1, 1u << 20, fb)) > 0) wcheck(cpy, 1, r, fout, "diffpack base copy");
+        free(cpy);
+    }
+    uint32_t capo_buf_cap = TESS_HEADER_SIZE + TESS_FORMULA_SIZE + TESS_TOTAL_SLOTS * gguf_cell_size(12) + TESS_CRC_SIZE;
+    uint8_t *capo_buf = (uint8_t *)malloc(capo_buf_cap);
+    uint8_t *old_buf = NULL; size_t old_cap = 0;
+    uint32_t n_changed_tensors = 0, n_appended = 0;
+    for (uint32_t i = 0; i < ng.n_tensors; i++) {
+        uint32_t nl = (uint32_t)strlen(ng.names[i]);
+        const uint8_t *new_data = ng.base + ng.data_offset + ng.offsets[i];
+        /* find this tensor's places */
+        uint32_t first = 0xFFFFFFFFu; int is_onion_place = 0;
+        for (uint32_t e = 0; e < n_ev; e++)
+            if (pl[e].name_len == nl && memcmp(pl[e].name, ng.names[i], nl) == 0) {
+                if (first == 0xFFFFFFFFu) first = e;
+                if (pl[e].capo_id == 0xFFFFFFFFu) is_onion_place = 1;
+            }
+        if (first == 0xFFFFFFFFu) {
+            fprintf(stderr, "FATAL: --diffpack tensor %s missing in base pack\n", ng.names[i]); return 1;
+        }
+        uint32_t dtype = ng.dtypes[i];
+        if (is_onion_place) {
+            DPPlace *p = &pl[first];
+            if (p->sz[t_old - 1] != ng.sizes[i]) {
+                fprintf(stderr, "FATAL: --diffpack onion %s size changed (%u != %u)\n",
+                        ng.names[i], ng.sizes[i], p->sz[t_old - 1]);
+                return 1;
+            }
+            if ((size_t)ng.sizes[i] > old_cap) { old_cap = ng.sizes[i]; old_buf = realloc(old_buf, old_cap); }
+            _fseeki64(fb, (int64_t)p->off[t_old - 1], SEEK_SET);
+            if (fread(old_buf, 1, ng.sizes[i], fb) != ng.sizes[i]) {
+                fprintf(stderr, "FATAL: short read old onion %s\n", ng.names[i]); return 1;
+            }
+            if (memcmp(old_buf, new_data, ng.sizes[i]) == 0) continue;
+            n_changed_tensors++; n_appended++;
+            p->new_off = tell64_checked(fout, "diffpack onion offset");
+            wcheck(new_data, 1, ng.sizes[i], fout, "diffpack onion");
+            p->new_sz = ng.sizes[i];
+            continue;
+        }
+        uint32_t csz = gguf_cell_size(dtype);
+        if (csz == 0) {
+            fprintf(stderr, "FATAL: --diffpack %s unknown cell size (dtype %u)\n", ng.names[i], dtype);
+            return 1;
+        }
+        uint32_t n_blocks = ng.sizes[i] / csz;
+        uint32_t n_capos = (n_blocks + TESS_TOTAL_SLOTS - 1) / TESS_TOTAL_SLOTS;
+        int tensor_changed = 0;
+        for (uint32_t c = 0; c < n_capos; c++) {
+            DPPlace *p = NULL;
+            for (uint32_t e = 0; e < n_ev; e++)
+                if (pl[e].capo_id == c && pl[e].name_len == nl &&
+                    memcmp(pl[e].name, ng.names[i], nl) == 0) { p = &pl[e]; break; }
+            if (!p) {
+                fprintf(stderr, "FATAL: --diffpack place (%s,%u) missing in base pack\n", ng.names[i], c);
+                return 1;
+            }
+            uint32_t off = c * TESS_TOTAL_SLOTS;
+            uint32_t chunk = n_blocks - off;
+            if (chunk > TESS_TOTAL_SLOTS) chunk = TESS_TOTAL_SLOTS;
+            uint32_t cube_bytes = TESS_TOTAL_SLOTS * csz;
+            uint32_t total_sz = TESS_HEADER_SIZE + TESS_FORMULA_SIZE + cube_bytes + TESS_CRC_SIZE;
+            if (total_sz > capo_buf_cap) { capo_buf_cap = total_sz; capo_buf = realloc(capo_buf, capo_buf_cap); }
+            int32_t enc_sz = encode_capo(new_data + (uint64_t)off * csz, chunk, csz,
+                                         dtype, c, n_capos, scale_w, axis_id, axis_position,
+                                         capo_buf, capo_buf_cap, NULL, 0);
+            if (enc_sz <= 0) {
+                fprintf(stderr, "FATAL: --diffpack encode %s capo %u failed\n", ng.names[i], c);
+                return 1;
+            }
+            if ((uint32_t)enc_sz == p->sz[t_old - 1]) {
+                if ((size_t)enc_sz > old_cap) { old_cap = (size_t)enc_sz; old_buf = realloc(old_buf, old_cap); }
+                _fseeki64(fb, (int64_t)p->off[t_old - 1], SEEK_SET);
+                if (fread(old_buf, 1, (size_t)enc_sz, fb) == (size_t)enc_sz &&
+                    memcmp(old_buf, capo_buf, (size_t)enc_sz) == 0)
+                    continue; /* unchanged: carry forward */
+            }
+            if (!tensor_changed) { tensor_changed = 1; n_changed_tensors++; }
+            n_appended++;
+            p->new_off = tell64_checked(fout, "diffpack capo offset");
+            wcheck(capo_buf, 1, (size_t)enc_sz, fout, "diffpack capo");
+            p->new_sz = (uint32_t)enc_sz;
+        }
+    }
+    uint64_t new_tidx_off = tell64_checked(fout, "diffpack tidx offset");
+    uint32_t nthdr[4] = { TPAK_TIME_MAGIC, 1u, t_old + 1, n_ev };
+    wcheck(nthdr, 4, 4, fout, "diffpack tidx header");
+    for (uint32_t e = 0; e < n_ev; e++) {
+        uint8_t pre[4] = { pl[e].name_len, 0, 0, 0 };
+        uint64_t offs[16]; uint32_t szs[16];
+        for (uint32_t t = 0; t < t_old; t++) { offs[t] = pl[e].off[t]; szs[t] = pl[e].sz[t]; }
+        offs[t_old] = pl[e].new_off; szs[t_old] = pl[e].new_sz;
+        wcheck(pre, 1, 4, fout, "diffpack tidx prelude");
+        wcheck(&pl[e].capo_id, 4, 1, fout, "diffpack tidx capo_id");
+        wcheck(offs, 8, t_old + 1, fout, "diffpack tidx offsets");
+        wcheck(szs, 4, t_old + 1, fout, "diffpack tidx sizes");
+        wcheck(pl[e].name, 1, pl[e].name_len, fout, "diffpack tidx name");
+    }
+    fflush(fout); fclose(fout); fclose(fb);
+    /* patch hdr[15] (and version>=4) in the output header */
+    uint64_t delta = new_tidx_off - idx_off;
+    if (delta > 0xFFFFFFFFu) { fprintf(stderr, "FATAL: diffpack tidx delta overflow\n"); return 1; }
+    fout = fopen(out_path, "r+b");
+    if (!fout) { fprintf(stderr, "FATAL: reopen output for header patch\n"); return 1; }
+    if (fread(hdr, 4, 16, fout) != 16) { fprintf(stderr, "FATAL: reread header\n"); return 1; }
+    hdr[15] = (uint32_t)delta;
+    if (hdr[1] < 4) hdr[1] = 4;
+    _fseeki64(fout, 0, SEEK_SET);
+    wcheck(hdr, 4, 16, fout, "diffpack header patch");
+    fclose(fout);
+    fprintf(stderr, "  [diffpack] %s -> t=%u: %u changed tensors, %u capos appended, TIDX at delta=%llu\n",
+            new_gguf_path, t_old, n_changed_tensors, n_appended, (unsigned long long)delta);
+    printf("Diffpacked %s onto %s -> %s (t %u->%u, %u changed tensors, %u appended)\n",
+           new_gguf_path, base_path, out_path, t_old, t_old + 1, n_changed_tensors, n_appended);
+    return 0;
+}
+
 int main(int argc, char **argv) {
     setvbuf(stderr, NULL, _IONBF, 0);
     setvbuf(stdout, NULL, _IONBF, 0);
     if (argc < 3) {
-        fprintf(stderr, "Usage: %s <input.gguf> <output.tesspack> [tensor_filter] [--scale W] [--axis N] [--position P] [--diff <new.gguf> [--diff <newer.gguf> ...]]\n", argv[0]);
+        fprintf(stderr, "Usage: %s <input.gguf> <output.tesspack> [tensor_filter] [--scale W] [--axis N] [--position P] [--diff <new.gguf> [--diff <newer.gguf> ...]] [--diffpack <base.tesspack>]\n", argv[0]);
         return 1;
     }
     const char *gguf_path = argv[1];
@@ -181,6 +380,7 @@ int main(int argc, char **argv) {
     int ring_mode = 0;           /* --ring: F16 tensors as epicycle-waveform capos */
     int ring16_mode = 0;         /* --ring16: int16-scaled waveform storage (32B/code) */
     const char *diff_paths[15]; uint32_t n_diff = 0; /* each --diff adds one time slot: t0=this gguf, t1..tN chained */
+    const char *diffpack_path = NULL; /* --diffpack <base.tesspack>: append one slot to existing pack */
 
     for (int a = 3; a < argc; a++) {
         if (strcmp(argv[a], "--scale") == 0 && a + 1 < argc) {
@@ -203,6 +403,9 @@ int main(int argc, char **argv) {
             if (n_diff >= 15) { fprintf(stderr, "FATAL: too many --diff (max 15 times)\n"); return 1; }
             diff_paths[n_diff++] = argv[a + 1];
             a++;
+        } else if (strcmp(argv[a], "--diffpack") == 0 && a + 1 < argc) {
+            diffpack_path = argv[a + 1];
+            a++;
         } else if (!filter) {
             filter = argv[a];
         }
@@ -210,6 +413,13 @@ int main(int argc, char **argv) {
     if (n_diff && (filter || shell_D > 0)) {
         fprintf(stderr, "FATAL: --diff does not combine with tensor filter or --shell (v1)\n");
         return 1;
+    }
+    if (diffpack_path) {
+        if (n_diff || filter || shell_D > 0 || ring_mode || ring16_mode) {
+            fprintf(stderr, "FATAL: --diffpack does not combine with --diff/filter/--shell/--ring (v1)\n");
+            return 1;
+        }
+        return run_diffpack(gguf_path, out_path, diffpack_path, scale_w, axis_id, axis_position);
     }
     fprintf(stderr, "scale W=%u (s=%.4f), axis=%u, position=%u\n",
             scale_w, exp2(-(double)scale_w / 12.0), axis_id, axis_position);
