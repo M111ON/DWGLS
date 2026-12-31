@@ -288,28 +288,39 @@ typedef struct {
     int n_ord;
     int overlap;
     int n_pref, n_skip;
+    int next_idx;  /* guarded by g_pf_mu: workers steal the next tensor */
+    int workers;   /* mode3 producer count (TESS_PF_WORKERS, default 4) */
     void *thread_handle; /* HANDLE on Win32, pthread_t* elsewhere (mode3) */
 } PfCtx;
-static void pf_run(PfCtx *ctx) {
+static void pf_bump(PfCtx *ctx, int pref) {
+    pf_mutex_lock(&g_pf_mu);
+    if (pref) ctx->n_pref++; else ctx->n_skip++;
+    pf_mutex_unlock(&g_pf_mu);
+}
+/* Load+stream ONE tensor (order index a) into the tmap cache. Safe to call
+ * concurrently for distinct a: load_pack_tensor reads the mmap'd pack only
+ * (per-call stack reader), tmp/sink are per-call, and every shared update
+ * (PF gate, tmap, GearShift entry ops, counters) takes its lock. */
+static void pf_one(PfCtx *ctx, int a) {
     TensorHook *hook = ctx->hook;
     struct gguf_context *meta = ctx->meta;
-    for (int a = 0; a < ctx->n_ord; a++) {
+    {
         int64_t i = ctx->order[a];
         const char *nm = gguf_get_tensor_name(meta, i);
-        if (!nm) { ctx->n_skip++; continue; }
+        if (!nm) { pf_bump(ctx, 0); return; }
         enum ggml_type ty = (enum ggml_type)gguf_get_tensor_type(meta, i);
         uint32_t csz = cell_size_of(ty);
         if (ctx->overlap) {
             pf_mutex_lock(&g_pf_mu);
-            if (g_pf_state[a] == PF_DIRECT) { pf_mutex_unlock(&g_pf_mu); ctx->n_skip++; continue; }
+            if (g_pf_state[a] == PF_DIRECT) { pf_mutex_unlock(&g_pf_mu); pf_bump(ctx, 0); return; }
             pf_mutex_lock(&hook->tmap_lock);
             void *ex = tmap_find_locked(hook, nm);
             if (ex) g_pf_state[a] = PF_READY;
             else g_pf_state[a] = PF_LOADING;
             pf_mutex_unlock(&hook->tmap_lock);
             pf_mutex_unlock(&g_pf_mu);
-            if (ex) { ctx->n_skip++; continue; }
-        } else if (!csz || tmap_find(hook, nm)) { ctx->n_skip++; continue; }
+            if (ex) { pf_bump(ctx, 0); return; }
+        } else if (!csz || tmap_find(hook, nm)) { pf_bump(ctx, 0); return; }
         const int64_t *ne = gguf_get_tensor_ne(meta, i);
         uint64_t elems = 1;
         for (int d = 0; d < 4; d++) if (ne[d] > 0) elems *= (uint64_t)ne[d];
@@ -345,8 +356,8 @@ static void pf_run(PfCtx *ctx) {
                 if (g_pf_state[a] == PF_LOADING) g_pf_state[a] = PF_FAILED;
                 pf_mutex_unlock(&g_pf_mu);
             }
-            ctx->n_skip++;
-            continue;
+            pf_bump(ctx, 0);
+            return;
         }
         if (ctx->overlap) {
             pf_mutex_lock(&g_pf_mu);
@@ -356,7 +367,20 @@ static void pf_run(PfCtx *ctx) {
         } else {
             tmap_add(hook, nm, sink);
         }
-        ctx->n_pref++;
+        pf_bump(ctx, 1);
+    }
+}
+/* Worker loop: steal the next priority index under g_pf_mu, load it outside
+ * the lock. One worker = the old sequential pf_run; N workers (mode3,
+ * TESS_PF_WORKERS) decode distinct tensors in parallel — completion order
+ * differs, cache contents and PF gate semantics do not. */
+static void pf_run(PfCtx *ctx) {
+    for (;;) {
+        pf_mutex_lock(&g_pf_mu);
+        int a = ctx->next_idx++;
+        pf_mutex_unlock(&g_pf_mu);
+        if (a >= ctx->n_ord) break;
+        pf_one(ctx, a);
     }
 }
 #ifdef _WIN32
@@ -936,15 +960,16 @@ int main(int argc, char **argv) {
     }
 
     /* TESS_GEARSHIFT=2: priority-ordered GearShift PREFETCH (synchronous).
-     * TESS_GEARSHIFT=3: same order, but pf_run runs on a producer thread
-     * WHILE init_from_user consumes via the callback (PF gate in
-     * gs_try_route): callback waits only on the tensor the producer is
-     * currently loading, claims PF_DIRECT for tensors still pending.
+     * TESS_GEARSHIFT=3: same order, but pf_run runs on producer thread(s)
+     * (TESS_PF_WORKERS, default 4) WHILE init_from_user consumes via the
+     * callback (PF gate in gs_try_route): callback waits only on a tensor a
+     * producer is currently loading, claims PF_DIRECT for pending ones.
      * GearLock-side priority = loader need order (token_embd/output first,
      * then ascending blk layer; recorded on each GSEntry.priority).
      * Cost: one extra copy per tensor (unchanged). */
     static PfCtx pf_ctx;
-    static void *pf_handle = NULL;
+    static void *pf_handles[8];
+    static int pf_nhandles = 0;
     double pf_t0 = 0;
     int pf_mode = 0;
     {
@@ -1003,19 +1028,34 @@ int main(int argc, char **argv) {
                     g_pf_names[a] = gguf_get_tensor_name(meta, order[a]);
                 g_pf_n = n_ord;
                 g_pf_active = 1;
-                pf_handle = pf_thread_start(&pf_ctx);
-                if (pf_handle) {
-                    printf("  [gearshift] PREFETCH OVERLAP started (producer thread, mode3)\n");
+                /* N producer workers steal tensors from the same priority
+                 * order (TESS_PF_WORKERS, default 4, clamp 1..8; =1 is the
+                 * original single-producer mode3). */
+                {
+                    const char *ew = getenv("TESS_PF_WORKERS");
+                    int nwork = ew ? atoi(ew) : 4;
+                    if (nwork < 1) nwork = 1;
+                    if (nwork > 8) nwork = 8;
+                    pf_ctx.workers = nwork;
+                    pf_nhandles = 0;
+                    for (int w = 0; w < nwork; w++) {
+                        void *h = pf_thread_start(&pf_ctx);
+                        if (h) pf_handles[pf_nhandles++] = h;
+                    }
+                }
+                if (pf_nhandles > 0) {
+                    printf("  [gearshift] PREFETCH OVERLAP started (%d producer workers, mode3)\n", pf_nhandles);
                 } else {
                     printf("  [gearshift] PREFETCH OVERLAP thread FAILED - running sync\n");
                     g_pf_active = 0;
                     pf_ctx.overlap = 0;
+                    pf_ctx.next_idx = 0;
                     pf_run(&pf_ctx);
                 }
             } else {
                 pf_run(&pf_ctx);
             }
-            if (gsmode == 2 || !pf_handle) {
+            if (gsmode == 2 || pf_nhandles == 0) {
                 printf("  [gearshift] PREFETCH done entries=%d prefetched=%d skipped=%d in %.1f ms\n",
                        g_gs.n_entries, pf_ctx.n_pref, pf_ctx.n_skip, now_ms() - pf_t0);
             }
@@ -1051,12 +1091,13 @@ int main(int argc, char **argv) {
 
     struct llama_model *mB = llama_model_init_from_user(meta, provide_tensor,
                                                         &hook, mpB);
-    if (pf_handle) { /* mode3: producer may still be filling the tail cache */
-        pf_thread_join(pf_handle);
-        pf_handle = NULL;
+    if (pf_nhandles > 0) { /* mode3: producers may still fill the tail cache */
+        for (int w = 0; w < pf_nhandles; w++) pf_thread_join(pf_handles[w]);
+        int nwork_done = pf_nhandles;
+        pf_nhandles = 0;
         g_pf_active = 0;
-        printf("  [gearshift] PREFETCH OVERLAP done entries=%d prefetched=%d skipped=%d producer %.1f ms\n",
-               g_gs.n_entries, pf_ctx.n_pref, pf_ctx.n_skip, now_ms() - pf_t0);
+        printf("  [gearshift] PREFETCH OVERLAP done entries=%d prefetched=%d skipped=%d workers=%d producer %.1f ms\n",
+               g_gs.n_entries, pf_ctx.n_pref, pf_ctx.n_skip, nwork_done, now_ms() - pf_t0);
         fflush(stdout);
     }
     if (!mB) {
