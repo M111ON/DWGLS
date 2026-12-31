@@ -52,6 +52,12 @@ static inline int bwt_seal(const BreathingFS *fs, BWTape *t, const char *name) {
         uint8_t exit = bwt_fold(fs, bi);
         t->tiles[bi] = tantrix_make(prev_exit, exit, (uint8_t)(b & 0x3u),
                                     TANTRIX_CLASS_NORMAL);
+        /* entry=0,exit=0,spoke=0 encodes TANTRIX_NULL (0x00), which
+         * tantrix_connects rejects — a legit sealed tile would verify as
+         * BREAK. Bump the spoke (free bits; entry/exit/fold unchanged). */
+        if (t->tiles[bi] == TANTRIX_NULL)
+            t->tiles[bi] = tantrix_make(prev_exit, exit, (uint8_t)(((b & 0x3u) + 1u) & 0x3u),
+                                        TANTRIX_CLASS_NORMAL);
         t->has[bi] = 1;
         prev_exit = exit;
     }

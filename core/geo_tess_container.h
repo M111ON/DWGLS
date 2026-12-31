@@ -34,6 +34,14 @@
 #include "geo_octant.h"
 #include "geo_voronoi_mask.h"
 #include "kis_codec_v6.h"   /* single owner of the stride-37 claim (v6_slot) */
+/* geo_jump routing is DEFAULT ON (2026-12-31 assembly close): the pointer
+ * (geo_frame_seek frame_ptr_slot -> geo_jump) owns full-field placement.
+ * Define TESS_NO_GEO_JUMP to fall back to the explicit v6_slot formula —
+ * byte-identical either way (round162 / packer sha proof). Scaled fields
+ * (eff<20736) keep the explicit modulus in tess_stride_scatter_in. */
+#ifndef TESS_NO_GEO_JUMP
+#define TESS_USE_GEO_JUMP
+#endif
 #ifdef TESS_USE_GEO_JUMP
 #define FRAME_USE_GEO_JUMP
 #include "geo_frame_seek.h" /* pointer owns geo_jump (2026-12-31): container asks frame_ptr_slot(), never geo_jump directly; scaled fields (eff<20736) keep the explicit modulus below */

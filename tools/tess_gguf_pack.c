@@ -4,8 +4,9 @@
  *
  * BUILD (2026-12-31): gcc -O2 -Icore -Iinclude -I<llama>/ggml/include
  *   -I<llama>/include tools/tess_gguf_pack.c -o tess_gguf_pack
- *   Add -DTESS_USE_GEO_JUMP to route full-field scatter through the pointer
- *   (geo_frame_seek frame_ptr_slot -> geo_jump JUMP_MOD 37): proven
+ *   Full-field scatter routes through the pointer by DEFAULT
+ *   (geo_frame_seek frame_ptr_slot -> geo_jump JUMP_MOD 37); add
+ *   -DTESS_NO_GEO_JUMP for the explicit v6_slot formula: proven
  *   byte-identical .tesspack (nomic-embed Q3_K_M, 142 tensors, sha256
  *   AB746160..46E30 both modes).
  */
