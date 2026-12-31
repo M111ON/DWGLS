@@ -21,6 +21,13 @@
  * bijection over 20736). Per-pair XOR buckets are printed and checked
  * against the whole-model XOR. Default off: serve path unchanged.
  *
+ * LCC RESOLVE (env GEO_LCC_RESOLVE=1): part ids are resolved through
+ * LCKey BEFORE the offset math — f -> lc_flat_to_key -> lc_key_to_flat
+ * -> part_offset — in both bake jobs and the 6-view sweep (single call
+ * site inside part_offset). A full key-roundtrip gate over all parts
+ * runs first; any mismatch aborts before bake. Default off: offsets
+ * are the plain closed form, byte-identical either way (bijection).
+ *
  * WINDOW (freeze-frame stacking, round136 B): the window is NOT fixed at
  * 20736 parts. It is ceil(parts/1728) cubes, so part ids past one field
  * continue into the next box (LCKey.box = f/20736) — iso_fold/dram_addr
@@ -59,8 +66,17 @@ static double now_ms(void) {
 #define PART_BYTES   (128u * 1024u)
 #define MAX_PARTS_HARD (1u << 20)  /* sanity cap only; window sizes to the model */
 
+/* LCC resolve gate (env GEO_LCC_RESOLVE, set in main before any bake) */
+static int g_lcc_resolve = 0;
+static inline uint32_t resolve_part(uint32_t f) {
+    if (!g_lcc_resolve) return f;
+    LCKey key; lc_flat_to_key(f, &key);
+    return lc_key_to_flat(&key);
+}
+
 /* flat part id → geometric byte offset (through the real fold) */
 static inline size_t part_offset(uint32_t f) {
+    f = resolve_part(f);
     uint32_t tes = f / ISO_TES_SIZE;
     uint32_t rem = f % ISO_TES_SIZE;
     IsoFold fo   = iso_fold(tes, rem / ISO_TES_SLOTS, rem % ISO_TES_SLOTS);
@@ -143,6 +159,21 @@ int main(int argc, char **argv) {
            total_parts, (double)total_bytes / 1e6, n_cubes, window_parts,
            (double)window_parts * PART_BYTES / 1e9);
     if (total_parts > MAX_PARTS_HARD) { printf("FAIL: exceeds sanity cap\n"); return 1; }
+
+    /* LCC RESOLVE gate: env on -> every part id goes through LCKey in
+       part_offset (bake + sweep). Bijection gate over all parts first. */
+    {
+        const char *renv = getenv("GEO_LCC_RESOLVE");
+        g_lcc_resolve = (renv && strcmp(renv, "0") != 0);
+        if (g_lcc_resolve) {
+            uint32_t kb = 0;
+            for (uint32_t f = 0; f < total_parts; f++)
+                if (resolve_part(f) != f) kb++;
+            printf("LCC-RESOLVE on: LCKey roundtrip bad %u/%u parts · offsets via key (bake+sweep)\n\n",
+                   kb, total_parts);
+            if (kb) { printf("FAIL: LCKey roundtrip broken\n"); return 1; }
+        }
+    }
 
     /* sparse window: reserve full space, touch only baked slots */
     uint8_t *win = (uint8_t *)VirtualAlloc(NULL,
