@@ -76,6 +76,7 @@ typedef struct {
     const uint8_t *gguf_mmap;
     uint64_t       gguf_size;
     struct gguf_context *gguf_meta;
+    void *te_data; /* tied token_embd bytes for output.weight (preload/staging dst); NOT a tmap entry */
 } TensorHook;
 
 static void *tmap_find_locked(TensorHook *h, const char *name) {
@@ -102,12 +103,19 @@ static void *tmap_find(TensorHook *h, const char *name) {
     pf_mutex_unlock(&h->tmap_lock);
     return r;
 }
-/* Callback-side register: same rule gs_try_route used inline — register
- * llama-buffer dst (alive for the whole load) and the kept-alive
- * token_embd staging, never staging that provide_tensor frees. */
-static void tmap_add_cb(TensorHook *h, const char *name, void *dst, int dst_is_staging) {
+/* LAB tmap-dissolve step (2026-12-31): token_embd for the tied path is a
+ * hook-owned field (te_data), not a central-registry entry -- the tied
+ * consumer reads its own known partner directly. Other names register
+ * into tmap only from llama-owned dst (alive for the whole load, the
+ * dedup/repeat consumers); device staging freed by provide_tensor is
+ * never registered (only token_embd staging is kept alive, -> te_data). */
+static void te_note(TensorHook *h, const char *name, void *dst) {
+    if (dst && name && strcmp(name, "token_embd.weight") == 0) h->te_data = dst;
+}
+static void hook_note_loaded(TensorHook *h, const char *name, void *dst, int dst_is_staging) {
     if (!dst || !name) return;
-    if (!dst_is_staging || strcmp(name, "token_embd.weight") == 0)
+    te_note(h, name, dst);
+    if (!dst_is_staging && strcmp(name, "token_embd.weight") != 0)
         tmap_add(h, name, dst);
 }
 
@@ -302,7 +310,7 @@ static int gs_try_route(TensorHook *h, const char *name, uint8_t *dst, size_t ne
         /* tmap may only point at buffers that outlive this call: llama's own
          * buffer, or the kept-alive token_embd staging. Other device staging
          * is freed after upload, so registering it would dangle. */
-        tmap_add_cb(h, name, dst, dst_is_staging);
+        hook_note_loaded(h, name, dst, dst_is_staging);
     }
     bridge_sync_init();
     pf_mutex_lock(&g_gs_mu); /* vs producer thread (mode3): entry ops atomic */
@@ -501,7 +509,7 @@ static void provide_tensor_impl(struct ggml_tensor *t, void *ud, uint8_t *dst_ov
                 for (uint32_t k = 0; k < n_elems; k++)
                     f32[k] = fp16_to_float(f16[k]);
                 h->n_pack++; h->b_pack += need;
-                tmap_add_cb(h, name, dst, dst_override != NULL);
+                te_note(h, name, dst);
                 if (h->n_pack <= 5)
                     fprintf(stderr, "  [bridge] ONION %s (f16→f32 %u elems)\n", name, n_elems);
                 return;
@@ -509,7 +517,7 @@ static void provide_tensor_impl(struct ggml_tensor *t, void *ud, uint8_t *dst_ov
             if (onion_sz == need) {
                 memcpy(dst, onion_data, need);
                 h->n_pack++; h->b_pack += need;
-                tmap_add_cb(h, name, dst, dst_override != NULL);
+                te_note(h, name, dst);
                 if (h->n_pack <= 5)
                     fprintf(stderr, "  [bridge] ONION %s (%u bytes)\n", name, onion_sz);
                 return;
@@ -533,7 +541,7 @@ static void provide_tensor_impl(struct ggml_tensor *t, void *ud, uint8_t *dst_ov
         h->ms_pack += now_ms() - t0;
         if (rc > 0) {
             h->n_pack++; h->b_pack += need;
-            tmap_add_cb(h, name, dst, dst_override != NULL);
+            hook_note_loaded(h, name, dst, dst_override != NULL);
             return;
         }
         /* weight-tying: output.weight not in GGUF (Qwen3).
@@ -541,7 +549,7 @@ static void provide_tensor_impl(struct ggml_tensor *t, void *ud, uint8_t *dst_ov
          * Same data, same kernel — octa-tetra compound principle. */
         /* ── WEIGHT-TYING path: share raw blocks with token_embd.weight. ── */
         if (strcmp(name, "output.weight") == 0) {
-            void *tied = tmap_find(h, "token_embd.weight");
+            void *tied = h->te_data ? h->te_data : tmap_find(h, "token_embd.weight"); /* hook-owned partner first; pf-cache sink fallback */
             if (tied) {
                 /* Verify dimensions match: output.weight may be transposed vs token_embd.
                  * If ne[0] differs, shared pointer reads data with wrong layout. */
@@ -561,7 +569,7 @@ static void provide_tensor_impl(struct ggml_tensor *t, void *ud, uint8_t *dst_ov
                      * is the patched tied head). Same dims+type => same bytes. */
                     memcpy(dst, tied, need);
                     h->n_pack++; h->b_pack += need;
-                    tmap_add_cb(h, name, dst, dst_override != NULL);
+                    hook_note_loaded(h, name, dst, dst_override != NULL);
                     fprintf(stderr, "  [bridge] TIED-%s %s -> copied tied blocks (%zu bytes)\n",
                             ggml_type_name(t->type), name, need);
                     return;
@@ -582,7 +590,7 @@ static void provide_tensor_impl(struct ggml_tensor *t, void *ud, uint8_t *dst_ov
                 int written = tess_pack_apply_residual(h->pi, re, n_elems, dst);
                 if (written > 0) {
                     h->n_pack++; h->b_pack += written;
-                    tmap_add_cb(h, name, dst, dst_override != NULL);
+                    te_note(h, name, dst);
                     fprintf(stderr, "  [bridge] RESIDUAL %s → %s (transform=%u, %d bytes)\n",
                             name, re->src, re->transform, written);
                     return;
@@ -620,7 +628,7 @@ static void provide_tensor_impl(struct ggml_tensor *t, void *ud, uint8_t *dst_ov
             const uint8_t *src = h->gguf_mmap + data_off + t_off;
             memcpy(dst, src, t_sz);
             h->n_pack++; h->b_pack += t_sz;
-            tmap_add_cb(h, name, dst, dst_override != NULL);
+            te_note(h, name, dst);
             fprintf(stderr, "  [bridge] GGUF-FALLBACK %s (%zu bytes)\n", name, t_sz);
             return;
             }
@@ -660,7 +668,7 @@ static void provide_tensor_impl(struct ggml_tensor *t, void *ud, uint8_t *dst_ov
             ((float *)dst)[i] = powf(base, -2.0f * (float)i / (float)n_rot);
         }
         h->n_pack++; h->b_pack += need;
-        tmap_add_cb(h, name, dst, dst_override != NULL);
+
         fprintf(stderr, "  [bridge] ROPE-FREQS %s (%d floats, base=%.1f, n_rot=%d)\n", name, n_f32, base, n_rot);
         return;
     }
@@ -1019,7 +1027,7 @@ int main(int argc, char **argv) {
      * Allocation intentionally leaked (process-lifetime cache). */
     {
         int64_t te_idx = gguf_find_tensor(meta, "token_embd.weight");
-        if (te_idx >= 0 && !tmap_find(&hook, "token_embd.weight")) {
+        if (te_idx >= 0 && !hook.te_data) {
             enum ggml_type te_type = (enum ggml_type)gguf_get_tensor_type(meta, te_idx);
             const int64_t *te_ne = gguf_get_tensor_ne(meta, te_idx);
             uint64_t elems = 1;
@@ -1031,7 +1039,7 @@ int main(int argc, char **argv) {
                 uint8_t *buf = (uint8_t *)malloc(need);
                 int rc = buf ? load_pack_tensor(&hook, "token_embd.weight", csz, cells, buf) : -99;
                 if (rc > 0) {
-                    tmap_add(&hook, "token_embd.weight", buf);
+                    hook.te_data = buf; /* owned preload field (tied consumer), not a registry entry */
                     fprintf(stderr, "  [bridge] PRELOAD token_embd.weight (%zu bytes, rc=%d)\n", need, rc);
                 } else {
                     fprintf(stderr, "  [bridge] PRELOAD token_embd.weight FAILED rc=%d\n", rc);
