@@ -232,9 +232,23 @@ static uint32_t bridge_time_t(void) {
 /* fibo_rail phase verification in the prefetch claim loop (pf_run):
  * claim seq a sits at ring72 position a%72; the countdown value for that
  * position must map via fibo_c72_to_rail_deg to the schedule angle
- * (a%72)*5 exactly (rail_sync_ready). Counters only — no gating: a gate
- * would need a measured benefit first. */
+ * (a%72)*5 exactly (rail_sync_ready). Counters only for that identity.
+ * LAB6 gate A/B (TESS_FIBO_GATE=1): a REAL event clock — g_fibo_tick
+ * advances once per completed pf_one (time = event ordinal, owner rule,
+ * not wall clock). A worker holding claim a waits (1ms polls, lock
+ * released) until rail angle(tick) == (a%72)*5 exactly, max 20ms, then
+ * bypasses (counted). Default OFF: enable only if A/B shows a benefit. */
 static uint32_t g_fibo_checked = 0, g_fibo_failed = 0;
+static uint32_t g_fibo_tick = 0;        /* guarded by g_pf_mu */
+static uint32_t g_fibo_gated = 0, g_fibo_bypass = 0, g_fibo_waitspins = 0;
+static int g_fibo_gate = -1;            /* -1 unknown, 0 off, 1 on */
+static int fibo_gate_on(void) {
+    if (g_fibo_gate < 0) {
+        const char *e = getenv("TESS_FIBO_GATE");
+        g_fibo_gate = (e && atoi(e) > 0) ? 1 : 0;
+    }
+    return g_fibo_gate;
+}
 static GearShiftStore g_gs;
 static int g_gs_on = -1; /* -1 unknown, 0 off, 1 on (from env, once) */
 static uint32_t g_gs_routed = 0, g_gs_failed = 0;
@@ -454,7 +468,22 @@ static void pf_run(PfCtx *ctx) {
         }
         pf_mutex_unlock(&g_pf_mu);
         if (a >= ctx->n_ord) break;
+        if (fibo_gate_on()) { /* LAB6: wait for event-clock phase == slot angle */
+            uint16_t want = (uint16_t)(((uint32_t)a % FIBO_RAIL_RING72) * FIBO_RAIL_DEG_STEP);
+            double t0 = now_ms();
+            for (;;) {
+                pf_mutex_lock(&g_pf_mu);
+                uint16_t cur = fibo_tick_to_rail_deg(g_fibo_tick);
+                int ready = rail_sync_ready(cur, want);
+                pf_mutex_unlock(&g_pf_mu);
+                if (ready) { pf_mutex_lock(&g_pf_mu); g_fibo_gated++; pf_mutex_unlock(&g_pf_mu); break; }
+                if (now_ms() - t0 >= 20.0) { pf_mutex_lock(&g_pf_mu); g_fibo_bypass++; pf_mutex_unlock(&g_pf_mu); break; }
+                pf_mutex_lock(&g_pf_mu); g_fibo_waitspins++; pf_mutex_unlock(&g_pf_mu);
+                pf_sleep_ms(1);
+            }
+        }
         pf_one(ctx, a);
+        pf_mutex_lock(&g_pf_mu); g_fibo_tick++; pf_mutex_unlock(&g_pf_mu); /* event clock */
     }
 }
 #ifdef _WIN32
@@ -1162,8 +1191,9 @@ int main(int argc, char **argv) {
                 pf_run(&pf_ctx);
             }
             if (gsmode == 2 || pf_nhandles == 0) {
-                printf("  [gearshift] PREFETCH done entries=%d prefetched=%d skipped=%d fibo=%u/%u in %.1f ms\n",
-                       g_gs.n_entries, pf_ctx.n_pref, pf_ctx.n_skip, g_fibo_checked, g_fibo_failed, now_ms() - pf_t0);
+                printf("  [gearshift] PREFETCH done entries=%d prefetched=%d skipped=%d fibo=%u/%u gate=%d gated=%u bypass=%u spins=%u in %.1f ms\n",
+                       g_gs.n_entries, pf_ctx.n_pref, pf_ctx.n_skip, g_fibo_checked, g_fibo_failed,
+                       fibo_gate_on(), g_fibo_gated, g_fibo_bypass, g_fibo_waitspins, now_ms() - pf_t0);
             }
             fflush(stdout);
         }
@@ -1202,8 +1232,9 @@ int main(int argc, char **argv) {
         int nwork_done = pf_nhandles;
         pf_nhandles = 0;
         g_pf_active = 0;
-        printf("  [gearshift] PREFETCH OVERLAP done entries=%d prefetched=%d skipped=%d workers=%d fibo=%u/%u producer %.1f ms\n",
-               g_gs.n_entries, pf_ctx.n_pref, pf_ctx.n_skip, nwork_done, g_fibo_checked, g_fibo_failed, now_ms() - pf_t0);
+        printf("  [gearshift] PREFETCH OVERLAP done entries=%d prefetched=%d skipped=%d workers=%d fibo=%u/%u gate=%d gated=%u bypass=%u spins=%u producer %.1f ms\n",
+               g_gs.n_entries, pf_ctx.n_pref, pf_ctx.n_skip, nwork_done, g_fibo_checked, g_fibo_failed,
+               fibo_gate_on(), g_fibo_gated, g_fibo_bypass, g_fibo_waitspins, now_ms() - pf_t0);
         fflush(stdout);
     }
     if (!mB) {
