@@ -30,3 +30,30 @@ Setup (`probe.py`, standalone numpy, engine untouched):
 
 Related: `experiments/Wave-Geometric FP16 Engine/wgfp16_epicycle.py`
 (4 nibble rings, FP16 codes, ALL PASS 65536/65536, re-run 2026-12-31).
+
+## End-to-end chain (chain_e2e.py, same day)
+
+Real weight bytes (nomic-embed Q3_K_M `token_embd.weight`, type 14 Q3_K,
+200,000 uint16 codes viewed value-agnostically) driven through:
+
+    codes -> ring waveform -> stride-37 scatter (20736-field capos)
+          -> gather -> bottom-up peel -> original codes
+
+| leg | result |
+|---|---|
+| A nibble rings (4x16ph) on real weights | exact, margin 0.500 |
+| B seed rings (256/4/64) on real weights | exact, margin 0.499 |
+| C container scatter/gather, 3.2M int32 stream | identical, 28 ms |
+| D peel token ring alone from recovered waveform | exact |
+| D full peel -> original codes | exact |
+
+First run FAILED leg C/D: my probe's inverse direction was wrong
+(gathered by x16813 in stream order instead of rebuilding by inverse
+index); fixed to container semantics (cell -> weight = cell*16813 mod
+20736, `tess_stride_gather`). Ring legs A/B were exact throughout —
+the bug was in the probe's container replica, not the chain.
+
+Honest bounds: codes are raw tensor bytes viewed as uint16 (chain is
+value-agnostic by construction); container leg is a numpy replica of
+the geo_jump placement math (byte-identity of the real packer was
+proven separately, sha AB746160..46E30 both modes).
