@@ -172,7 +172,10 @@ static int32_t encode_capo(const void *src, uint32_t n_elems, uint32_t cell_size
  * places carry forward (byte-identical offsets), changed capos/onion
  * are appended, and a new TIDX (t_count+1) is written + hdr[15] patched.
  * Tensor set/dtype/size must match the base pack's last slot exactly.
- * Encoding params (scale/axis/position) must match the base pack's. */
+ * Encoding params (scale/axis/position) must match the base pack's.
+ * v2: embedded gguf header is compared too; if KV/header bytes changed
+ * the new header is appended and the __gguf_header__ index entry patched
+ * in place (header stays pack-global latest — index resolves it for all t). */
 typedef struct {
     char name[256]; uint8_t name_len; uint32_t capo_id;
     uint64_t *off; uint32_t *sz;          /* t_old slots from base TIDX */
@@ -221,6 +224,33 @@ static int run_diffpack(const char *new_gguf_path, const char *out_path,
         pl[e].name[pl[e].name_len] = 0;
         pl[e].new_off = pl[e].off[t_old - 1];
         pl[e].new_sz = pl[e].sz[t_old - 1];
+    }
+    /* diffpack v2: locate __gguf_header__ index entry (offset-field file
+     * position + old blob) so a KV/header change can append a new header
+     * and patch the entry in place. Header stays pack-global latest (the
+     * index resolves it for every t; tensor set is enforced identical). */
+    uint64_t dp_hdrrec_offpos = 0, dp_oldhdr_off = 0;
+    uint32_t dp_oldhdr_sz = 0;
+    {
+        uint32_t hnl = (uint32_t)strlen(TPAK_GGUF_HEADER_NAME);
+        int found = 0;
+        _fseeki64(fb, (int64_t)idx_off, SEEK_SET);
+        for (uint32_t r = 0; r < hdr[2] && !found; r++) {
+            uint64_t rec = (uint64_t)_ftelli64(fb);
+            uint8_t nl; char nm[256]; uint32_t cid, sz; uint64_t off;
+            if (fread(&nl, 1, 1, fb) != 1 || fread(nm, 1, nl, fb) != (size_t)nl ||
+                fread(&cid, 4, 1, fb) != 1 || fread(&off, 8, 1, fb) != 1 || fread(&sz, 4, 1, fb) != 1) {
+                fprintf(stderr, "FATAL: short index record %u in base pack\n", r); return 1;
+            }
+            if (nl == hnl && memcmp(nm, TPAK_GGUF_HEADER_NAME, hnl) == 0) {
+                dp_hdrrec_offpos = rec + 1 + nl + 4;
+                dp_oldhdr_off = off; dp_oldhdr_sz = sz; found = 1;
+            }
+        }
+        if (!found) {
+            fprintf(stderr, "FATAL: base pack has no %s entry (diffpack v2 needs it)\n", TPAK_GGUF_HEADER_NAME);
+            return 1;
+        }
     }
     GgufReader ng;
     if (gguf_open(new_gguf_path, &ng) != 0) {
@@ -330,6 +360,24 @@ static int run_diffpack(const char *new_gguf_path, const char *out_path,
             p->new_sz = (uint32_t)enc_sz;
         }
     }
+    /* v2 header: compare embedded gguf header (0..data_offset); append if changed */
+    uint64_t dp_newhdr_off = dp_oldhdr_off; uint32_t dp_newhdr_sz = dp_oldhdr_sz;
+    int dp_hdr_changed = 0;
+    if (dp_oldhdr_sz != ng.data_offset) dp_hdr_changed = 1;
+    else {
+        uint8_t *ob = (uint8_t *)malloc(dp_oldhdr_sz ? dp_oldhdr_sz : 1);
+        _fseeki64(fb, (int64_t)dp_oldhdr_off, SEEK_SET);
+        if (fread(ob, 1, dp_oldhdr_sz, fb) != dp_oldhdr_sz) {
+            fprintf(stderr, "FATAL: short read old embedded header\n"); return 1;
+        }
+        if (memcmp(ob, ng.base, dp_oldhdr_sz) != 0) dp_hdr_changed = 1;
+        free(ob);
+    }
+    if (dp_hdr_changed) {
+        dp_newhdr_off = tell64_checked(fout, "diffpack gguf header offset");
+        wcheck(ng.base, 1, (size_t)ng.data_offset, fout, "diffpack gguf header");
+        dp_newhdr_sz = (uint32_t)ng.data_offset;
+    }
     uint64_t new_tidx_off = tell64_checked(fout, "diffpack tidx offset");
     uint32_t nthdr[4] = { TPAK_TIME_MAGIC, 1u, t_old + 1, n_ev };
     wcheck(nthdr, 4, 4, fout, "diffpack tidx header");
@@ -355,11 +403,18 @@ static int run_diffpack(const char *new_gguf_path, const char *out_path,
     if (hdr[1] < 4) hdr[1] = 4;
     _fseeki64(fout, 0, SEEK_SET);
     wcheck(hdr, 4, 16, fout, "diffpack header patch");
+    if (dp_hdr_changed) { /* patch __gguf_header__ index entry offset+size in place */
+        _fseeki64(fout, (int64_t)dp_hdrrec_offpos, SEEK_SET);
+        wcheck(&dp_newhdr_off, 8, 1, fout, "diffpack hdr entry offset");
+        wcheck(&dp_newhdr_sz, 4, 1, fout, "diffpack hdr entry size");
+    }
     fclose(fout);
-    fprintf(stderr, "  [diffpack] %s -> t=%u: %u changed tensors, %u capos appended, TIDX at delta=%llu\n",
-            new_gguf_path, t_old, n_changed_tensors, n_appended, (unsigned long long)delta);
-    printf("Diffpacked %s onto %s -> %s (t %u->%u, %u changed tensors, %u appended)\n",
-           new_gguf_path, base_path, out_path, t_old, t_old + 1, n_changed_tensors, n_appended);
+    fprintf(stderr, "  [diffpack] %s -> t=%u: %u changed tensors, %u capos appended, gguf-header %s, TIDX at delta=%llu\n",
+            new_gguf_path, t_old, n_changed_tensors, n_appended,
+            dp_hdr_changed ? "APPENDED" : "unchanged", (unsigned long long)delta);
+    printf("Diffpacked %s onto %s -> %s (t %u->%u, %u changed tensors, %u appended, header %s)\n",
+           new_gguf_path, base_path, out_path, t_old, t_old + 1, n_changed_tensors, n_appended,
+           dp_hdr_changed ? "changed" : "unchanged");
     return 0;
 }
 
