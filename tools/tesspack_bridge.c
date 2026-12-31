@@ -536,7 +536,9 @@ int main(int argc, char **argv) {
         printf("GGUF: %s (baseline)\n", gguf_path);
         double t0 = now_ms();
         struct llama_model_params mp = llama_model_default_params();
-        mp.n_gpu_layers = 0;
+        /* TESS_NGPU_A: same-backend GPU-vs-GPU proof (default 0 = CPU baseline) */
+        const char *env_ngpu_a = getenv("TESS_NGPU_A");
+        mp.n_gpu_layers = env_ngpu_a ? atoi(env_ngpu_a) : 0;
         struct llama_model *mA = llama_model_load_from_file(gguf_path, mp);
         if (!mA) { printf("FAIL: phase A model load\n"); return 1; }
         loadA_ms = now_ms() - t0;

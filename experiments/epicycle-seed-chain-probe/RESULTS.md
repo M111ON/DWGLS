@@ -125,3 +125,14 @@ Phase A plain GGUF vs Phase B bridge-from-pack: **tokens IDENTICAL,
 logits diffs=0 maxdiff=0** (8 tok, temp 0), callback pack=21/21
 zero=0 errors=0. Default (onion) pack also PASS bitwise. Load cost:
 bridge 115 ms vs plain 56 ms on this 0.9 MB model (ring peel at load).
+
+## GPU run + usable recipe (2026-12-31, same day continues)
+
+`make tess-bridge` fixed (real b13532 CUDA paths, `-DGGML_TYPE_SIZE_DECL`,
+overridable `TESS_PACK/TESS_GGUF/TESS_NGPU/TESS_NGPU_A/TESS_BUFT`); bridge
+Phase A now honors `TESS_NGPU_A`. Re-measured: CPU default PASS bitwise
+(diffs=0, load 66.8 vs 116.2 ms); GPU host-buft (`TESS_NGPU=99 TESS_BUFT=host`)
+runs on GPU (splits 22/13, callback errors=0) but tokens mismatch vs CPU ref
+(maxdiff 2.0e-3) and vs GPU-device ref (`TESS_NGPU_A=99`, maxdiff 1.0e-3) —
+known CUDA_Host-vs-CUDA path numerics (rounds 165/193), byte proof remains
+the CPU same-backend bitwise PASS. See `HANDOFF-2026-12-31.md` at repo root.
