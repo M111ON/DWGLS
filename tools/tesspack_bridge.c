@@ -41,6 +41,7 @@
 #include "../core/gguf_reader.h"
 #include "../core/geo_tess_container.h"
 #include "../core/infra/geo_gpu_pipeline.h" /* DRamTile+GearLock+JetBridge orchestrator (TESS_PIPELINE) */
+#include "../core/infra/gear_shift.h" /* Gear2 routing layer: DRamTile=storage, GearShift=routing (TESS_GEARSHIFT) */
 
 /* ── tensor data map for weight-tying ── */
 #define TMAP_SIZE 512
@@ -152,6 +153,56 @@ static int load_pack_tensor(TensorHook *h, const char *name, uint32_t cell_size,
 
 /* (fp16_to_float is in geo_tess_container.h) */
 
+/* ── GearShift routing (TESS_GEARSHIFT=1) ──
+ * Pack-sourced (capo) tensors are ROUTED through GearShift: the pack loader
+ * fills a cached source buffer, GearShift's dest callback copies it into the
+ * loader's tensor buffer. Other paths (onion convert, tied copy, residual,
+ * GGUF fallback, rope/zero) stay direct — GearShift routes the capo stream
+ * only, and the stats line says how many went each way. */
+static GearShiftStore g_gs;
+static int g_gs_on = -1; /* -1 unknown, 0 off, 1 on (from env, once) */
+static uint32_t g_gs_routed = 0, g_gs_failed = 0;
+typedef struct { uint8_t *dst; size_t need; } GsDst;
+static int gs_dest_memcpy(const void *src, size_t sz, void *dst_ctx, void *user_data) {
+    GsDst *d = (GsDst *)dst_ctx;
+    (void)user_data;
+    if (!d || !d->dst || sz != d->need) return -1;
+    memcpy(d->dst, src, sz);
+    return 0;
+}
+static int gs_try_route(TensorHook *h, const char *name, uint8_t *dst, size_t need,
+                        uint32_t csz, uint64_t total_cells) {
+    if (g_gs_on < 0) {
+        const char *e = getenv("TESS_GEARSHIFT");
+        g_gs_on = (e && atoi(e) > 0) ? 1 : 0;
+        if (g_gs_on) gs_init(&g_gs);
+    }
+    if (!g_gs_on) return 0;
+    uint8_t *buf = (uint8_t *)tmap_find(h, name);
+    if (!buf) {
+        buf = (uint8_t *)malloc(need ? need : 1);
+        if (!buf) { g_gs_failed++; return 0; }
+        int rc = load_pack_tensor(h, name, csz, total_cells, buf);
+        if (rc <= 0) { free(buf); g_gs_failed++; return 0; }
+        tmap_add(h, name, buf);
+    }
+    GSEntry *ex = gs_find(&g_gs, name);
+    if (!ex) {
+        uint32_t layer = 0;
+        if (strncmp(name, "blk.", 4) == 0) layer = (uint32_t)atoi(name + 4);
+        if (gs_register(&g_gs, name, layer) != 0) { g_gs_failed++; return 0; }
+        ex = gs_find(&g_gs, name);
+    }
+    if (ex->state == GS_DONE) gs_reset_done(&g_gs); /* re-stream into this dst */
+    GsDst *d = (GsDst *)malloc(sizeof(GsDst));
+    if (!d) { g_gs_failed++; return 0; }
+    d->dst = dst; d->need = need;
+    if (gs_set_dest(&g_gs, name, gs_dest_memcpy, d, NULL) != 0) { free(d); g_gs_failed++; return 0; }
+    if (gs_stream_from(&g_gs, name, buf, need) != 0) { g_gs_failed++; return 0; }
+    g_gs_routed++;
+    return 1;
+}
+
 /* llama callback: fill tensor data from .tesspack. */
 static void provide_tensor_impl(struct ggml_tensor *t, void *ud, uint8_t *dst_override) {
     TensorHook *h = (TensorHook *)ud;
@@ -201,6 +252,11 @@ static void provide_tensor_impl(struct ggml_tensor *t, void *ud, uint8_t *dst_ov
     uint64_t total_cells = (csz == 0) ? 0
         : (uint64_t)ggml_nelements(t) / ggml_blck_size(t->type);
     if (csz != 0 && total_cells * csz == need) {
+        /* GearShift route first when enabled; falls through to direct load on failure */
+        if (gs_try_route(h, name, dst, need, csz, total_cells)) {
+            h->n_pack++; h->b_pack += need;
+            return;
+        }
         double t0 = now_ms();
         int rc = load_pack_tensor(h, name, csz, total_cells, dst);
         h->ms_pack += now_ms() - t0;
@@ -735,6 +791,11 @@ int main(int argc, char **argv) {
     printf("  callback: pack=%u tensors (%.1f MB, %.1f ms) | zero=%u | errors=%u\n",
            hook.n_pack, hook.b_pack / 1e6, hook.ms_pack,
            hook.n_zero, hook.errors);
+    if (g_gs_on == 1) {
+        printf("  [gearshift] routed=%u failed=%u entries=%d streamed=%u errors=%u\n",
+               g_gs_routed, g_gs_failed, g_gs.n_entries, g_gs.n_streamed, g_gs.n_errors);
+        gs_stats(&g_gs, stdout);
+    }
 
     /* geo_gpu_pipeline wire-in (opt-in TESS_PIPELINE=1): after the pack has
      * served every tensor, build the DRamTile PointIndex over the pack mmap
