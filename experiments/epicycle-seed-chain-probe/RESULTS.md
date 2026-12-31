@@ -108,3 +108,10 @@ tensor) and 16-32x storage. Whole-model ring packs (e.g. 384M-elem
 token_embd -> ~50 s decode, ~12 GB) are not viable; ring mode fits
 selected tensors / seed-size data. tok/s of the baseline path is
 unchanged (decode happens at load only).
+
+## int16 waveform promoted (--ring16, same day)
+
+Store scaled >>2 as int16 (marker "RG16"), restore <<2 in load_range —
+no amp-table fork. Proof on the same tensor: pack 60.5 MB (vs 114.5 MB
+int32), load_range decode exact 86 capos (470 ms), verifier 86/86;
+int32 --ring still exact; default pack sha unchanged (CD602CC9..1952).

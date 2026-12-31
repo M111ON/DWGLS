@@ -688,7 +688,11 @@ static inline void tess_capo_close(TESS_CapoReader *r) {
  * dst must point to at least cell_size bytes.
  * Returns cell_size on success, 0 on out-of-range. */
 static inline int tess_capo_is_ring(const TESS_CapoReader *r) {
-    return r->fml && memcmp(r->fml->_pad, "RING", 4) == 0;
+    return r->fml && (memcmp(r->fml->_pad, "RING", 4) == 0 ||
+                      memcmp(r->fml->_pad, "RG16", 4) == 0);
+}
+static inline int tess_capo_ring16(const TESS_CapoReader *r) {
+    return r->fml && memcmp(r->fml->_pad, "RG16", 4) == 0;
 }
 
 static inline int tess_capo_load_elem(const TESS_CapoReader *r, uint32_t idx,
@@ -698,12 +702,21 @@ static inline int tess_capo_load_elem(const TESS_CapoReader *r, uint32_t idx,
     uint32_t slot = tess_stride_scatter_in(idx, eff);
     if (slot >= eff) slot = idx % eff;
     if (tess_capo_is_ring(r)) {
-        /* waveform cell (EC_L*2 int32) -> peel 4 nibble rings -> uint16 code */
+        /* waveform cell -> peel 4 nibble rings -> uint16 code.
+         * RG16: stored int16 scaled >>2, restored <<2 before decode. */
         static const EcRing nib[4] = {{1,16},{2,16},{3,16},{4,16}};
         int32_t wave1[EC_L * 2];
-        uint32_t off = slot * (EC_L * 2u * (uint32_t)sizeof(int32_t));
-        if (off + EC_L * 2u * (uint32_t)sizeof(int32_t) > eff * EC_L * 2u * (uint32_t)sizeof(int32_t)) return 0;
-        memcpy(wave1, r->cube_data + off, sizeof(wave1));
+        const uint32_t wc = tess_capo_ring16(r) ? EC_L * 2u * (uint32_t)sizeof(int16_t)
+                                                 : EC_L * 2u * (uint32_t)sizeof(int32_t);
+        uint32_t off = slot * wc;
+        if (slot >= eff) return 0;
+        if (tess_capo_ring16(r)) {
+            int16_t small[EC_L * 2];
+            memcpy(small, r->cube_data + off, sizeof(small));
+            for (uint32_t s = 0; s < EC_L * 2; s++) wave1[s] = (int32_t)small[s] << 2;
+        } else {
+            memcpy(wave1, r->cube_data + off, sizeof(wave1));
+        }
         uint16_t code = 0;
         for (int j = 0; j < 4; j++) {
             uint32_t v = 0;
@@ -732,14 +745,21 @@ static inline int tess_capo_load_range(const TESS_CapoReader *r, uint32_t start,
          * rings array-wise, write back uint16 codes. Bound is eff*64B here,
          * NOT r->cube_bytes (which assumes raw cell_size layout). */
         static const EcRing nib[4] = {{1,16},{2,16},{3,16},{4,16}};
-        const uint32_t wave_cell = EC_L * 2u * (uint32_t)sizeof(int32_t);
-        int32_t *waves = (int32_t *)malloc((size_t)n * wave_cell);
+        const uint32_t wave_cell = tess_capo_ring16(r) ? EC_L * 2u * (uint32_t)sizeof(int16_t)
+                                                       : EC_L * 2u * (uint32_t)sizeof(int32_t);
+        int32_t *waves = (int32_t *)malloc((size_t)n * EC_L * 2u * sizeof(int32_t));
         uint32_t *vals = (uint32_t *)malloc((size_t)n * 4u);
         if (!waves || !vals) { free(waves); free(vals); return 0; }
         for (uint32_t i = 0; i < n; i++) {
             uint32_t slot = tess_stride_scatter_in(start + i, eff);
             if (slot >= eff) slot = (start + i) % eff;
-            memcpy(waves + (size_t)i * EC_L * 2, r->cube_data + (size_t)slot * wave_cell, wave_cell);
+            if (tess_capo_ring16(r)) {
+                int16_t small[EC_L * 2];
+                memcpy(small, r->cube_data + (size_t)slot * wave_cell, wave_cell);
+                for (uint32_t s = 0; s < EC_L * 2; s++) waves[(size_t)i * EC_L * 2 + s] = (int32_t)small[s] << 2;
+            } else {
+                memcpy(waves + (size_t)i * EC_L * 2, r->cube_data + (size_t)slot * wave_cell, wave_cell);
+            }
         }
         uint16_t *out16 = (uint16_t *)out;
         for (int j = 0; j < 4; j++) {
