@@ -261,12 +261,25 @@ static void bridge_sync_init(void) {
 enum { PF_PENDING = 0, PF_LOADING = 1, PF_READY = 2, PF_DIRECT = 3, PF_FAILED = 4 };
 static const char **g_pf_names;
 static uint8_t *g_pf_state;
+/* LAB5 pf-slot handoff: producer writes its cache sink into the tensor's
+ * own slot (parallel to g_pf_state, guarded by g_pf_mu); the callback
+ * reads the slot directly — no central name registry on the pf path.
+ * tmap remains only as fallback (callback llama-dst entries). */
+static void **g_pf_sink;
 static int g_pf_n = 0;
 static int g_pf_active = 0;
 static int pf_lookup_locked(const char *name) {
     for (int i = 0; i < g_pf_n; i++)
         if (strcmp(g_pf_names[i], name) == 0) return i;
     return -1;
+}
+static void *pf_slot_buf(const char *name) {
+    if (!g_pf_sink || !name) return NULL;
+    pf_mutex_lock(&g_pf_mu);
+    int idx = pf_lookup_locked(name);
+    void *r = (idx >= 0 && g_pf_state[idx] == PF_READY) ? g_pf_sink[idx] : NULL;
+    pf_mutex_unlock(&g_pf_mu);
+    return r;
 }
 static void pf_wait_or_claim(const char *name) {
     if (!g_pf_active) return;
@@ -299,7 +312,8 @@ static int gs_try_route(TensorHook *h, const char *name, uint8_t *dst, size_t ne
     }
     if (!g_gs_on) return 0;
     pf_wait_or_claim(name); /* mode3: wait only if producer is on this tensor */
-    uint8_t *buf = (uint8_t *)tmap_find(h, name);
+    uint8_t *buf = (uint8_t *)pf_slot_buf(name); /* LAB5: own-slot handoff first */
+    if (!buf) buf = (uint8_t *)tmap_find(h, name); /* fallback: callback entries */
     if (!buf) {
         /* direct load into the consumer buffer: no staging malloc, no
          * buf->dst copy (gs stream below is src==dst no-op). Prefetched
@@ -370,14 +384,12 @@ static void pf_one(PfCtx *ctx, int a) {
         if (ctx->overlap) {
             pf_mutex_lock(&g_pf_mu);
             if (g_pf_state[a] == PF_DIRECT) { pf_mutex_unlock(&g_pf_mu); pf_bump(ctx, 0); return; }
-            pf_mutex_lock(&hook->tmap_lock);
-            void *ex = tmap_find_locked(hook, nm);
+            void *ex = g_pf_sink ? g_pf_sink[a] : NULL;
             if (ex) g_pf_state[a] = PF_READY;
             else g_pf_state[a] = PF_LOADING;
-            pf_mutex_unlock(&hook->tmap_lock);
             pf_mutex_unlock(&g_pf_mu);
             if (ex) { pf_bump(ctx, 0); return; }
-        } else if (!csz || tmap_find(hook, nm)) { pf_bump(ctx, 0); return; }
+        } else if (!csz || (g_pf_sink && g_pf_sink[a]) || tmap_find(hook, nm)) { pf_bump(ctx, 0); return; }
         const int64_t *ne = gguf_get_tensor_ne(meta, i);
         uint64_t elems = 1;
         for (int d = 0; d < 4; d++) if (ne[d] > 0) elems *= (uint64_t)ne[d];
@@ -416,14 +428,13 @@ static void pf_one(PfCtx *ctx, int a) {
             pf_bump(ctx, 0);
             return;
         }
-        if (ctx->overlap) {
-            pf_mutex_lock(&g_pf_mu);
-            tmap_add(hook, nm, sink); /* locks tmap_lock (order pf->tmap) */
-            g_pf_state[a] = PF_READY;
-            pf_mutex_unlock(&g_pf_mu);
-        } else {
-            tmap_add(hook, nm, sink);
-        }
+        /* LAB5: publish into the tensor's own slot; callback reads slot.
+         * (slot writes under g_pf_mu in both modes — mode2 sync runs
+         * before the callback, mode3 races it) */
+        pf_mutex_lock(&g_pf_mu);
+        if (g_pf_sink) g_pf_sink[a] = sink;
+        g_pf_state[a] = PF_READY;
+        pf_mutex_unlock(&g_pf_mu);
         pf_bump(ctx, 1);
     }
 }
@@ -549,7 +560,8 @@ static void provide_tensor_impl(struct ggml_tensor *t, void *ud, uint8_t *dst_ov
          * Same data, same kernel — octa-tetra compound principle. */
         /* ── WEIGHT-TYING path: share raw blocks with token_embd.weight. ── */
         if (strcmp(name, "output.weight") == 0) {
-            void *tied = h->te_data ? h->te_data : tmap_find(h, "token_embd.weight"); /* hook-owned partner first; pf-cache sink fallback */
+            void *tied = h->te_data ? h->te_data : pf_slot_buf("token_embd.weight"); /* hook-owned partner, then its pf slot, then tmap fallback */
+            if (!tied) tied = tmap_find(h, "token_embd.weight");
             if (tied) {
                 /* Verify dimensions match: output.weight may be transposed vs token_embd.
                  * If ne[0] differs, shared pointer reads data with wrong layout. */
@@ -608,7 +620,8 @@ static void provide_tensor_impl(struct ggml_tensor *t, void *ud, uint8_t *dst_ov
      * tied lesson) and made tmap a pointer-assigning central registry.
      * tmap is now cache-only: name -> owned bytes, values copied out. */
     {
-        void *dup = tmap_find(h, name);
+        void *dup = pf_slot_buf(name); /* LAB5: own slot first */
+        if (!dup) dup = tmap_find(h, name);
         if (dup) { memcpy(dst, dup, need); h->n_pack++; h->b_pack += need; return; }
     }
 
@@ -1111,12 +1124,15 @@ int main(int argc, char **argv) {
             pf_ctx.order = order;
             pf_ctx.n_ord = n_ord;
             pf_ctx.overlap = (gsmode == 3);
-            if (gsmode == 3) {
+            if (gsmode == 2 || gsmode == 3) { /* LAB5: slots exist in both modes */
                 g_pf_names = (const char **)malloc(sizeof(char *) * (n_ord ? n_ord : 1));
                 g_pf_state = (uint8_t *)calloc(n_ord ? n_ord : 1, 1);
+                g_pf_sink = (void **)calloc(n_ord ? n_ord : 1, sizeof(void *));
                 for (int a = 0; a < n_ord; a++)
                     g_pf_names[a] = gguf_get_tensor_name(meta, order[a]);
                 g_pf_n = n_ord;
+            }
+            if (gsmode == 3) {
                 g_pf_active = 1;
                 /* N producer workers steal tensors from the same priority
                  * order (TESS_PF_WORKERS, default 4, clamp 1..8; =1 is the
