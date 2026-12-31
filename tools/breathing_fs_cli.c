@@ -102,14 +102,19 @@ int main(int argc, char **argv) {
     if (strcmp(cmd, "get") == 0 && argc >= 5) {
         BreathingFS *fs = (BreathingFS *)calloc(1, sizeof(BreathingFS));
         if (bfs_load_img(argv[2], fs) != 0) { free(fs); return -1; }
-        int8_t *data = (int8_t *)calloc(1, 20736);
+        /* size the buffer from the entry: one image holds a 20736B field,
+         * a fixed 20736 cap silently truncated anything larger */
+        const BFSFileEntry *fe = bwt_find(fs, argv[3]);
+        uint32_t cap = fe ? fe->total_bytes : 20736u;
+        int8_t *data = (int8_t *)calloc(1, cap ? cap : 1);
         uint32_t actual = 0;
         cli_tape_load_for(argv[2]);
-        int rc = cli_gated_read(fs, argv[3], data, 20736, &actual);
+        int rc = cli_gated_read(fs, argv[3], data, cap, &actual);
         if (rc == 0) {
             FILE *out = fopen(argv[4], "wb");
-            fwrite(data, 1, actual, out); fclose(out);
-            printf("Got: %s -> %s (%u bytes)\n", argv[3], argv[4], actual);
+            if (!out || fwrite(data, 1, actual, out) != actual) { printf("Get error: -20 (write)\n"); rc = -20; }
+            else printf("Got: %s -> %s (%u bytes)\n", argv[3], argv[4], actual);
+            if (out) fclose(out);
         } else printf("Get error: %d\n", rc);
         free(data); free(fs); return rc;
     }
