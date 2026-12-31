@@ -60,7 +60,8 @@ static void pf_mutex_unlock(PF_MUTEX *m) { pthread_mutex_unlock(m); }
 static void pf_sleep_ms(int ms) { usleep((useconds_t)ms * 1000); }
 #endif
 
-/* ── tensor data map for weight-tying ── */
+/* ── tensor data map: pf cache sinks + tied token_embd only (see the
+ * lifetime invariant on tmap_add below); never a free-staging pointer ── */
 #define TMAP_SIZE 512
 typedef struct { const char *name; void *data; } TensorMapEntry;
 typedef struct {
@@ -82,9 +83,16 @@ static void *tmap_find_locked(TensorHook *h, const char *name) {
         if (strcmp(h->tmap[i].name, name) == 0) return h->tmap[i].data;
     return NULL;
 }
+/* tmap lifetime invariant (round LAB4): an entry may only point at a
+ * buffer the bridge owns for the process lifetime — pf cache sinks and
+ * the kept token_embd preload/staging. Callback dst buffers are either
+ * llama-owned (alive during load) or device staging (freed right after
+ * upload in provide_tensor); registering freed staging would dangle and
+ * the name-dedup path would memcpy from dead memory. First add wins:
+ * a repeated add of the same name never replaces the live entry. */
 static void tmap_add(TensorHook *h, const char *name, void *data) {
     pf_mutex_lock(&h->tmap_lock);
-    if (h->tmap_n < TMAP_SIZE)
+    if (h->tmap_n < TMAP_SIZE && !tmap_find_locked(h, name))
         h->tmap[h->tmap_n++] = (TensorMapEntry){ name, data };
     pf_mutex_unlock(&h->tmap_lock);
 }
@@ -93,6 +101,14 @@ static void *tmap_find(TensorHook *h, const char *name) {
     void *r = tmap_find_locked(h, name);
     pf_mutex_unlock(&h->tmap_lock);
     return r;
+}
+/* Callback-side register: same rule gs_try_route used inline — register
+ * llama-buffer dst (alive for the whole load) and the kept-alive
+ * token_embd staging, never staging that provide_tensor frees. */
+static void tmap_add_cb(TensorHook *h, const char *name, void *dst, int dst_is_staging) {
+    if (!dst || !name) return;
+    if (!dst_is_staging || strcmp(name, "token_embd.weight") == 0)
+        tmap_add(h, name, dst);
 }
 
 static uint32_t cell_size_of(enum ggml_type type) {
@@ -286,8 +302,7 @@ static int gs_try_route(TensorHook *h, const char *name, uint8_t *dst, size_t ne
         /* tmap may only point at buffers that outlive this call: llama's own
          * buffer, or the kept-alive token_embd staging. Other device staging
          * is freed after upload, so registering it would dangle. */
-        if (!dst_is_staging || strcmp(name, "token_embd.weight") == 0)
-            tmap_add(h, name, dst);
+        tmap_add_cb(h, name, dst, dst_is_staging);
     }
     bridge_sync_init();
     pf_mutex_lock(&g_gs_mu); /* vs producer thread (mode3): entry ops atomic */
@@ -486,7 +501,7 @@ static void provide_tensor_impl(struct ggml_tensor *t, void *ud, uint8_t *dst_ov
                 for (uint32_t k = 0; k < n_elems; k++)
                     f32[k] = fp16_to_float(f16[k]);
                 h->n_pack++; h->b_pack += need;
-                tmap_add(h, name, dst);
+                tmap_add_cb(h, name, dst, dst_override != NULL);
                 if (h->n_pack <= 5)
                     fprintf(stderr, "  [bridge] ONION %s (f16→f32 %u elems)\n", name, n_elems);
                 return;
@@ -494,7 +509,7 @@ static void provide_tensor_impl(struct ggml_tensor *t, void *ud, uint8_t *dst_ov
             if (onion_sz == need) {
                 memcpy(dst, onion_data, need);
                 h->n_pack++; h->b_pack += need;
-                tmap_add(h, name, dst);
+                tmap_add_cb(h, name, dst, dst_override != NULL);
                 if (h->n_pack <= 5)
                     fprintf(stderr, "  [bridge] ONION %s (%u bytes)\n", name, onion_sz);
                 return;
@@ -518,7 +533,7 @@ static void provide_tensor_impl(struct ggml_tensor *t, void *ud, uint8_t *dst_ov
         h->ms_pack += now_ms() - t0;
         if (rc > 0) {
             h->n_pack++; h->b_pack += need;
-            tmap_add(h, name, dst);
+            tmap_add_cb(h, name, dst, dst_override != NULL);
             return;
         }
         /* weight-tying: output.weight not in GGUF (Qwen3).
@@ -546,7 +561,7 @@ static void provide_tensor_impl(struct ggml_tensor *t, void *ud, uint8_t *dst_ov
                      * is the patched tied head). Same dims+type => same bytes. */
                     memcpy(dst, tied, need);
                     h->n_pack++; h->b_pack += need;
-                    tmap_add(h, name, dst);
+                    tmap_add_cb(h, name, dst, dst_override != NULL);
                     fprintf(stderr, "  [bridge] TIED-%s %s -> copied tied blocks (%zu bytes)\n",
                             ggml_type_name(t->type), name, need);
                     return;
@@ -567,7 +582,7 @@ static void provide_tensor_impl(struct ggml_tensor *t, void *ud, uint8_t *dst_ov
                 int written = tess_pack_apply_residual(h->pi, re, n_elems, dst);
                 if (written > 0) {
                     h->n_pack++; h->b_pack += written;
-                    tmap_add(h, name, dst);
+                    tmap_add_cb(h, name, dst, dst_override != NULL);
                     fprintf(stderr, "  [bridge] RESIDUAL %s → %s (transform=%u, %d bytes)\n",
                             name, re->src, re->transform, written);
                     return;
@@ -605,7 +620,7 @@ static void provide_tensor_impl(struct ggml_tensor *t, void *ud, uint8_t *dst_ov
             const uint8_t *src = h->gguf_mmap + data_off + t_off;
             memcpy(dst, src, t_sz);
             h->n_pack++; h->b_pack += t_sz;
-            tmap_add(h, name, dst);
+            tmap_add_cb(h, name, dst, dst_override != NULL);
             fprintf(stderr, "  [bridge] GGUF-FALLBACK %s (%zu bytes)\n", name, t_sz);
             return;
             }
@@ -645,7 +660,7 @@ static void provide_tensor_impl(struct ggml_tensor *t, void *ud, uint8_t *dst_ov
             ((float *)dst)[i] = powf(base, -2.0f * (float)i / (float)n_rot);
         }
         h->n_pack++; h->b_pack += need;
-        tmap_add(h, name, dst);
+        tmap_add_cb(h, name, dst, dst_override != NULL);
         fprintf(stderr, "  [bridge] ROPE-FREQS %s (%d floats, base=%.1f, n_rot=%d)\n", name, n_f32, base, n_rot);
         return;
     }
