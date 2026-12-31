@@ -70,3 +70,13 @@ proven separately, sha AB746160..46E30 both modes).
   200,000 strided samples of 384M) through python twin of the header +
   container leg: bit patterns exact, float16 values equal (NaN-aware,
   1 NaN in sample).
+
+## Wired into the real packer (--ring)
+
+`tess_gguf_pack --ring`: F16 tensors go to capos as epicycle waveforms
+(64B/code, marker "RING" in fml._pad, header version untouched);
+`tesspack_verify` peels them back (version-aware via marker).
+Proof: nomic f16 `blk.0.attn_qkv.weight` (86 capos, 114.5 MB pack)
+verifies 86/86 matched 0 failed. Default mode byte-identical to the
+pre-change packer (same filter, sha256 826EEE59..102 both builds).
+Cost known: waveform repr is 32x raw F16 bytes.

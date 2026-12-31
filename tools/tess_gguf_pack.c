@@ -9,6 +9,8 @@
  *   -DTESS_NO_GEO_JUMP for the explicit v6_slot formula: proven
  *   byte-identical .tesspack (nomic-embed Q3_K_M, 142 tensors, sha256
  *   AB746160..46E30 both modes).
+ *   --ring: F16 tensors as epicycle-waveform capos (marker "RING" in
+ *   fml._pad; decode in tesspack_verify.c). 32x raw F16 bytes — opt-in.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,6 +22,7 @@
  * int-typed forward decls (would conflict). Same pattern as tesspack_llama_view.c. */
 #define GGML_TYPE_SIZE_DECL
 #include "geo_tess_container.h"
+#include "geo_epicycle_chain.h" /* --ring mode: epicycle waveform capos */
 #include "geo_shell_field.h"
 #include "shell_gap.h"
 
@@ -67,12 +70,20 @@ static uint64_t tell64_checked(FILE *f, const char *what) {
     return (uint64_t)pos;
 }
 
+/* --ring: F16 cells stored as epicycle waveforms (4 nibble rings, 16 phases
+ * each; wave cell = EC_L*2 int32 = 64B). Marker: fml._pad[0..3] = "RING".
+ * Readers that do not know the marker must not load these capos raw. */
+#define TESS_RING_WAVE_CELL (EC_L * 2u * sizeof(int32_t))
+static const EcRing tess_ring_nibbles[4] = {{1,16},{2,16},{3,16},{4,16}};
+
 static int32_t encode_capo(const void *src, uint32_t n_elems, uint32_t cell_size,
                            uint32_t gguf_type, uint32_t capo_id, uint32_t capo_total,
                            uint32_t scale_w, uint32_t axis_id, uint32_t axis_position,
                            void *dst, uint32_t dst_cap,
-                           const ShellField *sf) {
+                           const ShellField *sf, int ring_mode) {
     uint8_t *p = (uint8_t *)dst;
+    const int ring = ring_mode && cell_size == 2u && !sf;
+    const uint32_t store_cell = ring ? TESS_RING_WAVE_CELL : cell_size;
 
     TESS_Header hdr;
     tess_header_init(&hdr, gguf_type, cell_size);
@@ -89,7 +100,7 @@ static int32_t encode_capo(const void *src, uint32_t n_elems, uint32_t cell_size
         eff_slots = n_elems;
         hdr.version = 2u;
     }
-    uint32_t cube_bytes = eff_slots * cell_size;
+    uint32_t cube_bytes = eff_slots * store_cell;
     uint32_t payload = TESS_HEADER_SIZE + TESS_FORMULA_SIZE + cube_bytes + TESS_CRC_SIZE;
     if (dst_cap < payload) return -1;
     hdr.x_slots = TESS_X_SLOTS; hdr.y_slots = TESS_Y_SLOTS; hdr.z_slots = TESS_Z_SLOTS;
@@ -108,6 +119,7 @@ static int32_t encode_capo(const void *src, uint32_t n_elems, uint32_t cell_size
         uint32_t D = sf->cfg.D;
         memcpy(fml._pad, &D, sizeof(D));
     }
+    if (ring) memcpy(fml._pad, "RING", 4); /* ring-waveform capo marker */
     memcpy(p, &fml, TESS_FORMULA_SIZE); p += TESS_FORMULA_SIZE;
 
     uint8_t *cube = p;
@@ -121,9 +133,18 @@ static int32_t encode_capo(const void *src, uint32_t n_elems, uint32_t cell_size
         } else {
             slot = tess_stride_scatter_in(i, eff_slots);
         }
-        uint32_t off = slot * cell_size;
-        if (off + cell_size <= cube_bytes)
+        uint32_t off = slot * store_cell;
+        if (ring) {
+            uint16_t code;
+            memcpy(&code, src_b + (uint64_t)i * 2u, 2);
+            uint32_t fld[4] = {code & 15u, (code >> 4) & 15u, (code >> 8) & 15u, (code >> 12) & 15u};
+            int32_t wave1[EC_L * 2];
+            ec_encode_chain(fld, tess_ring_nibbles, 4, 1, wave1);
+            if (off + TESS_RING_WAVE_CELL <= cube_bytes)
+                memcpy(cube + off, wave1, TESS_RING_WAVE_CELL);
+        } else if (off + cell_size <= cube_bytes) {
             memcpy(cube + off, src_b + (uint64_t)i * cell_size, cell_size);
+        }
     }
     p += cube_bytes;
 
@@ -147,6 +168,7 @@ int main(int argc, char **argv) {
     uint32_t axis_id = 0;       /* default: X axis */
     uint32_t axis_position = 0;  /* default: position 0 */
     uint32_t shell_D = 0;        /* 0 = stride-37 mode, >0 = shell mode */
+    int ring_mode = 0;           /* --ring: F16 tensors as epicycle-waveform capos */
 
     for (int a = 3; a < argc; a++) {
         if (strcmp(argv[a], "--scale") == 0 && a + 1 < argc) {
@@ -161,6 +183,8 @@ int main(int argc, char **argv) {
         } else if (strcmp(argv[a], "--shell") == 0 && a + 1 < argc) {
             shell_D = (uint32_t)atoi(argv[a + 1]);
             a++;
+        } else if (strcmp(argv[a], "--ring") == 0) {
+            ring_mode = 1;
         } else if (!filter) {
             filter = argv[a];
         }
@@ -238,7 +262,8 @@ int main(int argc, char **argv) {
         const uint8_t *tensor_data = gguf.base + gguf.data_offset + gguf.offsets[i];
 
         /* ── ONION path: f32/f16 stored raw contiguous (no scatter, no conversion) ── */
-        int is_onion = (dtype == 0 || dtype == 1);
+        const int ring_this = ring_mode && dtype == 1 && !sf_ptr;
+        int is_onion = (dtype == 0 || dtype == 1) && !ring_this;
         if (is_onion) {
             uint32_t n_elems = gguf.sizes[i] / (dtype == 0 ? 4 : 2);
             fprintf(stderr, "  [%3u] %-40s  ONION  dtype=%u  elems=%u  %u bytes\n",
@@ -293,7 +318,7 @@ int main(int argc, char **argv) {
             uint32_t chunk = n_blocks - off;
             if (chunk > TESS_TOTAL_SLOTS) chunk = TESS_TOTAL_SLOTS;
 
-            uint32_t cube_bytes = TESS_TOTAL_SLOTS * csz;
+            uint32_t cube_bytes = TESS_TOTAL_SLOTS * (ring_this ? TESS_RING_WAVE_CELL : csz);
             uint32_t total_sz = TESS_HEADER_SIZE + TESS_FORMULA_SIZE + cube_bytes + TESS_CRC_SIZE;
             if (total_sz > capo_buf_cap) {
                 capo_buf_cap = total_sz;
@@ -303,7 +328,7 @@ int main(int argc, char **argv) {
             int32_t enc_sz = encode_capo(tensor_data + (uint64_t)off * csz, chunk, csz,
                          dtype, c, n_capos, scale_w, axis_id, axis_position,
                          capo_buf, capo_buf_cap,
-                         sf_ptr);
+                         sf_ptr, ring_this);
             if (enc_sz <= 0) { fprintf(stderr, "    FAIL capo %u\n", c); continue; }
 
             if (n_entries >= entries_cap) {

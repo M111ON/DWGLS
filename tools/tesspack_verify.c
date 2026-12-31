@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include "gguf_reader.h"
 #include "geo_tess_container.h"
+#include "geo_epicycle_chain.h" /* --ring capos: "RING" marker in fml._pad */
 
 static uint32_t gguf_cell_size(uint32_t dtype) {
     static const uint32_t table[] = {
@@ -86,7 +87,30 @@ int main(int argc, char **argv) {
             }
 
             uint8_t *decoded = (uint8_t *)malloc((uint64_t)chunk * csz);
-            tess_capo_load_range(&cr, 0, chunk, decoded);
+            if (cr.fml && memcmp(cr.fml->_pad, "RING", 4) == 0) {
+                /* ring capo: cube cells are epicycle waveforms (64B/code);
+                 * gather by placement slot, peel nibble rings -> F16 codes */
+                static const EcRing nib[4] = {{1,16},{2,16},{3,16},{4,16}};
+                uint32_t eff = tess_capo_eff_slots(cr.hdr);
+                int32_t *waves = (int32_t *)malloc((uint64_t)chunk * EC_L * 2 * 4);
+                for (uint32_t i2 = 0; i2 < chunk; i2++) {
+                    uint32_t slot = tess_stride_scatter_in(i2, eff);
+                    memcpy(waves + (size_t)i2 * EC_L * 2,
+                           cr.cube_data + (uint64_t)slot * (EC_L * 2 * sizeof(int32_t)),
+                           EC_L * 2 * sizeof(int32_t));
+                }
+                uint32_t *vals = (uint32_t *)malloc((uint64_t)chunk * 4);
+                uint16_t *out16 = (uint16_t *)decoded;
+                for (int j = 0; j < 4; j++) {
+                    ec_decode_ring(waves, nib[j], chunk, vals, NULL);
+                    for (uint32_t i2 = 0; i2 < chunk; i2++)
+                        out16[i2] = (uint16_t)((j == 0) ? vals[i2]
+                                                       : out16[i2] | (uint16_t)(vals[i2] << (4 * j)));
+                }
+                free(waves); free(vals);
+            } else {
+                tess_capo_load_range(&cr, 0, chunk, decoded);
+            }
             tess_capo_close(&cr);
 
             const uint8_t *expected = tensor_data + (uint64_t)off * csz;
