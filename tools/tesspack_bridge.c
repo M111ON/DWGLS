@@ -753,6 +753,87 @@ int main(int argc, char **argv) {
         }
     }
 
+    /* TESS_GEARSHIFT=2: priority-ordered GearShift PREFETCH.
+     * GearLock-side priority = loader need order (token_embd/output first,
+     * then ascending blk layer; GearLock itself carries no priority fn —
+     * the order policy lives here, recorded on each GSEntry.priority).
+     * All pack (capo) tensors are streamed through GearShift into the tmap
+     * cache BEFORE init_from_user; the callback then re-streams cache->dst.
+     * Cost: one extra copy per tensor. Benefit today: the routing order is
+     * explicit + measurable; overlaps nothing yet (load is synchronous). */
+    {
+        const char *egs = getenv("TESS_GEARSHIFT");
+        if (egs && atoi(egs) == 2) {
+            g_gs_on = 1;
+            if (g_gs.n_entries == 0) gs_init(&g_gs);
+            double pt0 = now_ms();
+            int64_t nt = gguf_get_n_tensors(meta);
+            static int32_t order[4096];
+            int n_ord = 0;
+            for (int64_t i = 0; i < nt && n_ord < 4096; i++) {
+                const char *nm = gguf_get_tensor_name(meta, i);
+                if (!nm) continue;
+                float prio = 0.5f;
+                uint32_t layer = 0;
+                if (strcmp(nm, "token_embd.weight") == 0 || strcmp(nm, "output.weight") == 0) prio = 1.0f;
+                else if (strncmp(nm, "blk.", 4) == 0) { layer = (uint32_t)atoi(nm + 4); prio = 0.9f - layer * 0.001f; }
+                if (gs_register(&g_gs, nm, layer) == 0) {
+                    GSEntry *e = gs_find(&g_gs, nm);
+                    if (e) e->priority = prio;
+                    order[n_ord++] = (int32_t)i;
+                }
+            }
+            /* insertion sort by priority desc (n small at load) */
+            for (int a = 1; a < n_ord; a++) {
+                int32_t key = order[a];
+                const char *kn = gguf_get_tensor_name(meta, key);
+                float kp = gs_find(&g_gs, kn) ? gs_find(&g_gs, kn)->priority : 0.0f;
+                int b = a - 1;
+                while (b >= 0) {
+                    const char *bn = gguf_get_tensor_name(meta, order[b]);
+                    float bp = gs_find(&g_gs, bn) ? gs_find(&g_gs, bn)->priority : 0.0f;
+                    if (bp >= kp) break;
+                    order[b + 1] = order[b]; b--;
+                }
+                order[b + 1] = key;
+            }
+            int n_pref = 0, n_skip = 0;
+            printf("  [gearshift] PREFETCH order (first 8):");
+            for (int a = 0; a < n_ord && a < 8; a++)
+                printf(" %s", gguf_get_tensor_name(meta, order[a]));
+            printf("\n");
+            for (int a = 0; a < n_ord; a++) {
+                int64_t i = order[a];
+                const char *nm = gguf_get_tensor_name(meta, i);
+                enum ggml_type ty = (enum ggml_type)gguf_get_tensor_type(meta, i);
+                uint32_t csz = cell_size_of(ty);
+                if (!csz || tmap_find(&hook, nm)) { n_skip++; continue; }
+                const int64_t *ne = gguf_get_tensor_ne(meta, i);
+                uint64_t elems = 1;
+                for (int d = 0; d < 4; d++) if (ne[d] > 0) elems *= (uint64_t)ne[d];
+                uint64_t cells = elems / (uint64_t)ggml_blck_size(ty);
+                size_t need = (size_t)(cells * csz);
+                if (!need) { n_skip++; continue; }
+                uint8_t *tmp = (uint8_t *)malloc(need);
+                uint8_t *sink = (uint8_t *)malloc(need);
+                if (!tmp || !sink) { free(tmp); free(sink); n_skip++; continue; }
+                int rc = load_pack_tensor(&hook, nm, csz, cells, tmp);
+                if (rc <= 0) { free(tmp); free(sink); n_skip++; continue; } /* onion etc: direct path later */
+                GsDst *d = (GsDst *)malloc(sizeof(GsDst));
+                if (!d) { free(tmp); free(sink); n_skip++; continue; }
+                d->dst = sink; d->need = need;
+                gs_set_dest(&g_gs, nm, gs_dest_memcpy, d, NULL);
+                if (gs_stream_from(&g_gs, nm, tmp, need) != 0) { free(tmp); free(sink); free(d); n_skip++; continue; }
+                free(tmp);
+                tmap_add(&hook, nm, sink);
+                n_pref++;
+            }
+            printf("  [gearshift] PREFETCH done entries=%d prefetched=%d skipped=%d in %.1f ms\n",
+                   g_gs.n_entries, n_pref, n_skip, now_ms() - pt0);
+            fflush(stdout);
+        }
+    }
+
     double t0 = now_ms();
     struct llama_model_params mpB = llama_model_default_params();
     /* round157: TESS_NGPU / TESS_BUFT experiment knobs.
