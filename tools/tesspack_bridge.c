@@ -34,6 +34,7 @@
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <unistd.h>
+#include <pthread.h>
 #endif
 #include "llama.h"
 #include "ggml-backend.h"
@@ -43,6 +44,21 @@
 #include "../core/infra/geo_gpu_pipeline.h" /* DRamTile+GearLock+JetBridge orchestrator (TESS_PIPELINE) */
 #include "../core/infra/gear_shift.h" /* Gear2 routing layer: DRamTile=storage, GearShift=routing (TESS_GEARSHIFT) */
 
+/* ── sync shim (TESS_GEARSHIFT=3 overlap producer thread) ── */
+#ifdef _WIN32
+#define PF_MUTEX CRITICAL_SECTION
+static void pf_mutex_init(PF_MUTEX *m) { InitializeCriticalSection(m); }
+static void pf_mutex_lock(PF_MUTEX *m) { EnterCriticalSection(m); }
+static void pf_mutex_unlock(PF_MUTEX *m) { LeaveCriticalSection(m); }
+static void pf_sleep_ms(int ms) { Sleep((DWORD)ms); }
+#else
+#define PF_MUTEX pthread_mutex_t
+static void pf_mutex_init(PF_MUTEX *m) { pthread_mutex_init(m, NULL); }
+static void pf_mutex_lock(PF_MUTEX *m) { pthread_mutex_lock(m); }
+static void pf_mutex_unlock(PF_MUTEX *m) { pthread_mutex_unlock(m); }
+static void pf_sleep_ms(int ms) { usleep((useconds_t)ms * 1000); }
+#endif
+
 /* ── tensor data map for weight-tying ── */
 #define TMAP_SIZE 512
 typedef struct { const char *name; void *data; } TensorMapEntry;
@@ -51,6 +67,7 @@ typedef struct {
     uint32_t n_pack, n_zero, errors;
     uint64_t b_pack;
     double   ms_pack;
+    PF_MUTEX tmap_lock; /* guards tmap[]: producer thread (mode3) + loader callback */
     TensorMapEntry tmap[TMAP_SIZE];
     uint32_t tmap_n;
     /* GGUF fallback: mmap the original GGUF so non-pack tensors get real data */
@@ -59,14 +76,22 @@ typedef struct {
     struct gguf_context *gguf_meta;
 } TensorHook;
 
-static void tmap_add(TensorHook *h, const char *name, void *data) {
-    if (h->tmap_n >= TMAP_SIZE) return;
-    h->tmap[h->tmap_n++] = (TensorMapEntry){ name, data };
-}
-static void *tmap_find(TensorHook *h, const char *name) {
+static void *tmap_find_locked(TensorHook *h, const char *name) {
     for (uint32_t i = 0; i < h->tmap_n; i++)
         if (strcmp(h->tmap[i].name, name) == 0) return h->tmap[i].data;
     return NULL;
+}
+static void tmap_add(TensorHook *h, const char *name, void *data) {
+    pf_mutex_lock(&h->tmap_lock);
+    if (h->tmap_n < TMAP_SIZE)
+        h->tmap[h->tmap_n++] = (TensorMapEntry){ name, data };
+    pf_mutex_unlock(&h->tmap_lock);
+}
+static void *tmap_find(TensorHook *h, const char *name) {
+    pf_mutex_lock(&h->tmap_lock);
+    void *r = tmap_find_locked(h, name);
+    pf_mutex_unlock(&h->tmap_lock);
+    return r;
 }
 
 static uint32_t cell_size_of(enum ggml_type type) {
@@ -162,6 +187,49 @@ static int load_pack_tensor(TensorHook *h, const char *name, uint32_t cell_size,
 static GearShiftStore g_gs;
 static int g_gs_on = -1; /* -1 unknown, 0 off, 1 on (from env, once) */
 static uint32_t g_gs_routed = 0, g_gs_failed = 0;
+/* mode3 overlap locks: g_gs_mu serializes GearShift entry ops between the
+ * producer thread and the loader callback; g_pf_mu guards the per-tensor
+ * producer state table below. Init once before any thread starts. */
+static PF_MUTEX g_gs_mu, g_pf_mu;
+static int g_sync_init = 0;
+static void bridge_sync_init(void) {
+    if (g_sync_init) return;
+    pf_mutex_init(&g_gs_mu);
+    pf_mutex_init(&g_pf_mu);
+    g_sync_init = 1;
+}
+
+/* ── mode3 overlap producer gate ──
+ * Producer (priority order) claims a tensor PF_LOADING, loads+streams it into
+ * the tmap cache, then marks PF_READY. The loader callback: on PF_LOADING it
+ * waits (producer is on exactly this tensor); on PF_PENDING it claims
+ * PF_DIRECT and loads itself (true overlap, no stall); PF_READY/PF_FAILED/
+ * PF_DIRECT fall through to the normal cache/direct paths. Claim transitions
+ * happen only under g_pf_mu, so producer and callback can never load the
+ * same tensor twice. */
+enum { PF_PENDING = 0, PF_LOADING = 1, PF_READY = 2, PF_DIRECT = 3, PF_FAILED = 4 };
+static const char **g_pf_names;
+static uint8_t *g_pf_state;
+static int g_pf_n = 0;
+static int g_pf_active = 0;
+static int pf_lookup_locked(const char *name) {
+    for (int i = 0; i < g_pf_n; i++)
+        if (strcmp(g_pf_names[i], name) == 0) return i;
+    return -1;
+}
+static void pf_wait_or_claim(const char *name) {
+    if (!g_pf_active) return;
+    for (;;) {
+        pf_mutex_lock(&g_pf_mu);
+        int idx = pf_lookup_locked(name);
+        if (idx < 0) { pf_mutex_unlock(&g_pf_mu); return; }
+        uint8_t st = g_pf_state[idx];
+        if (st == PF_PENDING) { g_pf_state[idx] = PF_DIRECT; pf_mutex_unlock(&g_pf_mu); return; }
+        pf_mutex_unlock(&g_pf_mu);
+        if (st == PF_LOADING) { pf_sleep_ms(1); continue; }
+        return; /* READY / DIRECT(own claim) / FAILED: proceed */
+    }
+}
 typedef struct { uint8_t *dst; size_t need; } GsDst;
 static int gs_dest_memcpy(const void *src, size_t sz, void *dst_ctx, void *user_data) {
     GsDst *d = (GsDst *)dst_ctx;
@@ -175,9 +243,10 @@ static int gs_try_route(TensorHook *h, const char *name, uint8_t *dst, size_t ne
     if (g_gs_on < 0) {
         const char *e = getenv("TESS_GEARSHIFT");
         g_gs_on = (e && atoi(e) > 0) ? 1 : 0;
-        if (g_gs_on) gs_init(&g_gs);
+        if (g_gs_on) { bridge_sync_init(); gs_init(&g_gs); }
     }
     if (!g_gs_on) return 0;
+    pf_wait_or_claim(name); /* mode3: wait only if producer is on this tensor */
     uint8_t *buf = (uint8_t *)tmap_find(h, name);
     if (!buf) {
         buf = (uint8_t *)malloc(need ? need : 1);
@@ -186,22 +255,134 @@ static int gs_try_route(TensorHook *h, const char *name, uint8_t *dst, size_t ne
         if (rc <= 0) { free(buf); g_gs_failed++; return 0; }
         tmap_add(h, name, buf);
     }
+    bridge_sync_init();
+    pf_mutex_lock(&g_gs_mu); /* vs producer thread (mode3): entry ops atomic */
     GSEntry *ex = gs_find(&g_gs, name);
     if (!ex) {
         uint32_t layer = 0;
         if (strncmp(name, "blk.", 4) == 0) layer = (uint32_t)atoi(name + 4);
-        if (gs_register(&g_gs, name, layer) != 0) { g_gs_failed++; return 0; }
+        if (gs_register(&g_gs, name, layer) != 0) { g_gs_failed++; pf_mutex_unlock(&g_gs_mu); return 0; }
         ex = gs_find(&g_gs, name);
     }
-    if (ex->state == GS_DONE) gs_reset_done(&g_gs); /* re-stream into this dst */
+    if (ex && ex->state == GS_DONE) gs_reset_done(&g_gs); /* re-stream into this dst */
     GsDst *d = (GsDst *)malloc(sizeof(GsDst));
-    if (!d) { g_gs_failed++; return 0; }
+    if (!d) { g_gs_failed++; pf_mutex_unlock(&g_gs_mu); return 0; }
     d->dst = dst; d->need = need;
-    if (gs_set_dest(&g_gs, name, gs_dest_memcpy, d, NULL) != 0) { free(d); g_gs_failed++; return 0; }
-    if (gs_stream_from(&g_gs, name, buf, need) != 0) { g_gs_failed++; return 0; }
+    if (gs_set_dest(&g_gs, name, gs_dest_memcpy, d, NULL) != 0) { free(d); g_gs_failed++; pf_mutex_unlock(&g_gs_mu); return 0; }
+    if (gs_stream_from(&g_gs, name, buf, need) != 0) { g_gs_failed++; pf_mutex_unlock(&g_gs_mu); return 0; }
     g_gs_routed++;
+    pf_mutex_unlock(&g_gs_mu);
     return 1;
 }
+
+/* ── Priority prefetch loop (mode2 sync / mode3 overlap producer) ──
+ * Streams every capo tensor through GearShift into the tmap cache in the
+ * caller's priority order. overlap=1 adds the PF gate: claim PF_LOADING
+ * under g_pf_mu (skipping tensors the callback claimed PF_DIRECT or that are
+ * already cached), mark PF_READY on success / PF_FAILED on skip-or-fail so a
+ * waiting callback wakes and falls back to its own direct load. */
+typedef struct {
+    TensorHook *hook;
+    struct gguf_context *meta;
+    const int32_t *order;
+    int n_ord;
+    int overlap;
+    int n_pref, n_skip;
+    void *thread_handle; /* HANDLE on Win32, pthread_t* elsewhere (mode3) */
+} PfCtx;
+static void pf_run(PfCtx *ctx) {
+    TensorHook *hook = ctx->hook;
+    struct gguf_context *meta = ctx->meta;
+    for (int a = 0; a < ctx->n_ord; a++) {
+        int64_t i = ctx->order[a];
+        const char *nm = gguf_get_tensor_name(meta, i);
+        if (!nm) { ctx->n_skip++; continue; }
+        enum ggml_type ty = (enum ggml_type)gguf_get_tensor_type(meta, i);
+        uint32_t csz = cell_size_of(ty);
+        if (ctx->overlap) {
+            pf_mutex_lock(&g_pf_mu);
+            if (g_pf_state[a] == PF_DIRECT) { pf_mutex_unlock(&g_pf_mu); ctx->n_skip++; continue; }
+            pf_mutex_lock(&hook->tmap_lock);
+            void *ex = tmap_find_locked(hook, nm);
+            if (ex) g_pf_state[a] = PF_READY;
+            else g_pf_state[a] = PF_LOADING;
+            pf_mutex_unlock(&hook->tmap_lock);
+            pf_mutex_unlock(&g_pf_mu);
+            if (ex) { ctx->n_skip++; continue; }
+        } else if (!csz || tmap_find(hook, nm)) { ctx->n_skip++; continue; }
+        const int64_t *ne = gguf_get_tensor_ne(meta, i);
+        uint64_t elems = 1;
+        for (int d = 0; d < 4; d++) if (ne[d] > 0) elems *= (uint64_t)ne[d];
+        uint64_t cells = elems / (uint64_t)ggml_blck_size(ty);
+        size_t need = (size_t)(cells * csz);
+        uint8_t *tmp = NULL, *sink = NULL;
+        GsDst *dst2 = NULL;
+        int ok = 0;
+        if (need && csz) {
+            tmp = (uint8_t *)malloc(need);
+            sink = (uint8_t *)malloc(need);
+            if (tmp && sink) {
+                int rc = load_pack_tensor(hook, nm, csz, cells, tmp);
+                if (rc > 0) {
+                    dst2 = (GsDst *)malloc(sizeof(GsDst));
+                    if (dst2) {
+                        dst2->dst = sink; dst2->need = need;
+                        bridge_sync_init();
+                        pf_mutex_lock(&g_gs_mu);
+                        gs_set_dest(&g_gs, nm, gs_dest_memcpy, dst2, NULL);
+                        int src = gs_stream_from(&g_gs, nm, tmp, need);
+                        pf_mutex_unlock(&g_gs_mu);
+                        ok = (src == 0);
+                    }
+                }
+            }
+        }
+        free(tmp);
+        if (!ok) { /* onion etc: direct path later (callback) */
+            free(sink); free(dst2);
+            if (ctx->overlap) {
+                pf_mutex_lock(&g_pf_mu);
+                if (g_pf_state[a] == PF_LOADING) g_pf_state[a] = PF_FAILED;
+                pf_mutex_unlock(&g_pf_mu);
+            }
+            ctx->n_skip++;
+            continue;
+        }
+        if (ctx->overlap) {
+            pf_mutex_lock(&g_pf_mu);
+            tmap_add(hook, nm, sink); /* locks tmap_lock (order pf->tmap) */
+            g_pf_state[a] = PF_READY;
+            pf_mutex_unlock(&g_pf_mu);
+        } else {
+            tmap_add(hook, nm, sink);
+        }
+        ctx->n_pref++;
+    }
+}
+#ifdef _WIN32
+static DWORD WINAPI pf_thread_proc(LPVOID p) { pf_run((PfCtx *)p); return 0; }
+static void *pf_thread_start(PfCtx *ctx) {
+    return (void *)CreateThread(NULL, 0, pf_thread_proc, ctx, 0, NULL);
+}
+static void pf_thread_join(void *handle) {
+    if (!handle) return;
+    WaitForSingleObject((HANDLE)handle, INFINITE);
+    CloseHandle((HANDLE)handle);
+}
+#else
+static void *pf_thread_proc(void *p) { pf_run((PfCtx *)p); return NULL; }
+static void *pf_thread_start(PfCtx *ctx) {
+    pthread_t *t = (pthread_t *)malloc(sizeof(pthread_t));
+    if (!t) return NULL;
+    if (pthread_create(t, NULL, pf_thread_proc, ctx) != 0) { free(t); return NULL; }
+    return t;
+}
+static void pf_thread_join(void *handle) {
+    if (!handle) return;
+    pthread_join(*(pthread_t *)handle, NULL);
+    free(handle);
+}
+#endif
 
 /* llama callback: fill tensor data from .tesspack. */
 static void provide_tensor_impl(struct ggml_tensor *t, void *ud, uint8_t *dst_override) {
@@ -690,6 +871,7 @@ int main(int argc, char **argv) {
     }
 
     TensorHook hook; memset(&hook, 0, sizeof(hook));
+    pf_mutex_init(&hook.tmap_lock);
     hook.pi = &pi;
     hook.gguf_meta = meta;
 
@@ -753,20 +935,27 @@ int main(int argc, char **argv) {
         }
     }
 
-    /* TESS_GEARSHIFT=2: priority-ordered GearShift PREFETCH.
+    /* TESS_GEARSHIFT=2: priority-ordered GearShift PREFETCH (synchronous).
+     * TESS_GEARSHIFT=3: same order, but pf_run runs on a producer thread
+     * WHILE init_from_user consumes via the callback (PF gate in
+     * gs_try_route): callback waits only on the tensor the producer is
+     * currently loading, claims PF_DIRECT for tensors still pending.
      * GearLock-side priority = loader need order (token_embd/output first,
-     * then ascending blk layer; GearLock itself carries no priority fn —
-     * the order policy lives here, recorded on each GSEntry.priority).
-     * All pack (capo) tensors are streamed through GearShift into the tmap
-     * cache BEFORE init_from_user; the callback then re-streams cache->dst.
-     * Cost: one extra copy per tensor. Benefit today: the routing order is
-     * explicit + measurable; overlaps nothing yet (load is synchronous). */
+     * then ascending blk layer; recorded on each GSEntry.priority).
+     * Cost: one extra copy per tensor (unchanged). */
+    static PfCtx pf_ctx;
+    static void *pf_handle = NULL;
+    double pf_t0 = 0;
+    int pf_mode = 0;
     {
         const char *egs = getenv("TESS_GEARSHIFT");
-        if (egs && atoi(egs) == 2) {
+        int gsmode = egs ? atoi(egs) : 0;
+        if (gsmode == 2 || gsmode == 3) {
+            pf_mode = gsmode;
+            bridge_sync_init();
             g_gs_on = 1;
             if (g_gs.n_entries == 0) gs_init(&g_gs);
-            double pt0 = now_ms();
+            pf_t0 = now_ms();
             int64_t nt = gguf_get_n_tensors(meta);
             static int32_t order[4096];
             int n_ord = 0;
@@ -797,39 +986,39 @@ int main(int argc, char **argv) {
                 }
                 order[b + 1] = key;
             }
-            int n_pref = 0, n_skip = 0;
             printf("  [gearshift] PREFETCH order (first 8):");
             for (int a = 0; a < n_ord && a < 8; a++)
                 printf(" %s", gguf_get_tensor_name(meta, order[a]));
             printf("\n");
-            for (int a = 0; a < n_ord; a++) {
-                int64_t i = order[a];
-                const char *nm = gguf_get_tensor_name(meta, i);
-                enum ggml_type ty = (enum ggml_type)gguf_get_tensor_type(meta, i);
-                uint32_t csz = cell_size_of(ty);
-                if (!csz || tmap_find(&hook, nm)) { n_skip++; continue; }
-                const int64_t *ne = gguf_get_tensor_ne(meta, i);
-                uint64_t elems = 1;
-                for (int d = 0; d < 4; d++) if (ne[d] > 0) elems *= (uint64_t)ne[d];
-                uint64_t cells = elems / (uint64_t)ggml_blck_size(ty);
-                size_t need = (size_t)(cells * csz);
-                if (!need) { n_skip++; continue; }
-                uint8_t *tmp = (uint8_t *)malloc(need);
-                uint8_t *sink = (uint8_t *)malloc(need);
-                if (!tmp || !sink) { free(tmp); free(sink); n_skip++; continue; }
-                int rc = load_pack_tensor(&hook, nm, csz, cells, tmp);
-                if (rc <= 0) { free(tmp); free(sink); n_skip++; continue; } /* onion etc: direct path later */
-                GsDst *d = (GsDst *)malloc(sizeof(GsDst));
-                if (!d) { free(tmp); free(sink); n_skip++; continue; }
-                d->dst = sink; d->need = need;
-                gs_set_dest(&g_gs, nm, gs_dest_memcpy, d, NULL);
-                if (gs_stream_from(&g_gs, nm, tmp, need) != 0) { free(tmp); free(sink); free(d); n_skip++; continue; }
-                free(tmp);
-                tmap_add(&hook, nm, sink);
-                n_pref++;
+            memset(&pf_ctx, 0, sizeof(pf_ctx));
+            pf_ctx.hook = &hook;
+            pf_ctx.meta = meta;
+            pf_ctx.order = order;
+            pf_ctx.n_ord = n_ord;
+            pf_ctx.overlap = (gsmode == 3);
+            if (gsmode == 3) {
+                g_pf_names = (const char **)malloc(sizeof(char *) * (n_ord ? n_ord : 1));
+                g_pf_state = (uint8_t *)calloc(n_ord ? n_ord : 1, 1);
+                for (int a = 0; a < n_ord; a++)
+                    g_pf_names[a] = gguf_get_tensor_name(meta, order[a]);
+                g_pf_n = n_ord;
+                g_pf_active = 1;
+                pf_handle = pf_thread_start(&pf_ctx);
+                if (pf_handle) {
+                    printf("  [gearshift] PREFETCH OVERLAP started (producer thread, mode3)\n");
+                } else {
+                    printf("  [gearshift] PREFETCH OVERLAP thread FAILED - running sync\n");
+                    g_pf_active = 0;
+                    pf_ctx.overlap = 0;
+                    pf_run(&pf_ctx);
+                }
+            } else {
+                pf_run(&pf_ctx);
             }
-            printf("  [gearshift] PREFETCH done entries=%d prefetched=%d skipped=%d in %.1f ms\n",
-                   g_gs.n_entries, n_pref, n_skip, now_ms() - pt0);
+            if (gsmode == 2 || !pf_handle) {
+                printf("  [gearshift] PREFETCH done entries=%d prefetched=%d skipped=%d in %.1f ms\n",
+                       g_gs.n_entries, pf_ctx.n_pref, pf_ctx.n_skip, now_ms() - pf_t0);
+            }
             fflush(stdout);
         }
     }
@@ -862,6 +1051,14 @@ int main(int argc, char **argv) {
 
     struct llama_model *mB = llama_model_init_from_user(meta, provide_tensor,
                                                         &hook, mpB);
+    if (pf_handle) { /* mode3: producer may still be filling the tail cache */
+        pf_thread_join(pf_handle);
+        pf_handle = NULL;
+        g_pf_active = 0;
+        printf("  [gearshift] PREFETCH OVERLAP done entries=%d prefetched=%d skipped=%d producer %.1f ms\n",
+               g_gs.n_entries, pf_ctx.n_pref, pf_ctx.n_skip, now_ms() - pf_t0);
+        fflush(stdout);
+    }
     if (!mB) {
         printf("FAIL: phase B model init (pack=%u zero=%u errors=%u)\n",
                hook.n_pack, hook.n_zero, hook.errors);
