@@ -125,6 +125,16 @@ static inline uint32_t frame_ptr_tower_next(uint32_t slot)
 }
 #endif
 
+/* ── Pointer time: temporal ring (opt-in, owner 2026-12-31) ────────────────
+ * The time system belongs to the pointer: position = time on the 720 walk
+ * (head advances, chunks snap to path, gaps counted). Implementation lives
+ * in the hbv_bundle (geo_temporal_ring.h + geo_temporal_lut.h tables);
+ * included ONLY under FRAME_USE_TEMPORAL_RING so existing includers are
+ * untouched (no tables, no symbols) until a caller opts in. */
+#ifdef FRAME_USE_TEMPORAL_RING
+#include "../collection/geopixel/hbv_bundle/core/core/geo_temporal_ring.h"
+#endif
+
 /* ── Pointer lens: breathing scale lives with the pointer (2026-12-31) ─────
  * RULE vs LAW: the lens RATIO is a rule (runtime value, fan24 turns it,
  * caller may set any ratio); ring-24 CRT tooth decode is law (bijection).
