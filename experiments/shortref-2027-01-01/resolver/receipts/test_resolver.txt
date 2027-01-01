@@ -1,0 +1,19 @@
+  PASS resolver binary built at build/box_resolver.exe
+  PASS contract fixtures present
+  PASS real pack present: D:\DWGLS-native-fs\build\tiny_diff.tesspack
+== synthetic store ==
+  PASS hit box resolves + CRC ok
+  PASS multi hit (raw+wavelet bytes) CRC ok
+  PASS ledger + timing lines present
+  PASS empty box -> EMPTY
+  PASS unknown ref -> NOT_FOUND
+  PASS out-of-range -> RANGE
+== corrupted store ==
+  PASS one flipped store byte -> CRC_MISMATCH + nonzero exit
+== real .tesspack slice ==
+  PASS real registry generated: registry=2184B descriptor=164B payload=867232B control/pack=2348/1033561 ratio=0.002272
+  PASS all 22 real capos resolve from pack + CRC ok (ok=22)
+  LEDGER descriptor=164 registry=2184 payload_touched=867232
+  TIMING resolve_only_us_per_box=1.260 resolve_read_crc_us_per_box=1164.795 loops=5 sink=55136160000
+
+PASS: 12 checks, 0 failures
