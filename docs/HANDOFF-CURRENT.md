@@ -3,12 +3,64 @@
 > Fixed entry point for any session / any platform. Overwrite at the end of each session.
 > Do NOT search the repo to find state — this file IS the state. Read only the links you need.
 
-updated: 2026-12-30  ·  repo: I:\DWGLS-native-fs  ·  branch: feat/geo-native-fs  ·  HEAD: 008e340 (+ session commits, pushed)
+updated: 2027-01-02  ·  repo: D:\DWGLS-native-fs (this box; older notes may say I:)  ·  branch: feat/geo-native-fs  ·  HEAD: 0bbe8fc (SHORTREF experiment uncommitted, review findings open)
 <!-- claims:start -->
 ## Session claims (parallel agents) — a claim only blocks its own task
 | agent | claimed (UTC) | ttl h | task |
 |---|---|---|---|
+| opencode-qoFVBOL4 | 2027-01-01T17:24:46Z | 3 | commit SHORTREF + WP3 CPU resolver 2027-01-02 |
 <!-- claims:end -->
+
+## Session 2027-01-02b (SHORTREF review findings fixed: CRC-64 + validation gaps)
+
+**State in one line:** All 2027-01-02 review findings fixed and re-verified green (C 66/0, fixture mode 67/0, selector 26/0, Python oracle 70/0); still experiment-only, uncommitted.
+
+- **Checksum changed FNV-1a -> CRC-64/ECMA-182** with tess params (poly `0x42F0E1EBA9EA3693`, init/xorout all-ones, same as `tess_crc64` in `core/geo_tess_container.h:579`). Known-vector tests both sides: empty=0, `"123456789"`=`0x62EC59E3F1A4F00A` (CRC-64/WE catalogue). Fixtures regenerated (all trailers/content checksums changed).
+- `sref_resolve_descriptor_box` now rejects snapshot mismatch (`SREF_E_SNAPSHOT`); decode rejects nonzero header reserved (@56), nonzero record reserved (@80/@88), record source_id != header source_id; wavelet record with nonzero timeline_ref rejected; zero-box descriptor rejected at encode/decode. Python oracle mirrors all of these.
+- Fixed the two vacuous oracle mutation checks (now strip content_checksum like the valid comparisons; unmutated would now correctly compare equal).
+- Still open (unchanged scope): expected_len/expected_checksum verification belongs to WP3 resolver; real .tesspack/GPU proof not started. RDH/LCC/Y6 rejected as integrity checksums (address/signature/rank categories); xxHash deferred unless WP3 measurement demands it.
+
+## Session 2027-01-02 (independent review of SHORTREF experiment code)
+
+**State in one line:** Re-ran all suites green (C 56/0, selector 26/0, Python 66/0) but adversarial probes found 1 load-bearing bug + 4 validation gaps; receipts are reproducible yet overstate what is proven. No code fix applied in this review round.
+
+Findings (all reproduced by execution):
+1. **FNV-1a offset basis wrong (bug):** `1469598103934665603ULL` (19 digits) in `contract/shortref_contract.h:180` and identical wrong constant in `verify/oracle_contract.py:51`. Standard is `14695981039346656037` = `0xcbf29ce484222325`. Repo fnv("")=`0x14650fb0739d0383`, fnv("a")=`0x44bd8ad473cd9906` vs standard `0xaf63dc4c8601ec8c`. Both implementations share the wrong constant, so the "independent" oracle cannot catch it. Fix changes all registry trailers/content checksums/fixtures.
+2. **Snapshot not checked on resolve:** `sref_resolve_descriptor_box` checks registry_version + engine fingerprint but not `snapshot_id` (descriptor `0xDEAD` vs registry `0x20270101` resolved OK).
+3. **expected_len/expected_checksum never verified** in the C resolve path (99999/0xBAD accepted). WP3 resolver duty, but current "resolve" claim overstates.
+4. **Reserved bytes not validated:** record reserved u64s (offset 80/88) and registry header reserved u64 (@56) accept nonzero after reseal, in both C decode and Python oracle. Record `source_id` != header `source_id` also accepted both sides.
+5. **Two vacuous oracle checks:** `oracle_contract.py:364,369` compare full records incl. `content_checksum` against placeholder constants while fixtures carry real store FNVs — they pass even unmutated (proven by execution).
+6. Minor: zero-box descriptor encodes/decodes (selector rejects empty); wavelet record may carry nonzero `timeline_ref`; Python oracle lacks C's count/capacity/max-box bounds; `sref_selector_build_groups` trusts sorted input (safe via `prepare()`).
+
+Sound parts (verified by reading + rerun): LE wire helpers, exact-length framing, canonical sort + duplicate rejection, checksum-before-semantic order in decode, empty-record zero discipline, offset+length overflow check, selector canonicalize/group spans and descriptor-byte invariance across profiles.
+
+Next action (owner call): fix FNV constant + regenerate fixtures/receipts, add snapshot check, reserved-byte/source checks, repair vacuous oracle checks, add known-vector FNV test (empty/"a"). Then re-run all suites.
+
+## Session 2027-01-01 (SHORTREF WP1/WP2 contract slice + old L-Block recheck)
+
+**State in one line:** SHORTREF descriptor/registry contract and CPU factor selector are implemented as experiment-only slices with green C/Python receipts; real-pack/GPU resolver and Engine1/2 remain open. The 2026-12-30 L-Block depth2 item was already implemented in `6501c21` and was re-verified green.
+
+Done (uncommitted files under `experiments/shortref-2027-01-01/`; no production `core/`, `tools/`, or `Makefile` changes):
+- **WP1 contract/registry:** `contract/shortref_contract.h` + `contract/test_contract.c` + 13 fixture files including synthetic `box_store.bin`; C normal mode **56/0**, fixture-writer mode **57/0**. Wire: descriptor `76 + 4*n` bytes with exact-length framing; registry `64 + 96*n + 8` FNV-1a trailer; explicit `EMPTY` / `NOT_FOUND` / `RANGE` / `VERSION` / `ENGINE` / `CHECKSUM` / `REGISTRY` errors.
+- **WP2 selector:** `selector/selector.h` + tests **26/0**. Proposed D6 grouping: 2:3 block=6, 4:3 block=12; factor profile changes group spans only, canonical `box_ids` and encoded descriptor bytes are identical.
+- **WP4-contract partial:** `verify/oracle_contract.py` independent Python parser/expected table/store-byte/content-checksum/semantic-mutation checks **66/0**; report `verify/REPORT.md`.
+- Docs added: experiment `README.md`, `contract/contract.md`, folder READMEs. The top-level `docs/SHORTREF-DESIGN-2027-01-01.md` and `SHORTREF-WORK-PACKAGES-2027-01-01.md` were already untracked draft v0.3 and remain owner-review documents.
+- Old geometry lane rechecked: `experiments/lblock-snap-2026-12-30/ad_walk.py` PASS (16-cycle, 2 start ports); all 4 triangle/honeycomb Python probes ALL PASS (5 Python probes total including ad_walk); `build/test_hilbertT.exe` ALL PASS.
+
+Prior-art verdict: **new experiment** for `(short_ref, box_id)` registry/selector — grep found no existing implementation; `core/bub_hyper_request.h:32` `BubRequest` is geometric reconstruction, not a control-plane registry locator. Old factor ladder `12×6×8×6×6` is a doc concept, not selector code.
+
+Next actions:
+1. **WP0:** D1–D3 remain proposed defaults only; do not freeze a production ABI until owner/tech-lead decision.
+2. **WP3/WP4 real slice:** make a CPU file-backed resolver against the synthetic store, then point the independent oracle at a small real `.tesspack`; measure control bytes vs payload bytes and resolve latency (AC8). GPU/memory-view proof is separate G2 work.
+3. **WP6 Engine1:** spec+fixture for coarse ring count, dual-line normal/peak-taming pass, peak flags/attenuation, setting record; enforce standalone decode and `S1 <= 1.20× raw`. WP7 timeline follows.
+4. **WP9/WP5:** dispatcher policy and production wiring only after resolver/benchmarks and G2+E3; do not wire the experimental contract into bridge/server yet.
+5. Untracked side probe `experiments/gear-walk-2026-12-31/` has a measured negative naive-residual result (64 values: tooth table 231 B vs raw 64 B; best 16-value chunks 68 B vs 64 B; 65536 values 71,948 B vs 65,536 B). It has no README; either record it as prior art or fold it into Engine2 timeline research.
+
+Gotchas:
+- Taskboard `127.0.0.1:8390` was down; offline `tools/handoff.py` claim was used and released after the slice.
+- PowerShell `*>` can write UTF-16 receipts; current receipts were regenerated with UTF-8 text.
+- `docs/SHORTREF-*.md` say draft/awaiting approval; WP1/WP2 used the design doc's permission to draft proposed defaults inside `experiments/` only.
+- No commit was made; user has not said commit/push for this slice.
 
 ## Session 2026-12-30 (LCC trace · L-Block snap/AD · triangle-field spec)
 

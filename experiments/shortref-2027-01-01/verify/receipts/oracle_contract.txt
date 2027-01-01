@@ -1,0 +1,80 @@
+== CRC-64 known vectors (spec values) ==
+  PASS crc64 empty = 0
+  PASS crc64 catalogue check value for 123456789
+== independent registry oracle ==
+  PASS fixture exists: registry.srefreg
+  PASS registry version is 42
+  PASS registry snapshot id
+  PASS registry engine fingerprint
+  PASS registry source/capacity
+  PASS fixture exists: box_store.bin
+  PASS synthetic box store is 12416 bytes
+  PASS all 4 registry records match hand-written expected fields
+  PASS box 10 locator range is inside the store
+  PASS box 10 bytes match independent store pattern
+  PASS box 10 content_checksum matches its bytes
+  PASS box 12 locator range is inside the store
+  PASS box 12 bytes match independent store pattern
+  PASS box 12 content_checksum matches its bytes
+  PASS box 20 locator range is inside the store
+  PASS box 20 bytes match independent store pattern
+  PASS box 20 content_checksum matches its bytes
+  PASS registry wire size = 64 + 4*96 + 8 = 456
+  PASS fixture exists: registry_bad_checksum.srefreg
+  PASS corrupt registry checksum rejected
+  PASS fixture exists: registry_wrong_version.srefreg
+  PASS wrong-version registry is parseable but carries version 43
+== independent descriptor oracle ==
+  PASS fixture exists: hit.srefd
+  PASS hit descriptor versions
+  PASS hit engine fingerprint
+  PASS hit key = (1001, box 10)
+  PASS trace/diagnostic fields
+  PASS one-box descriptor is exactly 80 bytes
+  PASS fixture exists: multi_hit.srefd
+  PASS two-box descriptor is exactly 84 bytes
+  PASS fixture exists: miss_empty.srefd
+  PASS empty fixture targets box 11
+  PASS fixture exists: miss_unknown_ref.srefd
+  PASS unknown-ref fixture uses short_ref 9999
+  PASS fixture exists: out_of_range.srefd
+  PASS out-of-range fixture targets box 9999
+  PASS fixture exists: bad_contract_version.srefd
+  PASS bad_contract_version.srefd rejected with VERSION
+  PASS fixture exists: trailing_payload.srefd
+  PASS trailing_payload.srefd rejected with LENGTH
+  PASS fixture exists: wrong_registry_version.srefd
+  PASS wrong registry descriptor carries version 99
+  PASS fixture exists: wrong_engine.srefd
+  PASS wrong engine descriptor fingerprint differs
+== independent resolution matrix ==
+  PASS hit resolves to expected raw locator fields
+  PASS multi descriptor second box resolves to expected fields
+  PASS unwritten box returns EMPTY
+  PASS unknown short_ref returns NOT_FOUND
+  PASS out-of-range box returns RANGE
+  PASS hit descriptor snapshot matches registry snapshot
+  PASS version mismatch is visible before resolution
+  PASS engine mismatch is visible before resolution
+== independent mapping mutation (checksum recomputed) ==
+  PASS mutated locator parses after checksum recomputation
+  PASS independent expected table catches semantic mapping mutation
+  PASS resolver follows the mutated locator, proving the oracle is not the resolver
+  PASS mutated resolution differs from the independent source-of-truth record
+== independent semantic validation mutations ==
+  PASS reserved flag rejected after checksum recomputation
+  PASS nonzero empty-record locator rejected
+  PASS nonzero record reserved bytes rejected
+== size ledger (protocol only; no artifact payload in descriptor) ==
+  descriptor hit: 80 B; registry: 456 B; record: 96 B
+  PASS descriptor size formula
+  PASS fixture exists: hit.srefd
+  PASS fixture exists: multi_hit.srefd
+  PASS fixture exists: miss_empty.srefd
+  PASS fixture exists: miss_unknown_ref.srefd
+  PASS fixture exists: out_of_range.srefd
+  PASS fixture exists: wrong_registry_version.srefd
+  PASS fixture exists: wrong_engine.srefd
+  PASS all valid descriptors have exact framing with no trailing bytes
+
+PASS: 70 checks, 0 failures

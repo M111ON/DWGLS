@@ -1,0 +1,75 @@
+== CRC-64/ECMA-182 known vectors (spec values, not self-derived) ==
+  PASS crc64 empty = 0
+  PASS crc64 catalogue check value for 123456789
+  PASS crc64 single byte a
+== descriptor exact wire bytes ==
+  PASS descriptor encodes to 76-byte header + 2*4 box ids
+  PASS descriptor bytes match hand-derived little-endian wire layout
+  PASS descriptor decodes
+  PASS decoded version/count
+  PASS decoded short_ref
+  PASS decoded checksum
+  PASS box id 0 roundtrip
+  PASS box id 1 roundtrip
+== descriptor validation and no-trailing-payload ==
+  PASS fixture descriptor encoded
+  PASS good descriptor decodes
+  PASS target capacity/version/engine accepted
+  PASS bad magic rejected
+  PASS unsupported contract version rejected
+  PASS wrong header size rejected
+  PASS box count over limit rejected
+  PASS truncated descriptor rejected
+  PASS trailing payload bytes rejected (exact message framing)
+  PASS out-of-range box is structurally encodable...
+  PASS ...and rejected by capacity check
+  PASS duplicate box descriptor decodes structurally
+  PASS duplicate box ids detected
+  PASS zero-box descriptor rejected at encode
+  PASS wrong registry version descriptor decodes...
+  PASS ...and target check rejects version drift
+  PASS wrong engine descriptor decodes...
+  PASS ...and target check rejects engine fingerprint drift
+== canonical registry, lookup, misses, mutation ==
+  PASS reverse insertion registry canonicalized
+  PASS forward insertion registry canonicalized
+  PASS registry A encoded
+  PASS canonical bytes independent of insertion order
+  info: registry bytes for 4 records = 456 (header 64 + records 384 + crc 8)
+  PASS registry decodes and checksum verifies
+  PASS registry count/capacity
+  PASS registry version
+  PASS raw hit resolves
+  PASS raw locator offset/length
+  PASS raw locator type/capo
+  PASS unwritten box is explicit EMPTY
+  PASS unknown short_ref is NOT_FOUND
+  PASS unknown box is NOT_FOUND
+  PASS out-of-range box is RANGE
+  PASS wavelet setting box resolves
+  PASS wavelet locator carries setting_ref only
+  PASS timeline box resolves
+  PASS timeline locator carries setting+timeline refs
+  PASS multi-box descriptor decoded
+  PASS descriptor box 0 -> raw hit
+  PASS descriptor box 1 -> empty miss
+  PASS descriptor box 2 -> encoded hit
+  PASS snapshot-mismatched descriptor decodes structurally
+  PASS snapshot mismatch rejected at resolve
+  PASS one record mutation fails registry checksum
+  PASS reserved flag rejected even when registry CRC is valid
+  PASS stale locator bytes on an unwritten record rejected
+  PASS nonzero record reserved bytes rejected after reseal
+  PASS nonzero header reserved rejected after reseal
+  PASS record source_id != header source_id rejected after reseal
+  PASS duplicate registry initialized
+  PASS first duplicate key added
+  PASS second duplicate key added pre-canonicalize
+  PASS duplicate (short_ref,box_id) rejected
+  PASS bad encoding registry initialized
+  PASS invalid encoding rejected on add
+  PASS wavelet record with timeline_ref rejected on add
+  wrote fixtures to experiments/shortref-2027-01-01/contract/fixtures (store 12416 bytes, registry 456 bytes, hit descriptor 80 bytes)
+  PASS fixture files written
+
+PASS: 67 checks, 0 failures

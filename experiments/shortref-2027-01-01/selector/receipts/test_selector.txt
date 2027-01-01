@@ -1,0 +1,31 @@
+== canonicalization and request validation ==
+  PASS valid request canonicalized
+  PASS canonical count preserved
+  PASS ids sorted ascending
+  PASS empty request rejected
+  PASS box id at capacity is out of range
+  PASS duplicate box ids rejected
+  PASS count over fixed maximum rejected before scan
+  PASS zero capacity rejected
+== factor group spans ==
+  PASS 2:3 block size 6 gives 3 groups
+  PASS 2:3 group 0 = ids 0,1,5
+  PASS 2:3 group 1 = ids 6,11
+  PASS 2:3 group 2 = ids 12,13
+  PASS 4:3 block size 12 gives 2 groups
+  PASS 4:3 group 0 = ids 0,1,5,6,11
+  PASS 4:3 group 1 = ids 12,13
+  PASS 2:3 profile block = 6
+  PASS 4:3 profile block = 12
+  PASS unknown profile rejected
+== D6 factor equivalence: same canonical ids/descriptor bytes ==
+  PASS both profiles prepare
+  PASS same canonical box count
+  PASS same canonical box_id set/order under 2:3 and 4:3
+  PASS grouping differs while ids do not
+  PASS descriptor length is profile-independent
+  PASS descriptor bytes are identical for 2:3 and 4:3
+  PASS selector-produced descriptor decodes
+  PASS decoded selector descriptor carries 7 boxes
+
+PASS: 26 checks, 0 failures
