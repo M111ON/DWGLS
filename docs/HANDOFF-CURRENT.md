@@ -11,6 +11,14 @@ updated: 2027-01-02  ·  repo: D:\DWGLS-native-fs (this box; older notes may say
 | opencode-qoFVBOL4 | 2027-01-01T17:24:46Z | 3 | commit SHORTREF + WP3 CPU resolver 2027-01-02 |
 <!-- claims:end -->
 
+## Session 2027-01-02c (SHORTREF committed + WP3 CPU resolver real slice)
+
+**State in one line:** SHORTREF WP1/WP2/WP3 committed (`0204551`, `05677a4`, not pushed); WP3 CPU resolver proven on a real .tesspack. Engine1 (WP6), GPU resolver, and production wiring remain open.
+
+- WP3 `resolver/box_resolver.c`: seek-reads only located ranges, CRC-verifies each vs locator; statuses hit/EMPTY/NOT_FOUND/RANGE/CRC_MISMATCH all tested (12/12).
+- Real slice: `make_real_registry.py` builds a registry pointing into `build/tiny_diff.tesspack` capos directly (no copy). 22 capos resolve + CRC ok; control bytes 2,348 / pack 1,033,561 = **0.227%**; resolve-only ~0.94–1.26 µs/box; resolve+read+bitwise-CRC ~1.2 ms/box (table CRC is a later optimization only if cold path demands).
+- Next: WP6 Engine1 spec+fixture (coarse ring count, dual-line normal/peak-taming, `S1 <= 1.20x raw` gate) — needs design decision, not yet implemented. GPU/memory-view resolver is separate later work.
+
 ## Session 2027-01-02b (SHORTREF review findings fixed: CRC-64 + validation gaps)
 
 **State in one line:** All 2027-01-02 review findings fixed and re-verified green (C 66/0, fixture mode 67/0, selector 26/0, Python oracle 70/0); still experiment-only, uncommitted.

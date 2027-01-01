@@ -14,7 +14,7 @@
 | WP1 contract/registry | **done for experimental slice** | C header + 54 test checks (+1 fixture-write check) + 12 fixtures + synthetic store |
 | WP2 selector/factor grouping | **done for experimental slice** | C selector + 26 checks; descriptor bytes เหมือนกันทุก profile |
 | WP4 contract oracle | **partial done** | Python independent parser + 70 checks; ยังไม่ตรวจ pack/GGUF จริง |
-| WP3 GPU/real resolver | not started | ต้องใช้ real `.tesspack` และ memory-view/GPU path |
+| WP3 CPU file-backed resolver | **done for experimental slice** | `resolver/` 12 checks; real `tiny_diff.tesspack` 22 capos CRC ok, control 0.227%, resolve ~1 µs/box; GPU/memory-view path ยังไม่ทำ |
 | WP5 integration | blocked | รอ G2 + E3 และ owner approval |
 | WP6 Engine1 | not started | ต้องทำ two-pass epicycle/wavelet + size ledger |
 | WP7 Engine2 | not started | รอ WP6 representation |
