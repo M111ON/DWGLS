@@ -1,0 +1,12 @@
+DIAG A-corr mae_back_rend_norm=0.0878 mae_back_orig_norm=0.6593 corr=0.8449
+DIAG B-mae mae_back_rend_norm=0.0910 mae_back_orig_norm=0.5674 corr=0.8119
+GEN p0 orig rc=0 tailchars=107
+GEN p0 A-corr rc=0 tailchars=85
+GEN p0 B-mae rc=0 tailchars=89
+GEN p0 A-corr exact=False prefix=8 ratio=0.075
+GEN p0 B-mae exact=False prefix=0 ratio=0.000
+GEN p1 orig rc=0 tailchars=227
+GEN p1 A-corr rc=0 tailchars=277
+GEN p1 B-mae rc=0 tailchars=236
+GEN p1 A-corr exact=False prefix=66 ratio=0.291
+GEN p1 B-mae exact=False prefix=66 ratio=0.291

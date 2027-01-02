@@ -1,0 +1,10 @@
+blk.0.ffn_gate.weight R=1 >0:262144 >32:262144 >128:262144 >512:262144
+blk.0.ffn_gate.weight R=2 >0:262144 >32:262144 >128:262144 >512:262144
+blk.0.ffn_gate.weight R=3 >0:262144 >32:262144 >128:262144 >512:262144
+blk.0.ffn_gate.weight R=4 >0:262144 >32:262144 >128:262144 >512:262144
+blk.0.ffn_gate.weight R3 distinct=122331 dup_extra=139813 dup_groups=59341 bad=139813
+token_embd.weight R=1 >0:262144 >32:262144 >128:262144 >512:262144
+token_embd.weight R=2 >0:262144 >32:262144 >128:262144 >512:262144
+token_embd.weight R=3 >0:262144 >32:262144 >128:262144 >512:262144
+token_embd.weight R=4 >0:262144 >32:262144 >128:262144 >512:262144
+token_embd.weight R3 distinct=160884 dup_extra=101260 dup_groups=68667 bad=99935

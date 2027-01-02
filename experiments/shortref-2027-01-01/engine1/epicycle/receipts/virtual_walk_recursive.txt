@@ -1,0 +1,8 @@
+BASE PCA30 codes (L1) recall10=0.64 coarse_ms=0.5
+META30 float (span control) recall10=0.64 coarse_ms=0.2
+META30 codes-of-codes recall10=0.62 coarse_ms=0.2
+META15 codes-of-codes recall10=0.41 coarse_ms=0.2
+INT64-only (bin centers) recall10=0.65 coarse_ms=0.2
+DEC-only (residual codes) recall10=0.01 coarse_ms=0.2
+JOINT reconstructed recall10=0.66 coarse_ms=0.2
+AVG(int,dec) score recall10=0.27 coarse_ms=0.3

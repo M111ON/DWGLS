@@ -1,0 +1,8 @@
+blk.0.ffn_gate.weight R=1 alpha=0.009122 >0:262144 >32:262144 >128:262144 >512:211586 distinct=0 dup_extra=0 bad=0
+blk.0.ffn_gate.weight R=2 alpha=0.009119 >0:262144 >32:262144 >128:262144 >512:183051 distinct=4096 dup_extra=258048 bad=258048
+blk.0.ffn_gate.weight R=3 alpha=0.009116 >0:262144 >32:262144 >128:262144 >512:144926 distinct=122331 dup_extra=139813 bad=139813
+blk.0.ffn_gate.weight R=4 alpha=0.008888 >0:262144 >32:262144 >128:262144 >512:129073 distinct=177819 dup_extra=84325 bad=84325
+token_embd.weight R=1 alpha=0.037929 >0:262144 >32:262144 >128:262144 >512:262144 distinct=0 dup_extra=0 bad=0
+token_embd.weight R=2 alpha=0.037880 >0:262144 >32:262144 >128:262144 >512:262144 distinct=4096 dup_extra=258048 bad=256723
+token_embd.weight R=3 alpha=0.037918 >0:262144 >32:262144 >128:262144 >512:262144 distinct=160884 dup_extra=101260 bad=99935
+token_embd.weight R=4 alpha=0.037004 >0:262144 >32:262144 >128:262144 >512:262144 distinct=204349 dup_extra=57795 bad=56470

@@ -1,0 +1,22 @@
+SPLICE A-corr blk.0.ffn_down.weight Q6_K ne=14680064 MAE=0.005222 norm=0.4477 sec=15.6
+SPLICE A-corr blk.0.ffn_gate.weight Q4_K ne=14680064 MAE=0.007853 norm=0.6593 sec=9.5
+SPLICE A-corr blk.0.ffn_up.weight Q4_K ne=14680064 MAE=0.007773 norm=0.6586 sec=9.5
+SPLICE A-corr blk.0.shortconv.in_proj.weight Q4_K ne=12582912 MAE=0.005781 norm=0.6596 sec=8.1
+SPLICE A-corr blk.0.shortconv.out_proj.weight Q4_K ne=4194304 MAE=0.006397 norm=0.7309 sec=2.7
+SPLICE A-corr TOTAL MAEnorm=0.006670 (meanabs-weighted sum) n=60817408
+SPLICE B-mae blk.0.ffn_down.weight Q6_K ne=14680064 MAE=0.005765 norm=0.4942 sec=25.2
+SPLICE B-mae blk.0.ffn_gate.weight Q4_K ne=14680064 MAE=0.006759 norm=0.5674 sec=21.1
+SPLICE B-mae blk.0.ffn_up.weight Q4_K ne=14680064 MAE=0.006681 norm=0.5660 sec=21.1
+SPLICE B-mae blk.0.shortconv.in_proj.weight Q4_K ne=12582912 MAE=0.005723 norm=0.6530 sec=17.9
+SPLICE B-mae blk.0.shortconv.out_proj.weight Q4_K ne=4194304 MAE=0.006427 norm=0.7344 sec=6.0
+SPLICE B-mae TOTAL MAEnorm=0.006263 (meanabs-weighted sum) n=60817408
+GEN p0 orig rc=0 tailchars=106
+GEN p0 A-corr rc=0 tailchars=58
+GEN p0 B-mae rc=0 tailchars=58
+GEN p0 A-corr exact=False prefix=0 ratio=0.000
+GEN p0 B-mae exact=False prefix=0 ratio=0.000
+GEN p1 orig rc=0 tailchars=227
+GEN p1 A-corr rc=0 tailchars=58
+GEN p1 B-mae rc=0 tailchars=58
+GEN p1 A-corr exact=False prefix=1 ratio=0.004
+GEN p1 B-mae exact=False prefix=1 ratio=0.004

@@ -1,0 +1,3 @@
+L0-15code lod_ms=0.2 exact_ms=0.9 speedup=3.9x recall10=0.04 touchedB=223872 worldB=8257536
+L1-64 lod_ms=0.4 exact_ms=0.9 speedup=2.1x recall10=0.15 touchedB=223872 worldB=8257536
+L2-256 lod_ms=0.6 exact_ms=0.9 speedup=1.5x recall10=0.42 touchedB=223872 worldB=8257536

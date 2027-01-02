@@ -1,0 +1,36 @@
+SPLICE A-corr blk.0.ffn_down.weight Q6_K ne=14680064 MAE=0.005222 norm=0.4477 sec=15.8
+SPLICE A-corr blk.0.ffn_gate.weight Q4_K ne=14680064 MAE=0.007853 norm=0.6593 sec=9.4
+SPLICE A-corr blk.0.ffn_up.weight Q4_K ne=14680064 MAE=0.007773 norm=0.6586 sec=9.3
+SPLICE A-corr blk.0.shortconv.in_proj.weight Q4_K ne=12582912 MAE=0.005781 norm=0.6596 sec=7.9
+SPLICE A-corr blk.0.shortconv.out_proj.weight Q4_K ne=4194304 MAE=0.006397 norm=0.7309 sec=2.6
+SPLICE A-corr blk.1.ffn_down.weight Q6_K ne=14680064 MAE=0.005557 norm=0.4964 sec=15.3
+SPLICE A-corr blk.1.ffn_gate.weight Q4_K ne=14680064 MAE=0.007655 norm=0.6608 sec=9.2
+SPLICE A-corr blk.1.ffn_up.weight Q4_K ne=14680064 MAE=0.007455 norm=0.6611 sec=9.2
+SPLICE A-corr blk.1.shortconv.in_proj.weight Q4_K ne=12582912 MAE=0.008243 norm=0.6590 sec=7.9
+SPLICE A-corr blk.1.shortconv.out_proj.weight Q4_K ne=4194304 MAE=0.008234 norm=0.6757 sec=2.7
+SPLICE A-corr blk.2.attn_k.weight Q4_K ne=1048576 MAE=0.007343 norm=0.6599 sec=0.6
+SPLICE A-corr blk.2.attn_output.weight Q4_K ne=4194304 MAE=0.007289 norm=0.7027 sec=2.6
+SPLICE A-corr blk.2.attn_q.weight Q4_K ne=4194304 MAE=0.006912 norm=0.6609 sec=2.7
+SPLICE A-corr blk.2.attn_v.weight Q4_K ne=1048576 MAE=0.007538 norm=0.6595 sec=0.6
+SPLICE A-corr TOTAL MAEnorm=0.006982 (meanabs-weighted sum) n=132120576
+SPLICE B-mae blk.0.ffn_down.weight Q6_K ne=14680064 MAE=0.005765 norm=0.4942 sec=25.0
+SPLICE B-mae blk.0.ffn_gate.weight Q4_K ne=14680064 MAE=0.006759 norm=0.5674 sec=21.0
+SPLICE B-mae blk.0.ffn_up.weight Q4_K ne=14680064 MAE=0.006681 norm=0.5660 sec=20.8
+SPLICE B-mae blk.0.shortconv.in_proj.weight Q4_K ne=12582912 MAE=0.005723 norm=0.6530 sec=17.7
+SPLICE B-mae blk.0.shortconv.out_proj.weight Q4_K ne=4194304 MAE=0.006427 norm=0.7344 sec=5.9
+SPLICE B-mae blk.1.ffn_down.weight Q6_K ne=14680064 MAE=0.005591 norm=0.4994 sec=24.6
+SPLICE B-mae blk.1.ffn_gate.weight Q4_K ne=14680064 MAE=0.006626 norm=0.5720 sec=20.7
+SPLICE B-mae blk.1.ffn_up.weight Q4_K ne=14680064 MAE=0.006441 norm=0.5711 sec=20.7
+SPLICE B-mae blk.1.shortconv.in_proj.weight Q4_K ne=12582912 MAE=0.007226 norm=0.5776 sec=17.8
+SPLICE B-mae blk.1.shortconv.out_proj.weight Q4_K ne=4194304 MAE=0.007348 norm=0.6029 sec=5.9
+SPLICE B-mae blk.2.attn_k.weight Q4_K ne=1048576 MAE=0.006888 norm=0.6190 sec=1.4
+SPLICE B-mae blk.2.attn_output.weight Q4_K ne=4194304 MAE=0.006071 norm=0.5853 sec=5.9
+SPLICE B-mae blk.2.attn_q.weight Q4_K ne=4194304 MAE=0.006498 norm=0.6213 sec=6.0
+SPLICE B-mae blk.2.attn_v.weight Q4_K ne=1048576 MAE=0.006631 norm=0.5801 sec=1.5
+SPLICE B-mae TOTAL MAEnorm=0.006384 (meanabs-weighted sum) n=132120576
+GEN p0 A-corr exact=False prefix=0 ratio=0.000 origlen=731
+GEN p0 B-mae exact=False prefix=1 ratio=0.001 origlen=731
+GEN p1 A-corr exact=False prefix=1 ratio=0.002 origlen=513
+GEN p1 B-mae exact=False prefix=1 ratio=0.002 origlen=513
+GEN p2 A-corr exact=False prefix=0 ratio=0.000 origlen=875
+GEN p2 B-mae exact=False prefix=1 ratio=0.001 origlen=875

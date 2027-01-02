@@ -1,0 +1,2 @@
+spread30 exact15f=0.00 exact15b=0.00 exact30=0.00 pairf=0.00 rec_f=0.01 rec_b=0.00 rec_30=0.01 inner_ok=1.00
+var30 exact15f=0.00 exact15b=0.00 exact30=0.00 pairf=0.00 rec_f=0.02 rec_b=0.03 rec_30=0.03 inner_ok=1.00

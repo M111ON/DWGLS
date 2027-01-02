@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>Engine1/Engine2 pipeline (current)</title>
+<style>
+  body { background:#14171c; color:#e8ecf1; font-family:system-ui,sans-serif; margin:24px; }
+  h1 { font-size:20px; } h2 { font-size:15px; color:#9fb4c8; }
+  .small { color:#9aa7b4; font-size:13px; }
+  svg text { font-family:system-ui,sans-serif; }
+</style>
+</head>
+<body>
+<h1>ขั้นตอนปัจจุบัน: GGUF → Engine2 เก็บ → วาดกลับ</h1>
+<p class="small">ตัวเลขจากโมเดล Qwen2.5-0.5B Q8_0 ที่วัดจริง (receipts/ ในโฟลเดอร์นี้)</p>
+
+<svg width="1180" height="330" viewBox="0 0 1180 330">
+  <defs>
+    <marker id="arr" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto">
+      <path d="M0,0 L7,3 L0,6 Z" fill="#7dd3fc"/>
+    </marker>
+    <marker id="arrD" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto">
+      <path d="M0,0 L7,3 L0,6 Z" fill="#fbbf24"/>
+    </marker>
+  </defs>
+
+  <!-- encode row -->
+  <text x="10" y="22" fill="#7dd3fc" font-size="15">เข้าระบบ (encode)</text>
+  <g font-size="13" fill="#e8ecf1" text-anchor="middle">
+    <rect x="10" y="40" width="170" height="64" rx="10" fill="#1f2a37" stroke="#7dd3fc"/>
+    <text x="95" y="66">GGUF ตัวจริง</text>
+    <text x="95" y="86" fill="#9aa7b4" font-size="12">676 MB</text>
+
+    <rect x="210" y="40" width="170" height="64" rx="10" fill="#1f2a37" stroke="#7dd3fc"/>
+    <text x="295" y="66">Dequant</text>
+    <text x="295" y="86" fill="#9aa7b4" font-size="12">→ ค่า float จริง</text>
+
+    <rect x="410" y="40" width="200" height="64" rx="10" fill="#1f2a37" stroke="#7dd3fc"/>
+    <text x="510" y="66">หั่นก้อน 8 ค่า = 1 โค้ด</text>
+    <text x="510" y="86" fill="#9aa7b4" font-size="12">78.8M โค้ด · normalize ×16384</text>
+
+    <rect x="640" y="40" width="210" height="64" rx="10" fill="#1f2a37" stroke="#7dd3fc"/>
+    <text x="745" y="66">โปรเจ็กต์ลงเฟือง epicycle</text>
+    <text x="745" y="86" fill="#9aa7b4" font-size="12">DFT argmin · corr 0.74</text>
+
+    <rect x="880" y="40" width="220" height="64" rx="10" fill="#14532d" stroke="#4ade80"/>
+    <text x="990" y="66">Engine2 timeline (เก็บจริง)</text>
+    <text x="990" y="86" fill="#bbf7d0" font-size="12">18 bit/โค้ด → 177 MB (0.26×)</text>
+  </g>
+  <line x1="182" y1="72" x2="206" y2="72" stroke="#7dd3fc" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="382" y1="72" x2="406" y2="72" stroke="#7dd3fc" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="612" y1="72" x2="636" y2="72" stroke="#7dd3fc" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="852" y1="72" x2="876" y2="72" stroke="#7dd3fc" stroke-width="2" marker-end="url(#arr)"/>
+
+  <!-- down arrow -->
+  <line x1="990" y1="106" x2="990" y2="142" stroke="#fbbf24" stroke-width="2" marker-end="url(#arrD)"/>
+  <text x="1000" y="128" fill="#fbbf24" font-size="12">วาดกลับ (decode)</text>
+
+  <!-- decode row (right to left) -->
+  <g font-size="13" fill="#e8ecf1" text-anchor="middle">
+    <rect x="880" y="150" width="220" height="64" rx="10" fill="#1f2a37" stroke="#fbbf24"/>
+    <text x="990" y="176">อ่าน timeline + setting</text>
+    <text x="990" y="196" fill="#9aa7b4" font-size="12">reverse-walk กลับถึง 0 เป๊ะ</text>
+
+    <rect x="640" y="150" width="210" height="64" rx="10" fill="#1f2a37" stroke="#fbbf24"/>
+    <text x="745" y="176">วาด wavelet คืน (render)</text>
+    <text x="745" y="196" fill="#9aa7b4" font-size="12">8 samples × I/Q ต่อโค้ด</text>
+
+    <rect x="410" y="150" width="200" height="64" rx="10" fill="#3b2f10" stroke="#fbbf24"/>
+    <text x="510" y="176">คูณ gain α (ตัวแปรที่เพิ่ม)</text>
+    <text x="510" y="196" fill="#fde68a" font-size="12">MAE 16260 → 202</text>
+
+    <rect x="210" y="150" width="170" height="64" rx="10" fill="#1f2a37" stroke="#fbbf24"/>
+    <text x="295" y="176">Requantize</text>
+    <text x="295" y="196" fill="#9aa7b4" font-size="12">กลับเป็น Q8_0</text>
+
+    <rect x="10" y="150" width="170" height="64" rx="10" fill="#3b1d1d" stroke="#f87171"/>
+    <text x="95" y="176">GGUF เขียนกลับ</text>
+    <text x="95" y="196" fill="#fecaca" font-size="12">ยัง lossy · smoke test รออยู่</text>
+  </g>
+  <line x1="876" y1="182" x2="854" y2="182" stroke="#fbbf24" stroke-width="2" marker-end="url(#arrD)"/>
+  <line x1="636" y1="182" x2="614" y2="182" stroke="#fbbf24" stroke-width="2" marker-end="url(#arrD)"/>
+  <line x1="406" y1="182" x2="384" y2="182" stroke="#fbbf24" stroke-width="2" marker-end="url(#arrD)"/>
+  <line x1="206" y1="182" x2="184" y2="182" stroke="#fbbf24" stroke-width="2" marker-end="url(#arrD)"/>
+
+  <!-- line2 example strip -->
+  <text x="10" y="258" fill="#e8ecf1" font-size="14">เส้นที่ 2 (เฉพาะตอนเก็บแบบ waveform): ตบเฉพาะยอดที่เกิน 2.25× ค่าเฉลี่ยล่าสุด</text>
+  <g font-size="12" text-anchor="middle">
+    <rect x="10"  y="272" width="34" height="20" fill="#334155"/><text x="27"  y="286" fill="#e8ecf1">1</text>
+    <rect x="48"  y="272" width="34" height="20" fill="#334155"/><text x="65"  y="286" fill="#e8ecf1">2</text>
+    <rect x="86"  y="272" width="34" height="20" fill="#334155"/><text x="103" y="286" fill="#e8ecf1">1</text>
+    <rect x="124" y="272" width="34" height="20" fill="#334155"/><text x="141" y="286" fill="#e8ecf1">2</text>
+    <rect x="162" y="272" width="34" height="20" fill="#334155"/><text x="179" y="286" fill="#e8ecf1">1</text>
+    <rect x="200" y="272" width="34" height="20" fill="#334155"/><text x="217" y="286" fill="#e8ecf1">1</text>
+    <rect x="238" y="272" width="34" height="34" fill="#b45309"/><text x="255" y="294" fill="#fff">8 ⚡</text>
+    <rect x="276" y="272" width="34" height="20" fill="#334155"/><text x="293" y="286" fill="#e8ecf1">1</text>
+    <rect x="314" y="272" width="34" height="20" fill="#334155"/><text x="331" y="286" fill="#e8ecf1">2</text>
+    <rect x="352" y="272" width="34" height="34" fill="#b45309"/><text x="369" y="294" fill="#fff">-6 ⚡</text>
+    <rect x="390" y="272" width="34" height="20" fill="#334155"/><text x="407" y="286" fill="#e8ecf1">1</text>
+    <rect x="428" y="272" width="34" height="20" fill="#334155"/><text x="445" y="286" fill="#e8ecf1">2</text>
+    <rect x="466" y="272" width="34" height="20" fill="#334155"/><text x="483" y="286" fill="#e8ecf1">1</text>
+  </g>
+  <text x="520" y="288" fill="#9aa7b4" font-size="12">⚡ = trigger (ยอดอื่นผ่านตรงๆ ไม่เสียค่า flag)</text>
+  <text x="10" y="322" fill="#9aa7b4" font-size="12">Engine1 waveform เก็บตรงๆ แพง 21× / Engine2 เก็บโน้ต (พิกัดเฟือง) ถูก 0.26× — ตัวเลขทั้งหมดวัดจากโมเดลจริง</text>
+</svg>
+</body>
+</html>

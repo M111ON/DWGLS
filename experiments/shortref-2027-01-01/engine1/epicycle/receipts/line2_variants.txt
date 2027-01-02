@@ -1,0 +1,7 @@
+SAMPLES 4194304 STREAM_INT32_BYTES 16777216
+D none triggers=0 side=0 total=16777216 MAE=0.000 maxerr=0.0
+A batch-p90 (current) triggers=418367 side=524300 total=17301516 MAE=0.034 maxerr=1.0
+B causal-mult k=2.0 triggers=489234 side=1563911 total=18341127 MAE=0.891 maxerr=16.0
+B causal-mult k=2.25 triggers=313714 side=1190931 total=17968147 MAE=0.594 maxerr=16.0
+B causal-mult k=2.5 triggers=177015 side=900445 total=17677661 MAE=0.337 maxerr=16.0
+C causal-add k=2.25 triggers=313714 side=1151716 total=17928932 MAE=0.067 maxerr=8.0

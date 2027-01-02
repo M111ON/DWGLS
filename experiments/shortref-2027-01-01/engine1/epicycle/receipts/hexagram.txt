@@ -1,0 +1,5 @@
+BASE circle64 corr=0.7420 MAE=16251.2 global=215.5 perring=207.4
+M-GON24 ref corr=0.7415 MAE=16249.8 global=215.5 perring=207.4
+M-STAR3 ref (*3diam) corr=0.6181 MAE=13170.4 global=219.1 perring=209.5
+M-HXEDGE metatron72 corr=0.6630 MAE=14056.0 global=218.6 perring=212.5
+M-HXVERT metatron12 corr=0.6994 MAE=14121.9 global=217.4 perring=209.8

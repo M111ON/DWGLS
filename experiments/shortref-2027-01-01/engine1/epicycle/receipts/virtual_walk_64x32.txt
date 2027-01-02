@@ -1,0 +1,5 @@
+cos2048 (control) recall10=0.63 coarse_ms=0.2
+cos64 coarse-only recall10=0.61 coarse_ms=0.2
+tokcount (coarse matches) recall10=0.03 coarse_ms=0.5
+pairfact (big3 token + rest full) recall10=0.01 coarse_ms=0.6
+fullcount (11-bit matches) recall10=0.03 coarse_ms=0.5

@@ -1,0 +1,4 @@
+BASE circle64 corr=0.7420 MAE=16251.2 global=215.5 perring=207.4
+M1 mother=gon24(24pt) corr=0.7415 MAE=16249.8 global=215.5 perring=207.4
+M2 mother=gon96dec64 corr=0.7319 MAE=14826.2 global=216.0 perring=207.6
+ALL24 all-rings gon24 corr=0.7405 MAE=16239.5 global=215.5 perring=207.5

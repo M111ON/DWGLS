@@ -1,0 +1,4 @@
+whisper-turbo enc onnx::MatMul_5975_quantized (5120, 1280) RAWDIM15=0.14 PCA15=0.33 PCA30=0.41 INT64=0.51 DEC=0.01
+whisper-turbo dec onnx::MatMul_3045 (5120, 1280) RAWDIM15=0.09 PCA15=0.12 PCA30=0.13 INT64=0.19 DEC=0.01
+lomasub-open enc onnx::MatMul_2128_quantized (3072, 768) RAWDIM15=0.14 PCA15=0.40 PCA30=0.61 INT64=0.64 DEC=0.04
+lomasub-open dec onnx::MatMul_3009_quantized (3072, 768) RAWDIM15=0.06 PCA15=0.39 PCA30=0.50 INT64=0.64 DEC=0.04

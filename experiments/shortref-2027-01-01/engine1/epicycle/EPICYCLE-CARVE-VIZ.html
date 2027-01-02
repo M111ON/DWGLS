@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>Epicycle carve simulation (real data)</title>
+<style>
+  body { background:#14171c; color:#e8ecf1; font-family:system-ui,sans-serif; margin:20px; }
+  h1 { font-size:20px; margin:4px 0; }
+  .small { color:#9aa7b4; font-size:13px; }
+  button, select, input { background:#1f2a37; color:#e8ecf1; border:1px solid #475569; border-radius:6px; padding:5px 10px; }
+  canvas { background:#0d1117; border:1px solid #334155; border-radius:10px; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:10px 0; }
+</style>
+</head>
+<body>
+<h1>จำลองการแกะสลักบนข้อมูลจริง (วิ่งยาว 512 โค้ด)</h1>
+<p class="small">Qwen2.5-0.5B ตัวจริง: blk.0.ffn_gate / token_embd (ch0, samples/โค้ดเลือกได้ — engine จริงคือ 8, ใหญ่กว่านั้นคือโหมดทดลอง) · ถอดรหัสแบบไล่ลบทีละวง (schematic ใกล้เคียง engine) · ⚡ = ยอดเกิน 2.25× ค่าเฉลี่ยล่าสุด</p>
+<div class="row">
+  <button id="play">⏸ หยุด</button>
+  <button id="next">โค้ดถัดไป ⏭</button>
+  <label>ข้อมูล
+    <select id="ds"><option value="ffn">ffn_gate (ของจริง)</option><option value="emb">token_embd (ของจริง)</option></select>
+  </label>
+  <label>โมเดลเฟือง
+    <select id="model"><option value="recursive">recursive circle (แม่วงก่อน)</option><option value="freq">freq 1/2/3 (แบบเดิม)</option><option value="slide">ก้านตายตัว + วงเลื่อนบนก้าน</option></select>
+  </label>
+  <label>samples/โค้ด
+    <select id="Lsel"><option value="8">8 (engine จริง)</option><option value="16">16</option><option value="32">32</option><option value="64">64</option></select>
+  </label>
+  <label>ความยาวก้าน
+    <select id="rods"><option value="equal">เท่ากันทุกก้าน</option><option value="shrink">ลดคงที่ ×0.5/ชั้น</option></select>
+  </label>
+  <label>α gain fix <input type="checkbox" id="alpha" checked></label>
+  <label>ความเร็ว <input type="range" id="speed" min="1" max="20" value="4"></label>
+  <span id="readout" class="small"></span>
+</div>
+<canvas id="cv" width="1120" height="560"></canvas>
+<p class="small">ก้าน: เท่ากันทุกอัน หรือลดคงที่ ×0.5/ชั้น — วงเลื่อนได้แค่ในระยะก้าน · โหมด slide: ก้านชี้ตามมุมเดิม วงเลื่อนเข้าออกตามระยะที่จด (แขนสั้น/ยาวตาม slide) · ซ้าย: เฟือง 3 ชั้น (ปากกาปลายแขน) · ขวา: ค่าจริงขาว vs วาดคืน · สถิติสะสมอยู่ล่างซ้าย (MAE ดิบ/หลัง α, corr, จำนวน ⚡) · ครบ 512 โค้ดจะวนรอบใหม่และรีเซ็ตสถิติ</p>
+<script src="realcodes.js"></script>
+<script>
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+const A = 16384, M = 256;
+let L = 8;
+let CUM = [Math.PI / 4, 3 * Math.PI / 8, 7 * Math.PI / 16];
+function setCum() {
+  const s = [2 * Math.PI / L, Math.PI / L, Math.PI / (2 * L)];
+  CUM = s.map((v, i) => s.slice(0, i + 1).reduce((a, b) => a + b, 0));
+}
+let WF = [1, 92 / 120, 66 / 120];
+let ROD = [120, 120, 120];
+function setRods() {
+  const m = document.getElementById('rods').value;
+  ROD = m === 'equal' ? [120, 120, 120] : [160, 80, 40];
+  WF = ROD.map(v => v / ROD[0]);
+}
+const FREQS = [1, 2, 3];
+const FALLBACK = [[900,1400,300,-800,200,1100,600,-200],[200,300,150,-100,400,250,180,90],[3000,-2500,1800,-1200,900,-600,400,-3000]];
+const DS = {
+  ffn: (window.REAL_FFN && window.REAL_FFN.length) ? window.REAL_FFN : FALLBACK,
+  emb: (window.REAL_EMB && window.REAL_EMB.length) ? window.REAL_EMB : FALLBACK,
+};
+function modelAng(kind, f, t) {
+  return kind === 'freq' ? FREQS[f] * t * 2 * Math.PI / L : CUM[f] * t;
+}
+function modelWgt(kind, f) { return kind === 'recursive' ? WF[f] : 1; }
+let slideVals = [A, A, A];
+function decodeSlide(w) {
+  const th = [0, 0, 0], sc = [0, 0, 0]; let resid = w.slice();
+  for (let f = 0; f < 3; f++) {
+    let best = Infinity, ba = 0, bs = 0;
+    for (let k = 0; k < M; k++) {
+      const a = k * 2 * Math.PI / M;
+      let num = 0, den = 0;
+      const c = new Array(L);
+      for (let t = 0; t < L; t++) { c[t] = Math.cos(CUM[f] * t + a); num += resid[t] * c[t]; den += c[t] * c[t]; }
+      const s = den > 0 ? num / den : 0;
+      let err = 0;
+      for (let t = 0; t < L; t++) err += (resid[t] - s * c[t]) ** 2;
+      if (err < best) { best = err; ba = a; bs = s; }
+    }
+    th[f] = ba; sc[f] = bs;
+    for (let t = 0; t < L; t++) resid[t] -= bs * Math.cos(CUM[f] * t + ba);
+  }
+  return { th, sc };
+}
+function renderSlide(th, sc) {
+  const out = new Array(L).fill(0);
+  for (let f = 0; f < 3; f++)
+    for (let t = 0; t < L; t++)
+      out[t] += sc[f] * Math.cos(CUM[f] * t + th[f]);
+  return out;
+}
+function renderCh0(th, kind) {
+  const out = new Array(L).fill(0);
+  for (let f = 0; f < 3; f++)
+    for (let t = 0; t < L; t++)
+      out[t] += A * modelWgt(kind, f) * Math.cos(modelAng(kind, f, t) + th[f]);
+  return out;
+}
+function decode(w, kind) {
+  const th = [0, 0, 0]; let resid = w.slice();
+  for (let f = 0; f < 3; f++) {
+    let best = Infinity, bt = 0;
+    for (let k = 0; k < M; k++) {
+      const a = k * 2 * Math.PI / M; let err = 0;
+      for (let t = 0; t < L; t++) {
+        const c = A * modelWgt(kind, f) * Math.cos(modelAng(kind, f, t) + a);
+        err += (resid[t] - c) ** 2;
+      }
+      if (err < best) { best = err; bt = a; }
+    }
+    th[f] = bt;
+    for (let t = 0; t < L; t++)
+      resid[t] -= A * modelWgt(kind, f) * Math.cos(modelAng(kind, f, t) + bt);
+  }
+  return th;
+}
+let codeIdx = 0, phase = 0, playing = true, lastTs = 0;
+let theta = [0, 0, 0], rend = [], alpha = 1, trigFlags = [];
+let S;
+function resetStats() {
+  S = { n: 0, maeR: 0, maeA: 0, sx: 0, sy: 0, sxx: 0, syy: 0, sxy: 0, trig: 0, runSum: 0, runCnt: 0, done: 0 };
+}
+const FLAT = {
+  ffn: window.REAL_FFN_FLAT || null,
+  emb: window.REAL_EMB_FLAT || null,
+};
+let codesCache = null, codesKey = '';
+function curCodes() {
+  const key = document.getElementById('ds').value + ':' + L;
+  if (codesKey === key) return codesCache;
+  const src = FLAT[document.getElementById('ds').value];
+  codesCache = [];
+  if (src) { for (let i = 0; i + L <= src.length; i += L) codesCache.push(src.slice(i, i + L)); }
+  else { for (const b of DS[document.getElementById('ds').value]) codesCache.push(b); }
+  codesKey = key;
+  return codesCache;
+}
+function curDS() { return curCodes(); }
+function curKind() { return document.getElementById('model').value; }
+function startCode(i) {
+  const w = curDS()[i % curDS().length];
+  const kind = curKind();
+  if (kind === 'slide') {
+    const d = decodeSlide(w);
+    theta = d.th; slideVals = d.sc;
+    rend = renderSlide(theta, slideVals);
+  } else {
+    theta = decode(w, kind);
+    rend = renderCh0(theta, kind);
+  }
+  let num = 0, den = 0;
+  for (let t = 0; t < L; t++) { num += rend[t] * w[t]; den += rend[t] * rend[t]; }
+  alpha = den > 0 ? num / den : 1;
+  if (kind === 'slide') alpha = 1;
+  trigFlags = [];
+  let rs = S.runSum, rc = S.runCnt;
+  for (let t = 0; t < L; t++) {
+    trigFlags.push(rc > 0 && Math.abs(w[t]) > 2.25 * rs / rc);
+    rs += Math.abs(w[t]); rc++;
+  }
+  phase = 0;
+  document.getElementById('readout').textContent =
+    `โค้ด #${i + 1}/${curDS().length} · θ=[${theta.map(a => (a * 180 / Math.PI).toFixed(0) + '°').join(', ')}] · α=${alpha.toFixed(4)} · L=${L}${kind === 'slide' ? ' · slide=[' + slideVals.map(v => Math.round(v)).join(', ') + ']' : ''}`;
+}
+function commitCode() {
+  const w = curDS()[codeIdx % curDS().length];
+  for (let t = 0; t < L; t++) {
+    const x = w[t], y = rend[t];
+    S.n++; S.maeR += Math.abs(y - x); S.maeA += Math.abs(y * alpha - x);
+    S.sx += x; S.sy += y; S.sxx += x * x; S.syy += y * y; S.sxy += x * y;
+    S.asc = (S.asc || 0);
+    S.runSum += Math.abs(x); S.runCnt++;
+    if (trigFlags[t]) S.trig++;
+  }
+  S.done++;
+}
+function advance() {
+  commitCode();
+  codeIdx++;
+  if (codeIdx >= curDS().length) { codeIdx = 0; resetStats(); }
+  startCode(codeIdx);
+}
+function resetAll() { resetStats(); codeIdx = 0; startCode(0); }
+function armTips(th, t, kind) {
+  const cx = 230, cy = 290, lens = ROD;
+  let x = cx, y = cy; const pts = [[x, y]];
+  for (let f = 0; f < 3; f++) {
+    let len = lens[f], flip = 0;
+    if (kind === 'slide') {
+      const s = slideVals[f];
+      len = Math.max(6, Math.min(lens[f], lens[f] * Math.abs(s) / A));
+      if (s < 0) flip = Math.PI;
+    }
+    const a = -(modelAng(kind, f, t) + th[f]) + flip;
+    x += len * Math.cos(a); y += len * Math.sin(a);
+    pts.push([x, y]);
+  }
+  return pts;
+}
+function draw() {
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  const kind = curKind();
+  const w = curDS()[codeIdx % curDS().length];
+  const useA = document.getElementById('alpha').checked;
+  const shown = rend.map(v => useA ? v * alpha : v);
+  const tInt = Math.min(Math.floor(phase), L - 1);
+  const tNow = Math.min(phase, L - 1);
+  const tipsNow = armTips(theta, tNow, kind);
+  const centers = [[230, 290], tipsNow[1], tipsNow[2]];
+  const radii = ROD.map(v => v + 8), cols = ['#38bdf8', '#4ade80', '#fbbf24'];
+  for (let f = 0; f < 3; f++) {
+    const [cx, cy] = centers[f];
+    ctx.strokeStyle = cols[f]; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(cx, cy, radii[f], 0, 2 * Math.PI); ctx.stroke();
+    ctx.fillStyle = cols[f];
+    for (let k = 0; k < 24; k++) {
+      const a = k * Math.PI / 12 - (modelAng(kind, f, tNow) + theta[f]);
+      ctx.fillRect(cx + radii[f] * Math.cos(a) - 1.5, cy + radii[f] * Math.sin(a) - 1.5, 3, 3);
+    }
+  }
+  ctx.strokeStyle = '#e8ecf1'; ctx.lineWidth = 1.5; ctx.beginPath();
+  for (let tt = 0; tt <= tNow; tt += 0.1) {
+    const p = armTips(theta, tt, kind)[3];
+    if (tt === 0) ctx.moveTo(p[0], p[1]); else ctx.lineTo(p[0], p[1]);
+  }
+  ctx.stroke();
+  ctx.lineWidth = 3;
+  for (let f = 0; f < 3; f++) {
+    ctx.strokeStyle = cols[f]; ctx.beginPath();
+    ctx.moveTo(tipsNow[f][0], tipsNow[f][1]); ctx.lineTo(tipsNow[f + 1][0], tipsNow[f + 1][1]); ctx.stroke();
+  }
+  ctx.fillStyle = '#fff';
+  ctx.beginPath(); ctx.arc(tipsNow[3][0], tipsNow[3][1], 5, 0, 2 * Math.PI); ctx.fill();
+  ctx.fillStyle = '#9aa7b4'; ctx.font = '13px system-ui';
+  ctx.fillText(kind === 'recursive' ? 'recursive circle (แม่วงครบรอบก่อน)' : kind === 'slide' ? 'ก้านตายตัว + วงเลื่อนตามระยะที่จด' : 'freq 1/2/3 (แบบเดิม)', 40, 30);
+
+  const x0 = 600, x1 = 1080, y0 = 70, y1 = 420;
+  let vmax = 2000;
+  for (const v of w) vmax = Math.max(vmax, Math.abs(v));
+  for (const v of shown) vmax = Math.max(vmax, Math.abs(v));
+  vmax *= 1.15;
+  const X = t => x0 + (x1 - x0) * t / (L - 1);
+  const Y = v => (y0 + y1) / 2 - v / vmax * ((y1 - y0) / 2);
+  ctx.strokeStyle = '#334155'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(x0, Y(0)); ctx.lineTo(x1, Y(0)); ctx.stroke();
+  ctx.strokeStyle = useA ? '#fb923c' : '#38bdf8'; ctx.lineWidth = 2.5; ctx.beginPath();
+  for (let t = 0; t <= tInt; t++) {
+    if (t === 0) ctx.moveTo(X(t), Y(shown[t])); else ctx.lineTo(X(t), Y(shown[t]));
+  }
+  { const t1 = Math.min(tInt + 1, L - 1), fr = phase - tInt;
+    if (fr > 0 && t1 > tInt) ctx.lineTo(X(phase), Y(shown[tInt] + (shown[t1] - shown[tInt]) * fr)); }
+  ctx.stroke();
+  for (let t = 0; t < L; t++) {
+    ctx.fillStyle = '#e8ecf1';
+    ctx.beginPath(); ctx.arc(X(t), Y(w[t]), 4, 0, 2 * Math.PI); ctx.fill();
+    if (trigFlags[t] && t <= tInt) {
+      ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(X(t), Y(w[t]), 10, 0, 2 * Math.PI); ctx.stroke();
+      ctx.fillStyle = '#fca5a5'; ctx.font = '16px system-ui';
+      ctx.fillText('⚡', X(t) - 6, Y(w[t]) - 14);
+    }
+  }
+  ctx.fillStyle = '#9aa7b4'; ctx.font = '13px system-ui';
+  ctx.fillText(`wavelet (sample ${tInt}/${L - 1})`, x0, 30);
+
+  // cumulative stats bottom-left
+  let corr = 0;
+  if (S.n > 1) {
+    const num = S.sxy - S.sx * S.sy / S.n;
+    const den = Math.sqrt(Math.max(0, (S.sxx - S.sx * S.sx / S.n) * (S.syy - S.sy * S.sy / S.n)));
+    corr = den > 0 ? num / den : 0;
+  }
+  ctx.fillStyle = '#e8ecf1'; ctx.font = '14px system-ui';
+  ctx.fillText(`สถิติสะสม (${S.done} โค้ด, ${S.n} samples)`, 40, 480);
+  ctx.fillStyle = '#9aa7b4'; ctx.font = '13px system-ui';
+  ctx.fillText(`MAE ดิบ = ${S.n ? (S.maeR / S.n).toFixed(1) : '-'} · MAE หลัง α = ${S.n ? (S.maeA / S.n).toFixed(1) : '-'} · corr = ${corr.toFixed(4)} · ⚡ = ${S.trig}`, 40, 504);
+  ctx.fillText(`α โค้ดปัจจุบัน = ${alpha.toFixed(4)} · โมเดล = ${kind === 'recursive' ? 'recursive' : kind === 'slide' ? 'slide' : 'freq'} · ข้อมูล = ${document.getElementById('ds').value === 'ffn' ? 'ffn_gate' : 'token_embd'}`, 40, 528);
+}
+function frame(ts) {
+  requestAnimationFrame(frame);
+  const dt = ts - lastTs; lastTs = ts;
+  const stepMs = 1400 / (+document.getElementById('speed').value);
+  if (playing) phase += dt / stepMs;
+  if (phase >= L) advance();
+  draw();
+}
+document.getElementById('play').onclick = e => {
+  playing = !playing;
+  e.target.textContent = playing ? '⏸ หยุด' : '▶ เล่น';
+};
+document.getElementById('next').onclick = () => advance();
+document.getElementById('ds').onchange = resetAll;
+document.getElementById('model').onchange = resetAll;
+document.getElementById('Lsel').onchange = e => { L = +e.target.value; setCum(); resetAll(); };
+document.getElementById('rods').onchange = () => { setRods(); resetAll(); };
+setCum();
+setRods();
+resetAll();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

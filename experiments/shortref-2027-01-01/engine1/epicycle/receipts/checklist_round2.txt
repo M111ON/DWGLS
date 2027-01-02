@@ -1,0 +1,8 @@
+P1 A batch-p90 int16 clipped=480192 total=8912908 MAE=769.269
+P1 B causal-mult k=2.25 int16 clipped=167330 total=9579475 MAE=85.383
+P1 B causal-mult k=2.5 int16 clipped=303165 total=9289092 MAE=265.060
+P1 C causal-add k=2.25 int16 clipped=465309 total=9540264 MAE=320.290
+P2 qwen blk.0.ffn_gate corr=0.7420 MAE=16251.2 global=215.5 percode=211.4 perring=207.4
+P2 qwen blk.0.attn_q corr=0.5533 MAE=15911.0 global=107.2 percode=101.3 perring=99.6
+P2 qwen token_embd corr=0.7621 MAE=15804.7 global=897.8 percode=882.3 perring=865.4
+P2 nomic token_embd corr=0.7656 MAE=15575.2 global=1345.4 percode=1322.3 perring=1299.8

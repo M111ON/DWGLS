@@ -1,0 +1,4 @@
+BASE circle mother corr=0.7647 MAE=15547.2 exact=0.0000 best_r=5 bestMAE=15521.2 worst_r=4 worstMAE=15584.2
+TRI3 mother corr=0.6802 MAE=13304.0 exact=0.0000 best_r=8 bestMAE=12886.9 worst_r=2 worstMAE=13718.8
+HXEDGE mother corr=0.6826 MAE=13440.0 exact=0.0000 best_r=8 bestMAE=12589.3 worst_r=6 worstMAE=14234.6
+TRI3 full corr=0.4869 MAE=7230.9 exact=0.0000 best_r=8 bestMAE=6323.0 worst_r=2 worstMAE=7730.5

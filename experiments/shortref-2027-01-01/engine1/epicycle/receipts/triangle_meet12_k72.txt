@@ -1,0 +1,3 @@
+BASE circle72 mother corr=0.7648 MAE=15548.3 exact=0.0000 best_r=5 bestMAE=15525.2 worst_r=4 worstMAE=15582.9
+TRI3K72 mother corr=0.6777 MAE=13287.3 exact=0.0000 best_r=8 bestMAE=12857.7 worst_r=2 worstMAE=13706.2
+HXEDGE72 mother corr=0.6826 MAE=13440.3 exact=0.0000 best_r=8 bestMAE=12585.3 worst_r=6 worstMAE=14231.8

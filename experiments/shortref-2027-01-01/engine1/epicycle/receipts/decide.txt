@@ -1,0 +1,17 @@
+A ffn_gate 123 corr=0.7420 MAEg=215.5 dup=139813 bits=18
+A ffn_gate 1234 corr=0.7479 MAEg=204.7 dup=84325 bits=24
+A ffn_gate 12348 corr=0.7791 MAEg=193.3 dup=44185 bits=30
+A ffn_gate 1-8 corr=0.8364 MAEg=103.3 dup=44150 bits=48
+A token_embd 123 corr=0.7621 MAEg=897.8 dup=101260 bits=18
+A token_embd 1234 corr=0.7683 MAEg=850.2 dup=57795 bits=24
+A token_embd 12348 corr=0.7996 MAEg=799.8 dup=30802 bits=30
+A token_embd 1-8 corr=0.8589 MAEg=403.3 dup=30797 bits=48
+B unquantized MAE=207.4 corr=0.8655
+B q=2 MAE=197.9 corr=0.3764
+B q=4 MAE=211.5 corr=0.8423
+B q=6 MAE=207.6 corr=0.8642
+B q=8 MAE=207.4 corr=0.8654
+B angle-only+alpha MAE=215.5 corr=0.7420
+C none downstreamMAE=215.5
+C B causal-mult downstreamMAE=215.5
+C C causal-add downstreamMAE=215.5

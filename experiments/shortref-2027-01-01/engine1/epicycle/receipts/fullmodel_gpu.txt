@@ -1,0 +1,6 @@
+MODEL qwen2.5-0.5b-instruct-q8_0.gguf file_bytes=675710816 tensors=291 types=[0, 8]
+ELEMENTS 630167424 CODES 78770928 PAYLOAD 669763072
+E2 177266116 ratio_payload=0.2647 ratio_file=0.2623 tier=EXPECT
+E1N 5041355688 ratio_payload=7.5271 E1T 5198897544 ratio_payload=7.7623 E1I 2520685992 ratio_payload=3.7635
+GPU codes=78770928 mismatch=0 residual_max=0 gpu_s=1.30 produce_s=15.45 wall_s=17.18
+FIDELITY mae_int=16123.890 exact_pct=0.13 valid=1260334848

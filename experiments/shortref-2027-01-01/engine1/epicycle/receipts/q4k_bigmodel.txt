@@ -1,0 +1,30 @@
+TIDS {'F32': 0, 'F16': 1, 'Q8_0': 8, 'Q4_K': 12, 'Q6_K': 14}
+INV Ornith-1.5-35B-Q4_K_M F32 tensors=310 params=22750336 bytes=91001344
+INV Ornith-1.5-35B-Q4_K_M Q4_K tensors=379 params=29072556032 bytes=16353312768
+INV Ornith-1.5-35B-Q4_K_M Q6_K tensors=64 params=6409945088 bytes=5258158080
+INV Ornith-1.5-35B-Q4_K_M TOTAL params=35505251456 payload_bytes=21702472192 bits_per_val=4.8900
+ORACLE Q4_K tensor=token_embd.weight maxdiff=0.000e+00 PASS
+ORACLE Q6_K tensor=output.weight maxdiff=0.000e+00 PASS
+FID Ornith-1.5-35B-Q4_K_M token_embd.weight Q4_K set=123 bits=18 xpay=0.500 corr=0.7299 MAEg=248.5 norm=1.1595 dup=136505 sec=1.05
+FID Ornith-1.5-35B-Q4_K_M token_embd.weight Q4_K set=1234 bits=24 xpay=0.667 corr=0.7380 MAEg=237.8 norm=1.1097 dup=84327 sec=1.38
+FID Ornith-1.5-35B-Q4_K_M token_embd.weight Q4_K set=12348 bits=30 xpay=0.833 corr=0.7685 MAEg=225.8 norm=1.0540 dup=46108 sec=1.73
+FID Ornith-1.5-35B-Q4_K_M token_embd.weight Q4_K set=1-8 bits=48 xpay=1.333 corr=0.8242 MAEg=125.4 norm=0.5854 dup=45604 sec=2.80
+FID Ornith-1.5-35B-Q4_K_M token_embd.weight Q4_K set=123+slideq4 bits=30 xpay=0.833 corr=0.8493 MAE=241.3 norm=1.1263
+TIME Ornith-1.5-35B-Q4_K_M token_embd.weight dequant_vals=2097152 sec=0.010 vals_per_sec=202738953
+Ornith-1.5-35B-Q4_K_M blk.0.attn_q.weight ABSENT
+Ornith-1.5-35B-Q4_K_M blk.0.ffn_gate.weight ABSENT
+Ornith-1.5-35B-Q4_K_M blk.10.ffn_gate.weight ABSENT
+INV LFM2.5-8B-A1B-Q4_K_M F32 tensors=123 params=1654208 bytes=6616832
+INV LFM2.5-8B-A1B-Q4_K_M Q4_K tensors=118 params=6998196224 bytes=3936485376
+INV LFM2.5-8B-A1B-Q4_K_M Q6_K tensors=15 params=1468006400 bytes=1204224000
+INV LFM2.5-8B-A1B-Q4_K_M TOTAL params=8467856832 payload_bytes=5147326208 bits_per_val=4.8629
+ORACLE Q4_K tensor=blk.0.ffn_gate.weight maxdiff=0.000e+00 PASS
+ORACLE Q6_K tensor=token_embd.weight maxdiff=0.000e+00 PASS
+FID LFM2.5-8B-A1B-Q4_K_M token_embd.weight Q6_K set=123 bits=18 xpay=0.343 corr=0.7371 MAEg=946.0 norm=1.1401 dup=101798 sec=0.98
+FID LFM2.5-8B-A1B-Q4_K_M token_embd.weight Q6_K set=1234 bits=24 xpay=0.457 corr=0.7430 MAEg=902.6 norm=1.0878 dup=57833 sec=1.32
+FID LFM2.5-8B-A1B-Q4_K_M token_embd.weight Q6_K set=12348 bits=30 xpay=0.571 corr=0.7732 MAEg=856.5 norm=1.0322 dup=30559 sec=1.66
+FID LFM2.5-8B-A1B-Q4_K_M token_embd.weight Q6_K set=1-8 bits=48 xpay=0.914 corr=0.8304 MAEg=465.9 norm=0.5615 dup=30537 sec=2.67
+FID LFM2.5-8B-A1B-Q4_K_M token_embd.weight Q6_K set=123+slideq4 bits=30 xpay=0.571 corr=0.8625 MAE=901.6 norm=1.0866
+TIME LFM2.5-8B-A1B-Q4_K_M token_embd.weight dequant_vals=2097152 sec=0.021 vals_per_sec=101144582
+LFM2.5-8B-A1B-Q4_K_M blk.0.attn_q.weight ABSENT
+LFM2.5-8B-A1B-Q4_K_M blk.0.ffn_gate_exps.weight ABSENT
